@@ -1,6 +1,6 @@
 import { BookOpenText, Quote as QuoteIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
@@ -28,6 +28,7 @@ export function QuotesPage() {
   const [sourceError, setSourceError] = useState('')
   const resource = useArchive()
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const quotes = useMemo(
     () =>
       [...(resource.data?.quotes || [])].sort((a, b) => {
@@ -37,6 +38,12 @@ export function QuotesPage() {
       }),
     [recordOrder, resource.data, sort],
   )
+  const anchor = hash.startsWith('#quote-') ? hash.slice(1) : ''
+  const quoteAvailable = Boolean(anchor && quotes.some((quote) => `quote-${quote.id}` === anchor))
+  useEffect(() => {
+    if (!quoteAvailable) return
+    document.getElementById(anchor)?.scrollIntoView()
+  }, [anchor, quoteAvailable])
   return (
     <div>
       <PageHeading
@@ -62,6 +69,11 @@ export function QuotesPage() {
       />
       {resource.loading && <PageSkeleton rows={5} />}
       {resource.error && <ErrorState title="名言加载失败" onRetry={resource.retry} />}
+      {anchor && resource.data && !quoteAvailable && (
+        <Alert role="status">
+          <AlertTitle>该内容不可用或无法定位。</AlertTitle>
+        </Alert>
+      )}
       {sourceError && (
         <Alert variant="destructive" className="mb-5" role="alert">
           <AlertTitle>无法打开名言来源</AlertTitle>

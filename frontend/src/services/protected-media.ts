@@ -39,7 +39,7 @@ navigator.serviceWorker?.addEventListener('message', (event) => {
             encodeURIComponent(grant.path),
           headers: {
             apikey: supabaseConfig.anonKey,
-            authorization: 'Bearer ' + supabaseConfig.anonKey,
+            authorization: `Bearer ${supabaseConfig.anonKey}`,
             'x-class-record-access': token,
           },
         }
@@ -77,7 +77,7 @@ export async function protectedMediaUrl(path: string) {
     throw new Error('访问范围已改变。')
   const handle = crypto.randomUUID()
   handles.set(handle, { path, token })
-  return new URL('_archive_media/' + handle, base).href
+  return new URL(`_archive_media/${handle}`, base).href
 }
 
 export function isProtectedMediaUrl(url: string) {

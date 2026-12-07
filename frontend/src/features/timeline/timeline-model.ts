@@ -9,28 +9,15 @@ const recordCharacterCache = new WeakMap<RecordItem, number>()
 const recordMentionCache = new WeakMap<RecordItem, { peopleIds: string[]; quoteIds: string[] }>()
 
 function parseRecordDate(record: RecordItem) {
-  const match = [record.date, record.fileName, record.id]
-    .join(' ')
-    .match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(record.date)
   if (!match) return null
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const year = match[1]
-  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null
-  const candidate = new Date(0)
-  candidate.setUTCHours(0, 0, 0, 0)
-  candidate.setUTCFullYear(Number(year), month - 1, day)
-  if (
-    candidate.getUTCFullYear() !== Number(year) ||
-    candidate.getUTCMonth() !== month - 1 ||
-    candidate.getUTCDate() !== day
-  )
-    return null
-  return {
-    year,
-    month: String(month).padStart(2, '0'),
-    day: String(day).padStart(2, '0'),
-  }
+  const [, year, month, day] = match
+  if (!year || year === '0000') return null
+  if (!month) return { year, month: '', day: '' }
+  const full = `${year}-${month}-${day || '01'}`
+  const probe = new Date(`${full}T00:00:00Z`)
+  if (!Number.isFinite(probe.getTime()) || probe.toISOString().slice(0, 10) !== full) return null
+  return { year, month, day: day || '' }
 }
 
 export function timelineDateParts(record: RecordItem) {

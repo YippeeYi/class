@@ -21,6 +21,7 @@ type ArchiveContextValue = {
   recordOrder: 'ascending' | 'descending'
   setRecordOrder: (order: 'ascending' | 'descending') => void
   full: boolean
+  fullRequested: boolean
   changeScope: (full: boolean) => void
   data: ArchiveData | null
   loading: boolean
@@ -40,7 +41,10 @@ function SessionArchive({ children }: { children: ReactNode }) {
   currentRoute.current = location
   const navigate = useNavigate()
   const [recordOrder, setRecordOrder] = useState<'ascending' | 'descending'>('descending')
-  const [full, setFull] = useState(false)
+  const [fullRequested, setFullRequested] = useState(false)
+  const requestedScope = useRef(false)
+  const [permission, setPermission] = useState<'ordinary' | 'checking' | 'verified'>('ordinary')
+  const full = fullRequested && permission === 'verified'
   useEffect(
     () => () => {
       window.dispatchEvent(new Event('classrecordcacheclearing'))
@@ -59,44 +63,76 @@ function SessionArchive({ children }: { children: ReactNode }) {
       if (!value && hash.startsWith('#record-')) {
         navigate({ pathname, search, hash: '' }, { replace: true })
       }
-      setFull(value)
+      requestedScope.current = value
+      setPermission(value ? 'checking' : 'ordinary')
+      setFullRequested(value)
     },
     [navigate],
   )
   useEffect(() => {
-    if (!full) return
+    if (!fullRequested) return
     let active = true
-    let last = ''
+    let request: AbortController | undefined
+    const suspend = () => {
+      setPermission('checking')
+      window.dispatchEvent(new Event('classrecordcacheclearing'))
+      clearDataCache()
+    }
     const verify = async () => {
+      if (request || !requestedScope.current) return
       const token = getStoredAccessToken()
-      const response = token
-        ? await Promise.resolve(getSupabase(token).rpc('get_class_full_version')).catch(() => null)
-        : null
-      if (!active) return
-      if (typeof response?.data !== 'string') changeScope(false)
-      else {
-        if (last && last !== response.data) {
-          clearDataCache()
-          setFullVersion(response.data)
-        }
-        last = response.data
+      if (!token) {
+        changeScope(false)
+        return
       }
+      suspend()
+      const controller = new AbortController()
+      request = controller
+      const expires = window.setTimeout(() => {
+        controller.abort()
+        if (active && requestedScope.current) changeScope(false)
+      }, 5_000)
+      try {
+        const { data, error } = await getSupabase(token)
+          .rpc('get_class_full_version')
+          .abortSignal(controller.signal)
+        if (!active || !requestedScope.current || controller.signal.aborted) return
+        if (error || typeof data !== 'string' || token !== getStoredAccessToken()) {
+          changeScope(false)
+          return
+        }
+        setFullVersion(data)
+        if (document.visibilityState !== 'hidden') setPermission('verified')
+      } catch {
+        if (active && requestedScope.current && !controller.signal.aborted) changeScope(false)
+      } finally {
+        window.clearTimeout(expires)
+        request = undefined
+      }
+    }
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') suspend()
+      else void verify()
     }
     void verify()
     const timer = window.setInterval(verify, 60_000)
     window.addEventListener('focus', verify)
+    document.addEventListener('visibilitychange', visibility)
     return () => {
       active = false
+      request?.abort()
       window.clearInterval(timer)
       window.removeEventListener('focus', verify)
+      document.removeEventListener('visibilitychange', visibility)
     }
-  }, [full, changeScope])
+  }, [fullRequested, changeScope])
   return (
     <ScopedArchive
       key={full ? fullVersion : 'ordinary'}
       recordOrder={recordOrder}
       setRecordOrder={setRecordOrder}
       full={full}
+      fullRequested={fullRequested}
       changeScope={changeScope}
     >
       {children}
@@ -107,6 +143,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
 function ScopedArchive({
   children,
   full,
+  fullRequested,
   recordOrder,
   setRecordOrder,
   changeScope,
@@ -115,6 +152,7 @@ function ScopedArchive({
   recordOrder: 'ascending' | 'descending'
   setRecordOrder: (order: 'ascending' | 'descending') => void
   full: boolean
+  fullRequested: boolean
   changeScope: (value: boolean) => void
 }) {
   const version = useDataVersion()
@@ -139,8 +177,8 @@ function ScopedArchive({
       const failures: string[] = []
       const [recordsResult, peopleResult] = await Promise.allSettled([
         Promise.all([
-          loadRecords({ force: revision > 0 }),
-          full ? loadRecords({ hidden: true, force: revision > 0 }) : [],
+          loadRecords({ complete: full, force: revision > 0 }),
+          full ? loadRecords({ hidden: true, complete: true, force: revision > 0 }) : [],
         ]).then(([visible, hidden]) => [...visible, ...hidden]),
         loadPeople(revision > 0),
       ])
@@ -171,8 +209,30 @@ function ScopedArchive({
   }, [requested, revision, version, full])
 
   const value = useMemo(
-    () => ({ data, loading, error, ensure, retry, full, recordOrder, setRecordOrder, changeScope }),
-    [data, ensure, error, loading, retry, full, recordOrder, setRecordOrder, changeScope],
+    () => ({
+      data,
+      loading,
+      error,
+      ensure,
+      retry,
+      full,
+      fullRequested,
+      recordOrder,
+      setRecordOrder,
+      changeScope,
+    }),
+    [
+      data,
+      ensure,
+      error,
+      loading,
+      retry,
+      full,
+      fullRequested,
+      recordOrder,
+      setRecordOrder,
+      changeScope,
+    ],
   )
   return <ArchiveContext value={value}>{children}</ArchiveContext>
 }

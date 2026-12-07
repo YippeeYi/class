@@ -31,7 +31,11 @@ required_functions(function_name, arg_types, should_be_public_executable) as (
         ('refresh_invite_access', 'text', true),
         ('has_class_record_access', '', true),
         ('has_class_record_admin_access', '', true),
-        ('get_class_record_order', 'boolean', true),
+        ('get_class_record_order', 'boolean', false),
+        ('resolve_class_archive_file', 'text, boolean', true),
+        ('get_class_archive_complete_order', '', true),
+        ('get_class_archive_write_contract', '', false),
+        ('apply_class_archive_patch_v2', 'uuid, jsonb', false),
         ('get_class_data_version', '', true),
         ('revoke_invite_access_session', 'uuid', false),
         ('revoke_all_invite_access_sessions', '', false),
@@ -463,9 +467,12 @@ union all
 select
     'function.search_path.' || function_name,
     case
-        when function_name in ('get_class_record_order', 'get_class_data_version')
+        when function_name in ('get_class_record_order', 'get_class_data_version','resolve_class_archive_file','get_class_archive_complete_order')
             and proconfig ilike '%search_path=public, pg_temp%' then 'PASS'
-        when function_name not in ('get_class_record_order', 'get_class_data_version')
+        when function_name in ('get_class_archive_write_contract','apply_class_archive_patch_v2')
+            and proconfig ilike '%search_path=pg_catalog, pg_temp%' then 'PASS'
+        when function_name not in ('get_class_record_order','get_class_data_version','resolve_class_archive_file',
+            'get_class_archive_complete_order','get_class_archive_write_contract','apply_class_archive_patch_v2')
             and proconfig ilike '%search_path=public, extensions%' then 'PASS'
         else 'FAIL'
     end,
@@ -672,9 +679,9 @@ select
          then 'PASS' else 'FAIL' end as result
 union all
 select 'archive.service_only_patch',
-    case when has_function_privilege('service_role',to_regprocedure('public.apply_class_archive_patch(uuid,jsonb)'),'execute')
-          and not has_function_privilege('anon',to_regprocedure('public.apply_class_archive_patch(uuid,jsonb)'),'execute')
-          and not has_function_privilege('authenticated',to_regprocedure('public.apply_class_archive_patch(uuid,jsonb)'),'execute')
+    case when has_function_privilege('service_role',to_regprocedure('public.apply_class_archive_patch_v2(uuid,jsonb)'),'execute')
+          and not has_function_privilege('anon',to_regprocedure('public.apply_class_archive_patch_v2(uuid,jsonb)'),'execute')
+          and not has_function_privilege('authenticated',to_regprocedure('public.apply_class_archive_patch_v2(uuid,jsonb)'),'execute')
          then 'PASS' else 'FAIL' end
 union all
 select 'archive.reader_cannot_query_raw',
@@ -683,3 +690,19 @@ select 'archive.reader_cannot_query_raw',
         where has_column_privilege('anon','public.' || t.name,'raw','select')
            or has_column_privilege('authenticated','public.' || t.name,'raw','select')
     ) then 'PASS' else 'FAIL' end;
+
+select 'archive.physical_record_boundary' as check_item,
+    case when not has_any_column_privilege('anon','public.class_records','select')
+          and not has_any_column_privilege('authenticated','public.class_records','select')
+          and has_table_privilege('anon','public.class_archive_records','select')
+          and not has_any_column_privilege('anon','public.class_page_supplements','select')
+          and not has_any_column_privilege('authenticated','public.class_page_supplements','select')
+          and has_table_privilege('anon','public.class_archive_supplements','select')
+          and (public.get_class_archive_write_contract()->>'legacy_writes_blocked')::boolean
+         then 'PASS' else 'FAIL' end as result
+union all
+select 'archive.former_quotes_boundary',
+    case when to_regclass('public.class_quotes') is null or (
+          not has_any_column_privilege('anon',to_regclass('public.class_quotes'),'select')
+          and not has_any_column_privilege('authenticated',to_regclass('public.class_quotes'),'select'))
+         then 'PASS' else 'FAIL' end;

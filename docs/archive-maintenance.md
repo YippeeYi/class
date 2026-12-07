@@ -24,17 +24,17 @@ npm run archive -- record new --chapter main --source paper --hidden
 ## 查找和修改
 
 ```sh
-npm run archive -- find '<人物名、标题、日期、旧编号或 UUID>'
-npm run archive -- record edit '<UUID、旧编号或旧文件名>'
+npm run archive -- find '<人物、作者、标题、正文关键词、日期、篇章或 UUID>'
+npm run archive -- record edit '<UUID>'
 npm run archive -- record hide '<身份>'
 npm run archive -- record unhide '<身份>'
 ```
 
-编辑时保留内部 UUID 和文件名。隐藏操作会一并拆除正文中的独立名言标记，保留原话及其他嵌套标记。重新设为普通后，名言须由维护者重新审定。历史 R/H 编号由兼容映射保存；新记录不分配连续编号。
+编辑时保留内部 UUID 和文件名。隐藏操作会一并拆除正文中的独立名言标记，保留原话及其他嵌套标记。重新设为普通后，名言须由维护者重新审定。所有主记录只使用永久 UUID。旧 R/H 专用链接已退役。原有日期文件名仅在管理员完整范围经服务端逐条解析。
 
 ## 人物、图片和原件
 
-正文沿用 `[[person:人物身份|姓名]]`、`[[record:记录身份|可读文字]]` 等已有标记。先用 `find` 查找。附件先导入：
+正文沿用 `[[person:人物身份|姓名]]`、`[[record:永久UUID|可读文字]]` 等已有标记。先用 `find` 查找。附件先导入：
 
 ```sh
 npm run archive -- media import '<原始图片或视频路径>'
@@ -53,8 +53,11 @@ npm run archive -- media import '<受保护原件路径>' --hidden
 npm run archive -- references check
 npm run content:audit
 npm run test:archive
+npm run test:archive-history
 ```
 
 `content:audit` 在本机编译表、权限投影及媒体清单，可离线执行。`content:plan` 会读取已配置的目标数据库和 Storage，须先确认目标与当前授权。首先在隔离副本审查增删改、旧链接、普通和完整范围。正式切换须另获生产批准。发布快照、迁移前的原树、UUID 账本和裁决均属于私有资料；备份时和正式数据一同加密保存。不得将它们放进 Pages、公开附件或 Git。
 
 正式批准后，按发布计划顺序准备和校验资源、应用行级差异、验收并保留回退期。删除数据库行另需明确确认删除清单。退休 Storage 对象的清理独立审批。发布中断且快照中已存待执行差异时，用 `npm run admin -- resume --snapshot <目录名> --confirm-resume` 继续同一操作。回退使用精确的反向差异；存在后来修改的行时先人工合并，保留新增加的合法档案。
+
+发布预检要求目标具备 v2 写入契约、正确的日期类型和身份约束。带有服务器维护字段的差异请在私有审阅文件中核对。显式清空使用 JSON null。缺省字段保留服务器原值。对已占用的维护字段逐项确认后，另加 `--confirm-field-overwrites`，该选项与下发的计划指纹一起复核。

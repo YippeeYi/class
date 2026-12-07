@@ -1,4 +1,4 @@
-import { validDate } from './archive-model.mjs'
+import { uuidPattern, validDate } from './archive-model.mjs'
 import path from 'node:path'
 
 const VOLATILE_COLUMNS = new Set(['updated_at'])
@@ -24,20 +24,6 @@ const comparableRow = (row, columns) => {
         .filter((column) => !VOLATILE_COLUMNS.has(column))
         .map((column) => [column, row?.[column]]),
     ),
-  )
-}
-
-const validCalendarDate = (value) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asText(value))
-  if (!match) return false
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const parsed = new Date(Date.UTC(year, month - 1, day))
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
   )
 }
 
@@ -90,22 +76,17 @@ export function auditPublication({ tables, storageAssets, missingAssets = [] }) 
   }
 
   const recordIds = new Set()
-  const recordTargets = new Set()
   for (const row of records) {
     const fileName = asText(row.file_name)
-    const recordId = asText(row.record_id)
+    const recordId = asText(row.archive_id)
     if (!fileName || !fileName.toLowerCase().endsWith('.json')) {
       add('error', 'record.file-name', `记录文件名无效：${fileName || '(empty)'}`)
     }
-    if (!recordId) add('error', 'record.id', `记录缺少 ID：${fileName || '(unknown)'}`)
+    if (!uuidPattern.test(recordId)) add('error', 'record.id', `记录需要永久 UUID：${fileName || '(unknown)'}`)
     if (recordIds.has(recordId)) add('error', 'record.duplicate-id', `记录 ID 重复：${recordId}`)
     recordIds.add(recordId)
-    recordTargets.add(fileName)
-    recordTargets.add(fileName.replace(/\.json$/i, ''))
-    recordTargets.add(recordId)
-    if (row.archive_id) recordTargets.add(row.archive_id)
     if (!asText(row.content)) add('error', 'record.content', `记录正文为空：${fileName}`)
-    if (!(row.archive_id ? validDate(row.record_date) : validCalendarDate(row.record_date))) {
+    if (!validDate(row.record_date)) {
       add('error', 'record.date', `记录日期不是有效日历日期：${fileName} (${row.record_date})`)
     }
     const rawHidden = row.raw?.hidden === true
@@ -139,14 +120,8 @@ export function auditPublication({ tables, storageAssets, missingAssets = [] }) 
     if (row.raw && 'privacyMasks' in row.raw) {
       add('error', 'page.privacy-masks', `书面页 ${page} 仍使用已废弃的遮罩坐标。`)
     }
-    for (const [column, label] of [
-      ['start_file', '起始记录'],
-      ['end_file', '结束记录'],
-    ]) {
-      const target = asText(row[column])
-      if (target && !recordTargets.has(target) && !recordTargets.has(target.replace(/\.json$/i, ''))) {
-        add('error', 'page.record-range', `书面页 ${page} 的${label}不存在：${target}`)
-      }
+    if (row.start_file || row.end_file) {
+      add('error', 'page.record-range', `书面页 ${page} 必须通过永久 UUID 登记成员。`)
     }
     const rawHidden = row.raw?.hidden === true
     if (rawHidden !== (row.hidden === true)) {
@@ -187,7 +162,7 @@ export function auditPublication({ tables, storageAssets, missingAssets = [] }) 
       }
       if ((marker.type === 'person' || marker.type === 'author') && !peopleIds.has(marker.id)) {
         add('warning', 'reference.person', `${owner} 引用了不存在的人物：${marker.id}`)
-      } else if (marker.type === 'record' && !recordTargets.has(marker.id)) {
+      } else if (marker.type === 'record' && !recordIds.has(marker.id)) {
         add('error', 'reference.record', `${owner} 引用了不存在的记录：${marker.id}`)
       } else if (marker.type === 'material' && !materialIds.has(marker.id)) {
         add('error', 'reference.material', `${owner} 引用了不存在的资料：${marker.id}`)

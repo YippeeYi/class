@@ -9,11 +9,11 @@ export const supabaseConfig = {
   anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || FALLBACK_ANON_KEY,
   bucket: 'classrecord-private',
   tables: {
-    records: 'class_records',
+    records: 'class_archive_records',
     people: 'class_people',
     recordPages: 'class_record_pages',
     pageMessages: 'class_page_messages',
-    pageSupplements: 'class_page_supplements',
+    pageSupplements: 'class_archive_supplements',
     materials: 'class_materials',
     quizQuestions: 'class_quiz_questions',
     creditsPage: 'class_credits_page',

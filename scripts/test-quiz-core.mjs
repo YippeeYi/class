@@ -29,7 +29,7 @@ assert.match(quiz, /buffer !== 'lamian'/, 'admin-only hidden quiz sequence was n
 assert.match(quiz, /!adminResource\.data/, 'hidden quiz data must be admin-gated')
 assert.match(quiz, /loadQuizQuestions\(true\)/, 'secret questions must load only after unlock')
 assert.match(quiz, /loadSupplementalRecords/, 'written messages and supplements must share quiz sources')
-assert.match(engine, /entryId = recordDisplayNumber\(record\)/, 'quiz source labels must use shared visible record numbers')
+assert.match(engine, /entryId = recordDisplayTitle\(record\)/, 'quiz source labels must use titles or dates')
 assert.doesNotMatch(quiz, /fileName: item\.fileName/, 'quiz source labels must not expose supplement file names')
 assert.match(quiz, /secretProgress/, 'secret fill questions must retain correct character positions')
 assert.match(

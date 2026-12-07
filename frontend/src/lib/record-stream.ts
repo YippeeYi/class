@@ -47,7 +47,7 @@ export function buildRecordStream(
     const digital = visible.filter((record) => !onPaper.has(record)).sort(compareEventDates)
     for (const record of digital) {
       const prefix = record.chapter === 'continuation' ? 'continuation' : 'digital'
-      groups.set(prefix + '/' + (record.archiveId || recordStableKey(record)), [record])
+      groups.set(`${prefix}/${record.archiveId || recordStableKey(record)}`, [record])
     }
     return [...groups].map(([page, records]) => ({ page, records }))
   }

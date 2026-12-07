@@ -107,21 +107,22 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => signedUrls.clear())
 }
 
-export function loadRecords({ hidden = false, force = false } = {}) {
+export function loadRecords({ hidden = false, complete = false, force = false } = {}) {
   return warmRecordMedia(
     loadCached<RecordItem[]>({
-      key: `records:${hidden}`,
+      key: `archive-records-v2:${hidden}:${complete}`,
       force,
-      persistent: !hidden,
-      sessionTtl: hidden ? 0 : undefined,
+      persistent: !hidden && !complete,
+      sessionTtl: hidden || complete ? 0 : undefined,
       loader: async () => {
         let query = currentClient()
           .from(supabaseConfig.tables.records)
           .select(
-            'record_id,file_name,record_index,record_date,record_time,author,content,importance,hidden,attachments,image_path,archive_id,chapter,source_kind,record_kind,within_day_order,title,written_date,source_note,annotation',
+            'archive_id,visible_order,record_date,record_time,author,content,importance,hidden,attachments,image_path,chapter,source_kind,record_kind,title,written_date,source_note,annotation',
           )
-          .order('record_index', { ascending: true })
-          .order('file_name')
+          .order('record_date')
+          .order('visible_order')
+          .order('archive_id')
         query = query.eq('hidden', hidden)
         const signal = scopeRequests.signal
         const rows: Row[] = []
@@ -131,22 +132,23 @@ export function loadRecords({ hidden = false, force = false } = {}) {
           rows.push(...((data || []) as Row[]))
           if (!data || data.length < 500) break
         }
+        const order = complete ? await loadEditorialOrder() : new Map<string, number>()
         return rows
           .map((row, index) => {
-            const fileName = text(row.file_name || `record-${index + 1}`)
+            const id = text(row.archive_id)
             const attachments = Array.isArray(row.attachments) ? row.attachments : []
             return {
-              id: text(row.record_id || fileName),
-              fileName,
-              archiveId: text(row.archive_id),
+              id,
+              fileName: '',
+              archiveId: id,
               chapter: row.chapter === 'continuation' ? 'continuation' : 'main',
               sourceKind: row.source_kind === 'digital' ? 'digital' : 'paper',
               recordKind: row.record_kind === 'date_entry' ? 'date_entry' : 'entry',
-              withinDayOrder: Number(row.within_day_order || 0),
+              withinDayOrder: order.get(id) ?? Number(row.visible_order ?? index + 1),
               title: text(row.title),
               writtenDate: text(row.written_date),
               sourceNote: text(row.source_note),
-              recordIndex: Number(row.record_index ?? index + 1),
+              recordIndex: Number(row.visible_order ?? index + 1),
               date: text(row.record_date),
               time: text(row.record_time),
               author: text(row.author),
@@ -160,11 +162,38 @@ export function loadRecords({ hidden = false, force = false } = {}) {
               imagePath: text(row.image_path),
             } satisfies RecordItem
           })
-          .filter((item) => item.hidden === hidden)
+          .filter((item) => item.archiveId && item.hidden === hidden)
       },
     }),
     hidden,
   )
+}
+
+function loadEditorialOrder() {
+  return loadCached<Map<string, number>>({
+    key: 'archive-editorial-order',
+    persistent: false,
+    sessionTtl: 0,
+    loader: async () => {
+      const order = new Map<string, number>()
+      const signal = scopeRequests.signal
+      const query = currentClient().rpc('get_class_archive_complete_order').order('archive_id')
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await query.range(offset, offset + 499).abortSignal(signal)
+        if (error) throw error
+        const rows = (data || []) as Row[]
+        for (const row of rows) order.set(text(row.archive_id), Number(row.editorial_order))
+        if (rows.length < 500) return order
+      }
+    },
+  })
+}
+
+export async function resolveHistoricalRecordFile(wanted: string, includeHidden: boolean) {
+  const { data, error } = await currentClient()
+    .rpc('resolve_class_archive_file', { wanted, include_hidden: includeHidden })
+    .abortSignal(scopeRequests.signal)
+  return error ? '' : text(data)
 }
 
 export function loadPeople(force = false) {
@@ -205,7 +234,7 @@ export async function loadQuotes(records?: RecordItem[]) {
         id: marker.id,
         quote: marker.quote,
         content: marker.quote,
-        recordFile: record.fileName || record.id,
+        recordFile: record.archiveId || record.id,
         sourceDate: record.date,
       })
     }
@@ -347,7 +376,7 @@ export function loadPageMessages({ force = false, hidden = false } = {}) {
 export function loadPageSupplements({ force = false, hidden = false } = {}) {
   return warmRecordMedia(
     loadCached<PageSupplement[]>({
-      key: hidden ? 'page-supplements:hidden' : 'page-supplements',
+      key: hidden ? 'archive-supplements:hidden' : 'archive-supplements',
       persistent: !hidden,
       sessionTtl: hidden ? 0 : undefined,
       force,
@@ -355,19 +384,20 @@ export function loadPageSupplements({ force = false, hidden = false } = {}) {
         const { data, error } = await currentClient()
           .from(supabaseConfig.tables.pageSupplements)
           .select(
-            'file_name,archive_id,page,supplement_index,author,content,hidden,annotation,event_date,event_time,importance',
+            'archive_id,page,visible_order,author,content,hidden,annotation,event_date,event_time,importance',
           )
           .eq('hidden', hidden)
-          .order('sort_order', { ascending: true })
+          .order('page', { ascending: true })
+          .order('visible_order', { ascending: true })
           .abortSignal(scopeRequests.signal)
         if (error) throw error
         return ((data || []) as Row[])
           .map((row, index) => {
             const page = text(row.page)
-            const supplementIndex = Number(row.supplement_index ?? index + 1)
+            const supplementIndex = Number(row.visible_order ?? index + 1)
             return {
-              id: text(row.file_name || `supplement-${page}-${supplementIndex}`),
-              fileName: text(row.file_name),
+              id: text(row.archive_id || `supplement-${page}-${supplementIndex}`),
+              fileName: '',
               page,
               supplementIndex,
               archiveId: text(row.archive_id),
@@ -418,10 +448,10 @@ export function loadRecordPagePositions(includeHidden = false) {
 
 export async function loadRecordStreamData(includeHidden = false) {
   const [records, supplements, positions, hidden, hiddenSupplements] = await Promise.all([
-    loadRecords(),
+    loadRecords({ complete: includeHidden }),
     loadSupplementalRecords(),
     loadRecordPagePositions(includeHidden),
-    includeHidden ? loadRecords({ hidden: true }) : Promise.resolve([]),
+    includeHidden ? loadRecords({ hidden: true, complete: true }) : Promise.resolve([]),
     includeHidden ? loadSupplementalRecords({ hidden: true }) : Promise.resolve([]),
   ])
   return { records: [...records, ...supplements, ...hidden, ...hiddenSupplements], positions }
@@ -449,7 +479,7 @@ export async function loadScopedCredits(full: boolean) {
   const scans = ((data || []) as Row[]).map((row) => text(row.object_name))
   const content = scans
     .filter((s) => s.startsWith('hidden/data/attachments/'))
-    .map((s) => '[[illu:hidden/' + s.split('/').pop() + ']]')
+    .map((s) => `[[illu:hidden/${s.split('/').pop()}]]`)
     .join('')
   return content
     ? {

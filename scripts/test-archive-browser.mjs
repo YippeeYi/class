@@ -14,12 +14,12 @@ const fixtureVideo = process.env.CLASS_ARCHIVE_VIDEO_FIXTURE
 const seq=['qi','baishi','huaxia'].join('')
 const id=i=>'a3b6bbb8-6318-41ad-98f1-'+String(i).padStart(12,'0')
 const records=[0,1,2,3].map(i=>({archive_id:id(i),file_name:i===0?'2001-01-01-01.json':id(i)+'.json',record_id:i===0?'R001':id(i),
-  record_index:i,within_day_order:i,chapter:i%2?'continuation':'main',source_kind:i===0?'paper':'digital',record_kind:'entry',
+  visible_order:i,chapter:i%2?'continuation':'main',source_kind:i===0?'paper':'digital',record_kind:'entry',
   record_date:i===0?'2001-01-01':i===1?'2031-04':i===3?'2099-07':null,author:'fixture',
-  content:'正文 [[person:fixture|测试人物]]'+(i===3 && fixtureVideo?' [[video:hidden/fixture.mp4]]':''),
+  content:'正文 [[person:fixture|测试人物]]'+(i===2?' [[quote:fixture-hidden|隐藏名言夹具]]':'')+(i===3 && fixtureVideo?' [[video:hidden/fixture.mp4]]':''),
   title:['纸本夹具','续篇测试','受限正篇夹具','受限续篇夹具'][i],hidden:i>=2,attachments:[]}))
 const data={class_people:[{id:'fixture',name:'测试人物',aliases:[],role:'student'}],class_materials:[],class_credits_page:null,
-  class_record_pages:[{page:'01',hidden:false,image_path:'images/record-pages/fixture.jpeg',start_file:null,end_file:null}],class_page_messages:[],class_page_supplements:[]}
+  class_record_pages:[{page:'01',hidden:false,image_path:'images/record-pages/fixture.jpeg',start_file:null,end_file:null}],class_page_messages:[],class_archive_supplements:[]}
 const counts=[]
 const fixtureImage='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><rect width="80" height="120" fill="#588"/></svg>'
 const ordinary=[]
@@ -30,6 +30,8 @@ try {
     let hiddenReads=0
     let checks=0
     let videoRanges=0
+    let pendingVerification
+    let testDatePrecision=false
     const ctx=await browser.newContext({viewport:{width,height:850},reducedMotion:'reduce'})
     try {
       await ctx.addInitScript(({admin})=>{
@@ -44,8 +46,13 @@ try {
         const send=value=>route.fulfill({headers,body:JSON.stringify(value)})
         if(key==='refresh_invite_access') return send(valid)
         if(key==='has_class_record_admin_access') { checks++; return send(valid&&adminRole) }
-        if(key==='get_class_data_version') return send('1')
-        if(key==='get_class_full_version') return send(valid&&adminRole?'2':null)
+        if(key==='get_class_data_version') return send(testDatePrecision?'3':'1')
+        if(key==='get_class_full_version') {
+          if (pendingVerification) await pendingVerification.promise
+          return send(valid&&adminRole?'2':null).catch(error=>{
+            if (!req.failure()) throw error
+          })
+        }
         if(key==='get_class_media_location') return send(null)
         if(key==='get_class_scan_preview') return send(valid&&adminRole?'images/record-pages/previews/fixture.jpeg':null)
         if(key==='archive-media') {
@@ -70,10 +77,13 @@ try {
           return route.fulfill({headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:fixtureImage})
         }
         if(key==='get_class_paper_members') return send([{entity_id:id(0),page:'01',role:'whole',position:1}])
-        if(key==='class_records') {
+        if(key==='class_archive_records') {
           const hidden=url.searchParams.get('hidden')==='eq.true'
           if(hidden) hiddenReads++
-          return send(records.filter(r=>valid && r.hidden===hidden && (!hidden||(adminRole&&extra))))
+          const visibleRecords = testDatePrecision ? [...records,...['2031','2031-04-12','2032','2033-02',null].map((date,index)=>({
+            ...records[1],archive_id:id(10+index),record_date:date,title:'日期精度夹具 '+index,
+          }))] : records
+          return send(visibleRecords.filter(r=>valid && r.hidden===hidden && (!hidden||(adminRole&&extra))))
         }
         return send(data[key] || [])
       })
@@ -143,16 +153,30 @@ try {
         await page.locator('a[href$="/search"]').last().click()
         await page.getByLabel('搜索档案').fill('受限续篇夹具')
         await page.getByText('受限续篇夹具',{exact:true}).first().waitFor()
+        assert.ok(!new URL(page.url()).searchParams.has('q'), 'complete search terms stay out of browser history')
         await page.getByRole('button',{name:'正篇',exact:true}).click()
         await page.getByText('没有找到匹配条目').waitFor()
+        if(width < 768) await page.getByRole('button',{name:'Toggle Sidebar'}).click()
+        await page.locator('a[href$="/quotes"]').last().click()
+        await page.getByLabel('排序方式',{exact:true}).waitFor()
+        await page.evaluate(() => { location.hash='quote-fixture-hidden' })
+        await page.getByText('该内容不可用或无法定位。',{exact:true}).waitFor()
+        assert.equal(await page.getByText('隐藏名言夹具',{exact:true}).count(),0)
         await page.goto(origin+'records')
         await count(2)
         assert.equal(await page.evaluate(async url => (await fetch(url)).ok,protectedPath),false)
         assert.equal(await page.evaluate(()=>[...Object.values(sessionStorage),...Object.values(localStorage)].some(v=>v.includes('受限续篇夹具'))),false)
         await page.keyboard.type(seq)
         await count(4)
-        adminRole=false
+        pendingVerification = Promise.withResolvers()
+        const verification = page.waitForRequest(r=>r.url().endsWith('/rpc/get_class_full_version'))
         await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+        await verification
+        await count(2)
+        assert.equal(await page.getByText('受限续篇夹具',{exact:true}).count(),0)
+        await page.waitForEvent('requestfailed',{predicate:r=>r.url().endsWith('/rpc/get_class_full_version'),timeout:8000})
+        pendingVerification.resolve()
+        pendingVerification=undefined
         await count(2)
         adminRole=true
         await page.keyboard.type(seq)
@@ -173,6 +197,27 @@ try {
         await page.getByText('续篇测试',{exact:true}).waitFor()
         snapshot.person=await page.locator('main').innerText()
         ordinary.push(snapshot)
+        if (extra) {
+          for(const anchor of ['quote-fixture-retired','quote-fixture-hidden']) {
+            await page.goto(origin+'quotes#'+anchor)
+            await page.getByText('该内容不可用或无法定位。',{exact:true}).waitFor()
+          }
+          testDatePrecision=true
+          await page.goto(origin+'timeline')
+          await page.getByRole('tab',{name:'毕业以后',exact:true}).click()
+          const yearButton=year=>page.getByRole('button',{name:new RegExp('^'+year+' 年')})
+          await yearButton('2031').click()
+          await page.getByText(/月日待考\s+1 条/).waitFor()
+          await page.getByText(/日期待考\s+1 条/).waitFor()
+          const activeDays=page.locator('article').filter({hasText:'有记录天数'}).locator('strong')
+          assert.equal(await activeDays.innerText(),'1')
+          await yearButton('2032').click()
+          await page.getByText('该年记录的月日待考').waitFor()
+          await yearButton('2033').click()
+          await page.getByText(/日期待考\s+1 条/).waitFor()
+          assert.equal(await activeDays.innerText(),'0')
+          assert.equal(await yearButton('2099').count(),0)
+        }
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
       counts.push({admin,width,extra,video_ranges:videoRanges,passed:true})

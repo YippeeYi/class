@@ -75,7 +75,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
         attachments: [],
         hidden: false,
       })
-      sessionStorage.setItem(cachePrefix + 'records:false', cacheEntry([
+      sessionStorage.setItem(cachePrefix + 'archive-records-v2:false:false', cacheEntry([
         recordFixture('r1', 1, todayDate, '今天的记录 [[quote:q1|一句话]]，继续查看 [[record:r2|第二条记录]]。'),
         recordFixture('r2', 2, '2025-02-03', '第二条记录'),
         recordFixture('r3', 3, '2026-05-06', '第三条记录 [[anno:定位后仍可稳定操作弹出内容。|跳转后注释]]，继续查看 [[record:r1|第一条记录]]。'),

@@ -18,7 +18,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -204,6 +206,14 @@ export function WrittenRecordPages({
     const date = record?.date || '日期待考'
     return record?.title ? `${date} · ${record.title}` : date
   }
+  const continuationYear = (key: string) => members.get(key)?.[0]?.date.slice(0, 4) || '日期待考'
+  const yearGroups = new Map<string, RecordPage[]>()
+  for (const item of visiblePages.filter((item) => item.page.startsWith('continuation/'))) {
+    const year = continuationYear(item.page)
+    const group = yearGroups.get(year) || []
+    group.push(item)
+    yearGroups.set(year, group)
+  }
   const previousPath = visiblePages[safeIndex - 1]?.imagePath || ''
   const nextPath = visiblePages[safeIndex + 1]?.imagePath || ''
 
@@ -250,10 +260,22 @@ export function WrittenRecordPages({
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
-                  {visiblePages.map((item) => (
-                    <SelectItem key={item.page} value={item.page}>
-                      {pageOption(item.page)}
-                    </SelectItem>
+                  {visiblePages
+                    .filter((item) => !item.page.startsWith('continuation/'))
+                    .map((item) => (
+                      <SelectItem key={item.page} value={item.page}>
+                        {pageOption(item.page)}
+                      </SelectItem>
+                    ))}
+                  {[...yearGroups].map(([year, items]) => (
+                    <SelectGroup key={year}>
+                      <SelectLabel>{year === '日期待考' ? year : `${year} 年`}</SelectLabel>
+                      {items.map((item) => (
+                        <SelectItem key={item.page} value={item.page}>
+                          {pageOption(item.page)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>
@@ -277,13 +299,14 @@ export function WrittenRecordPages({
           key={page.imagePath}
           className="written-record-text grid content-start gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
         >
-          {page.page.startsWith('continuation/') &&
-            visiblePages.find((item) => item.page.startsWith('continuation/')) === page && (
-              <header className="border-b py-6">
-                <h2 className="font-serif text-2xl">续篇</h2>
-                <p>纸页止于毕业，故事仍在继续。</p>
-              </header>
-            )}
+          {page.page.startsWith('continuation/') && (
+            <header className="border-b py-6">
+              <h2 className="font-serif text-2xl">
+                续篇 · {continuationYear(page.page)}
+                {continuationYear(page.page) === '日期待考' ? '' : ' 年'}
+              </h2>
+            </header>
+          )}
           {pageRecords.map((record, index) => {
             const first = stream.find((group) => group.records.includes(record))
             if (

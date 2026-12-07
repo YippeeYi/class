@@ -115,7 +115,7 @@ assert.match(
   'record filters must not stack the card and content top padding above the search field',
 )
 assert.match(card, /recordTypeLabel\(record\)/, 'type badges must use the shared record type label')
-assert.match(card, /recordDisplayNumber\(record\)/, 'all record cards must use the shared number formatter')
+assert.match(card, /recordDisplayTitle\(record\)/, 'record card actions must use the shared unnumbered title')
 assert.doesNotMatch(card, /日期未记录/, 'record cards must omit absent dates instead of rendering a placeholder')
 assert.match(card, /showSourceAction = false/, 'record cards must not expose written pages by default')
 assert.match(card, /onSourceAction\(record, event\.currentTarget\)/, 'record cards must let the records page coordinate same-route source jumps')

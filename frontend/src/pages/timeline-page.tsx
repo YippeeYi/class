@@ -58,7 +58,7 @@ export function TimelinePage() {
     [resource.data, chapter],
   )
   const quoteTotal = (resource.data?.quotes || []).filter((quote) =>
-    records.some((record) => record.fileName === quote.recordFile),
+    records.some((record) => (record.archiveId || record.id) === quote.recordFile),
   ).length
   const archivePeriods = useMemo(() => {
     const byYear = new Map<string, RecordItem[]>()
@@ -66,10 +66,11 @@ export function TimelinePage() {
     for (const record of records) {
       const date = dateParts(record)
       if (!date) continue
-      const monthKey = `${date.year}-${date.month}`
       const yearItems = byYear.get(date.year)
       if (yearItems) yearItems.push(record)
       else byYear.set(date.year, [record])
+      if (!date.month) continue
+      const monthKey = `${date.year}-${date.month}`
       const monthItems = byMonth.get(monthKey)
       if (monthItems) monthItems.push(record)
       else byMonth.set(monthKey, [record])
@@ -110,19 +111,20 @@ export function TimelinePage() {
 
   useEffect(() => {
     if (!year) return
-    if (!monthly.some((item) => item.key === month)) {
-      setMonth([...monthly].reverse().find((item) => item.records.length)?.key || '01')
+    if (!monthly.some((item) => item.key === month && item.records.length)) {
+      setMonth([...monthly].reverse().find((item) => item.records.length)?.key || '')
     }
   }, [month, monthly, year])
   useEffect(() => {
+    if (resource.fullRequested) return
     const next = new URLSearchParams()
     if (year) next.set('year', year)
     if (month) next.set('month', month)
     const current = new URLSearchParams(window.location.search)
     if (next.toString() !== current.toString()) setParams(next, { replace: true })
-  }, [month, setParams, year])
+  }, [month, resource.fullRequested, setParams, year])
 
-  const selected = monthly.find((item) => item.key === month) || monthly[0]
+  const selected = monthly.find((item) => item.key === month)
   const selectedRecords = selected?.records || []
   const yearRecords = archivePeriods.byYear.get(year) || []
   const unit = metric === 'count' ? '条' : '字'
@@ -271,6 +273,15 @@ export function TimelinePage() {
         icon: Users,
       },
       { label: '名言', value: quoteTotal, icon: MessageSquareQuote },
+      ...(!records.every(dateParts)
+        ? [
+            {
+              label: '日期待考',
+              value: records.filter((record) => !dateParts(record)).length,
+              icon: CalendarDays,
+            },
+          ]
+        : []),
     ],
     [archivePeriods, metric, records, quoteTotal, unit],
   )
@@ -348,10 +359,7 @@ export function TimelinePage() {
                 {allMonths.length ? (
                   <TimelineBarChart data={allMonths} xKey="label" scale={overallMonthScale} />
                 ) : (
-                  <EmptyState
-                    title="没有可绘制的月份"
-                    description="记录中缺少符合 YYYY-MM-DD 的有效日期。"
-                  />
+                  <EmptyState title="没有可绘制的月份" description="目前没有月份已知的记录。" />
                 )}
               </CardContent>
             </Card>
@@ -387,6 +395,12 @@ export function TimelinePage() {
                       <p className="mt-1 text-meta text-muted-foreground">
                         切换后同步显示该年的月份和每日统计。
                       </p>
+                      {yearRecords.some((record) => !dateParts(record)?.month) && (
+                        <p className="text-meta">
+                          月日待考{' '}
+                          {yearRecords.filter((record) => !dateParts(record)?.month).length} 条
+                        </p>
+                      )}
                     </div>
                     <Button
                       className="shrink-0"
@@ -420,225 +434,241 @@ export function TimelinePage() {
                   </CardContent>
                 </Card>
               </section>
-              <section
-                className="mb-5 grid min-w-0 gap-4 lg:grid-cols-[minmax(20rem,.82fr)_minmax(0,1.38fr)]"
-                aria-label="月度统计与月份选择"
-              >
-                <Card className="min-w-0 gap-0 bg-card/80 py-0">
-                  <CardHeader className="border-b px-4 py-3">
-                    <CardTitle>
-                      {year} 年 {month} 月记录人{metric === 'count' ? '记录条数' : '记录字数'}占比
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="min-w-0 p-4">
-                    {monthAuthorPie.data.length ? (
-                      <AuthorDistributionChart
-                        data={monthAuthorPie.data}
-                        config={monthAuthorPie.config}
-                        unit={unit}
-                      />
-                    ) : (
-                      <EmptyState title="本月没有记录人数据" />
-                    )}
-                  </CardContent>
-                </Card>
-                <Card className="min-w-0 gap-0 bg-card/80 py-0">
-                  <CardHeader className="flex-col items-start gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <CardTitle>选择月份</CardTitle>
-                      <p className="mt-1 text-meta text-muted-foreground">
-                        无记录月份保留位置并明确禁用。
-                      </p>
-                    </div>
-                    <Button
-                      className="shrink-0"
-                      size="sm"
-                      variant="outline"
-                      nativeButton={false}
-                      render={<Link to={`/records?year=${year}&month=${month}`} />}
-                    >
-                      查看本月记录
-                    </Button>
-                  </CardHeader>
-                  <CardContent className="grid grid-cols-3 gap-2 p-4 sm:grid-cols-4">
-                    {monthly.map((item) => (
-                      <Button
-                        key={item.key}
-                        type="button"
-                        variant={month === item.key ? 'default' : 'outline'}
-                        disabled={!item.records.length}
-                        className="h-[4.5rem] min-w-0 flex-col gap-1 px-1.5"
-                        aria-pressed={month === item.key}
-                        onClick={() => setMonth(item.key)}
-                      >
-                        <span>{item.label}</span>
-                        <span className="max-w-full truncate text-meta opacity-70">
-                          {item.value.toLocaleString()} {unit}
-                        </span>
-                      </Button>
-                    ))}
-                  </CardContent>
-                </Card>
-              </section>
-              <section
-                className="mb-5 grid gap-px overflow-hidden rounded-xl border border-border/70 bg-border/70 sm:grid-cols-2 lg:grid-cols-4"
-                aria-label={`${year} 年 ${month} 月统计摘要`}
-              >
-                {[
-                  ['本月统计', metricValue(selectedRecords, metric)],
-                  [
-                    '重要记录',
-                    metricValue(
-                      selectedRecords.filter((record) => record.importance === 'important'),
-                      metric,
-                    ),
-                  ],
-                  ['有记录天数', activeDays],
-                  ['全月天数', daysInMonth],
-                  ['活跃人物', people.size],
-                  ['记录人', authors.size],
-                  ['高频名言', quotes.size],
-                  [
-                    '平均每条',
-                    selectedRecords.length
-                      ? Math.round(metricValue(selectedRecords, metric) / selectedRecords.length)
-                      : 0,
-                  ],
-                ].map(([label, value]) => (
-                  <article key={String(label)} className="bg-card/88 px-4 py-3">
-                    <p className="text-meta text-muted-foreground">{label}</p>
-                    <strong className="font-heading text-xl leading-tight tabular-nums">
-                      {Number(value).toLocaleString()}
-                    </strong>
-                  </article>
-                ))}
-              </section>
-              <Card className="mb-5 min-w-0 gap-0 bg-card/80 py-0">
-                <CardHeader className="border-b px-4 py-3">
-                  <CardTitle>
-                    {year} 年 {month} 月每日{metric === 'count' ? '记录' : '字数'}柱形图
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="min-w-0 p-4">
-                  <TimelineBarChart data={daily} xKey="day" scale={dailyScale} interval={2} />
-                </CardContent>
-              </Card>
-              <Card className="mb-5 min-w-0 gap-0 bg-card/80 py-0">
-                <CardHeader className="border-b px-4 py-3">
-                  <CardTitle>每日记录分布</CardTitle>
-                </CardHeader>
-                <CardContent className="min-w-0 p-4">
-                  <div className="grid grid-cols-4 gap-1 sm:grid-cols-7 lg:grid-cols-10 2xl:grid-cols-14">
-                    {daily.map((item) => (
-                      <DailyDistributionCell
-                        key={item.day}
-                        item={item}
-                        year={year}
-                        month={month}
-                        unit={unit}
-                        colors={dailyAuthorColors}
-                        activeAuthor={resolvedActiveDailyAuthor}
-                      />
-                    ))}
-                  </div>
-                  {dailyAuthorLegend.length > 0 && (
-                    <ul
-                      className="mt-3 flex list-none flex-wrap gap-1.5 border-t pt-3"
-                      aria-label="记录人占比图例"
-                      onPointerLeave={clearDailyAuthorPointer}
-                      onBlur={clearDailyAuthorFocusWhenLeaving}
-                    >
-                      {dailyAuthorLegend.map(([id]) => (
-                        <li key={id}>
+              {selected ? (
+                <>
+                  <section
+                    className="mb-5 grid min-w-0 gap-4 lg:grid-cols-[minmax(20rem,.82fr)_minmax(0,1.38fr)]"
+                    aria-label="月度统计与月份选择"
+                  >
+                    <Card className="min-w-0 gap-0 bg-card/80 py-0">
+                      <CardHeader className="border-b px-4 py-3">
+                        <CardTitle>
+                          {year} 年 {month} 月记录人{metric === 'count' ? '记录条数' : '记录字数'}
+                          占比
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="min-w-0 p-4">
+                        {monthAuthorPie.data.length ? (
+                          <AuthorDistributionChart
+                            data={monthAuthorPie.data}
+                            config={monthAuthorPie.config}
+                            unit={unit}
+                          />
+                        ) : (
+                          <EmptyState title="本月没有记录人数据" />
+                        )}
+                      </CardContent>
+                    </Card>
+                    <Card className="min-w-0 gap-0 bg-card/80 py-0">
+                      <CardHeader className="flex-col items-start gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <CardTitle>选择月份</CardTitle>
+                          <p className="mt-1 text-meta text-muted-foreground">
+                            无记录月份保留位置并明确禁用。
+                          </p>
+                          {selectedRecords.some((record) => !dateParts(record)?.day) && (
+                            <p className="text-meta">
+                              日期待考{' '}
+                              {selectedRecords.filter((record) => !dateParts(record)?.day).length}{' '}
+                              条
+                            </p>
+                          )}
+                        </div>
+                        <Button
+                          className="shrink-0"
+                          size="sm"
+                          variant="outline"
+                          nativeButton={false}
+                          render={<Link to={`/records?year=${year}&month=${month}`} />}
+                        >
+                          查看本月记录
+                        </Button>
+                      </CardHeader>
+                      <CardContent className="grid grid-cols-3 gap-2 p-4 sm:grid-cols-4">
+                        {monthly.map((item) => (
                           <Button
+                            key={item.key}
                             type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 gap-2 px-2 text-meta aria-pressed:bg-muted aria-pressed:text-foreground dark:aria-pressed:bg-muted/50"
-                            aria-pressed={resolvedActiveDailyAuthor === id}
-                            onPointerEnter={() => activateDailyAuthorPointer(id)}
-                            onFocus={() => activateDailyAuthorFocus(id)}
+                            variant={month === item.key ? 'default' : 'outline'}
+                            disabled={!item.records.length}
+                            className="h-[4.5rem] min-w-0 flex-col gap-1 px-1.5"
+                            aria-pressed={month === item.key}
+                            onClick={() => setMonth(item.key)}
                           >
-                            <i
-                              className="size-2.5 rounded-full"
-                              style={{ backgroundColor: dailyAuthorColors.get(id) }}
-                              aria-hidden="true"
-                            />
-                            {knownPeople.get(id) || id}
+                            <span>{item.label}</span>
+                            <span className="max-w-full truncate text-meta opacity-70">
+                              {item.value.toLocaleString()} {unit}
+                            </span>
                           </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </CardContent>
-              </Card>
-              <div className="grid gap-4 lg:grid-cols-3">
-                {[
-                  {
-                    title: '活跃人物',
-                    values: topEntries(people, 10),
-                    label: (id: string) => knownPeople.get(id) || id,
-                    href: (id: string) => `/person?id=${encodeURIComponent(id)}`,
-                    onSelect: undefined,
-                  },
-                  {
-                    title: '记录人',
-                    values: topEntries(authors, 8),
-                    label: (id: string) => knownPeople.get(id) || id,
-                    href: (id: string) => `/person?id=${encodeURIComponent(id)}`,
-                    onSelect: undefined,
-                  },
-                  {
-                    title: '高频名言',
-                    values: topEntries(quotes, 8),
-                    label: (id: string) => knownQuotes.get(id) || id,
-                    href: undefined,
-                    onSelect: openQuoteSource,
-                  },
-                ].map((group) => (
-                  <Card key={group.title} className="gap-0 bg-card/80 py-0">
+                        ))}
+                      </CardContent>
+                    </Card>
+                  </section>
+                  <section
+                    className="mb-5 grid gap-px overflow-hidden rounded-xl border border-border/70 bg-border/70 sm:grid-cols-2 lg:grid-cols-4"
+                    aria-label={`${year} 年 ${month} 月统计摘要`}
+                  >
+                    {[
+                      ['本月统计', metricValue(selectedRecords, metric)],
+                      [
+                        '重要记录',
+                        metricValue(
+                          selectedRecords.filter((record) => record.importance === 'important'),
+                          metric,
+                        ),
+                      ],
+                      ['有记录天数', activeDays],
+                      ['全月天数', daysInMonth],
+                      ['活跃人物', people.size],
+                      ['记录人', authors.size],
+                      ['高频名言', quotes.size],
+                      [
+                        '平均每条',
+                        selectedRecords.length
+                          ? Math.round(
+                              metricValue(selectedRecords, metric) / selectedRecords.length,
+                            )
+                          : 0,
+                      ],
+                    ].map(([label, value]) => (
+                      <article key={String(label)} className="bg-card/88 px-4 py-3">
+                        <p className="text-meta text-muted-foreground">{label}</p>
+                        <strong className="font-heading text-xl leading-tight tabular-nums">
+                          {Number(value).toLocaleString()}
+                        </strong>
+                      </article>
+                    ))}
+                  </section>
+                  <Card className="mb-5 min-w-0 gap-0 bg-card/80 py-0">
                     <CardHeader className="border-b px-4 py-3">
-                      <CardTitle>{group.title}</CardTitle>
+                      <CardTitle>
+                        {year} 年 {month} 月每日{metric === 'count' ? '记录' : '字数'}柱形图
+                      </CardTitle>
                     </CardHeader>
-                    <CardContent className="flex flex-wrap gap-2 p-4">
-                      {group.values.length ? (
-                        group.values.map(([id, value]) => {
-                          const content = (
-                            <>
-                              {group.label(id)}{' '}
-                              <Badge variant="secondary">
-                                {value.toLocaleString()} {unit}
-                              </Badge>
-                            </>
-                          )
-                          return group.onSelect ? (
-                            <Button
-                              key={id}
-                              variant="outline"
-                              size="sm"
-                              onClick={() => group.onSelect?.(id)}
-                            >
-                              {content}
-                            </Button>
-                          ) : (
-                            <Button
-                              key={id}
-                              variant="outline"
-                              size="sm"
-                              nativeButton={false}
-                              render={<Link to={group.href?.(id) || '/'} />}
-                            >
-                              {content}
-                            </Button>
-                          )
-                        })
-                      ) : (
-                        <span className="text-sm text-muted-foreground">暂无数据</span>
+                    <CardContent className="min-w-0 p-4">
+                      <TimelineBarChart data={daily} xKey="day" scale={dailyScale} interval={2} />
+                    </CardContent>
+                  </Card>
+                  <Card className="mb-5 min-w-0 gap-0 bg-card/80 py-0">
+                    <CardHeader className="border-b px-4 py-3">
+                      <CardTitle>每日记录分布</CardTitle>
+                    </CardHeader>
+                    <CardContent className="min-w-0 p-4">
+                      <div className="grid grid-cols-4 gap-1 sm:grid-cols-7 lg:grid-cols-10 2xl:grid-cols-14">
+                        {daily.map((item) => (
+                          <DailyDistributionCell
+                            key={item.day}
+                            item={item}
+                            year={year}
+                            month={month}
+                            unit={unit}
+                            colors={dailyAuthorColors}
+                            activeAuthor={resolvedActiveDailyAuthor}
+                          />
+                        ))}
+                      </div>
+                      {dailyAuthorLegend.length > 0 && (
+                        <ul
+                          className="mt-3 flex list-none flex-wrap gap-1.5 border-t pt-3"
+                          aria-label="记录人占比图例"
+                          onPointerLeave={clearDailyAuthorPointer}
+                          onBlur={clearDailyAuthorFocusWhenLeaving}
+                        >
+                          {dailyAuthorLegend.map(([id]) => (
+                            <li key={id}>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 gap-2 px-2 text-meta aria-pressed:bg-muted aria-pressed:text-foreground dark:aria-pressed:bg-muted/50"
+                                aria-pressed={resolvedActiveDailyAuthor === id}
+                                onPointerEnter={() => activateDailyAuthorPointer(id)}
+                                onFocus={() => activateDailyAuthorFocus(id)}
+                              >
+                                <i
+                                  className="size-2.5 rounded-full"
+                                  style={{ backgroundColor: dailyAuthorColors.get(id) }}
+                                  aria-hidden="true"
+                                />
+                                {knownPeople.get(id) || id}
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
                       )}
                     </CardContent>
                   </Card>
-                ))}
-              </div>
+                  <div className="grid gap-4 lg:grid-cols-3">
+                    {[
+                      {
+                        title: '活跃人物',
+                        values: topEntries(people, 10),
+                        label: (id: string) => knownPeople.get(id) || id,
+                        href: (id: string) => `/person?id=${encodeURIComponent(id)}`,
+                        onSelect: undefined,
+                      },
+                      {
+                        title: '记录人',
+                        values: topEntries(authors, 8),
+                        label: (id: string) => knownPeople.get(id) || id,
+                        href: (id: string) => `/person?id=${encodeURIComponent(id)}`,
+                        onSelect: undefined,
+                      },
+                      {
+                        title: '高频名言',
+                        values: topEntries(quotes, 8),
+                        label: (id: string) => knownQuotes.get(id) || id,
+                        href: undefined,
+                        onSelect: openQuoteSource,
+                      },
+                    ].map((group) => (
+                      <Card key={group.title} className="gap-0 bg-card/80 py-0">
+                        <CardHeader className="border-b px-4 py-3">
+                          <CardTitle>{group.title}</CardTitle>
+                        </CardHeader>
+                        <CardContent className="flex flex-wrap gap-2 p-4">
+                          {group.values.length ? (
+                            group.values.map(([id, value]) => {
+                              const content = (
+                                <>
+                                  {group.label(id)}{' '}
+                                  <Badge variant="secondary">
+                                    {value.toLocaleString()} {unit}
+                                  </Badge>
+                                </>
+                              )
+                              return group.onSelect ? (
+                                <Button
+                                  key={id}
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => group.onSelect?.(id)}
+                                >
+                                  {content}
+                                </Button>
+                              ) : (
+                                <Button
+                                  key={id}
+                                  variant="outline"
+                                  size="sm"
+                                  nativeButton={false}
+                                  render={<Link to={group.href?.(id) || '/'} />}
+                                >
+                                  {content}
+                                </Button>
+                              )
+                            })
+                          ) : (
+                            <span className="text-sm text-muted-foreground">暂无数据</span>
+                          )}
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <EmptyState title="该年记录的月日待考" />
+              )}
             </>
           ) : (
             <EmptyState

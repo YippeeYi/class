@@ -46,7 +46,7 @@ import {
   scrollTargetIntoView,
   waitForWindowScrollEnd,
 } from '@/lib/viewport-scroll'
-import { hasAdminAccess, loadRecordStreamData } from '@/services/data'
+import { hasAdminAccess, loadRecordStreamData, resolveHistoricalRecordFile } from '@/services/data'
 import type { RecordItem } from '@/types/domain'
 
 const recordViewItems = [
@@ -205,7 +205,13 @@ function recordsSearch(view: 'list' | 'written', criteria: RecordCriteria) {
 
 export function RecordsPage() {
   const { hideProfanity } = useContentPreferences()
-  const { full: hidden, changeScope, recordOrder, setRecordOrder } = useArchiveSnapshot()
+  const {
+    full: hidden,
+    fullRequested,
+    changeScope,
+    recordOrder,
+    setRecordOrder,
+  } = useArchiveSnapshot()
   const recordsResource = useAsyncData(() => loadRecordStreamData(hidden), [hidden])
   const location = useLocation()
   const navigate = useNavigate()
@@ -221,13 +227,16 @@ export function RecordsPage() {
       navigate(
         {
           pathname: '/records',
-          search: recordsSearch(permittedView, nextCriteria),
+          search: recordsSearch(
+            permittedView,
+            fullRequested ? EMPTY_RECORD_CRITERIA : nextCriteria,
+          ),
           hash: '',
         },
         { replace: true },
       )
     },
-    [hidden, navigate],
+    [fullRequested, hidden, navigate],
   )
   const pendingJump = useRef<PendingRecordJump | null>(null)
   const jumpScroll = useRef<AbortController | null>(null)
@@ -302,8 +311,9 @@ export function RecordsPage() {
   }, [location.hash])
   useEffect(() => {
     const nextView = hidden && params.get('view') === 'written' ? 'written' : 'list'
-    const nextCriteria = criteriaFromSearch(params)
     setView((current) => (current === nextView ? current : nextView))
+    if (fullRequested) return
+    const nextCriteria = criteriaFromSearch(params)
     setCriteria((current) => (sameCriteria(current, nextCriteria) ? current : nextCriteria))
     if (!hidden && params.has('view')) {
       const nextParams = new URLSearchParams(params)
@@ -313,7 +323,7 @@ export function RecordsPage() {
         { replace: true },
       )
     }
-  }, [hidden, navigate, params])
+  }, [fullRequested, hidden, navigate, params])
   useEffect(() => {
     if (observedLocationKey.current === location.key) return
     observedLocationKey.current = location.key
@@ -366,7 +376,7 @@ export function RecordsPage() {
       buffer = (buffer + event.key.toLowerCase()).slice(-sequence.length)
       if (buffer !== sequence) return
       reset()
-      if (hidden) {
+      if (fullRequested) {
         changeScope(false)
         return
       }
@@ -389,7 +399,7 @@ export function RecordsPage() {
       window.removeEventListener('blur', reset)
       window.removeEventListener('compositionstart', reset)
     }
-  }, [hidden, changeScope, location.pathname])
+  }, [fullRequested, changeScope, location.pathname])
 
   const streamData = recordsResource.data
   const stream = useMemo(
@@ -547,19 +557,27 @@ export function RecordsPage() {
     // for actual data (instead of the loading flag alone) keeps the pending
     // anchor alive until its page has mounted.
     if (loading || (view === 'written' && (written.loading || !written.data)) || !pending) return
-    const aliasTarget = records.find(
-      (record) =>
-        record.archiveId &&
-        ['record-' + record.archiveId, 'record-' + record.id].includes(pending.targetAnchorId),
-    )
-    if (aliasTarget) pending.targetAnchorId = recordAnchor(aliasTarget)
+    if (!pending.targetAnchorId) return
+    if (
+      /^record-\d{4}-\d{2}-\d{2}-\d+(?:\.json)?$/.test(pending.targetAnchorId) &&
+      !document.getElementById(pending.targetAnchorId)
+    ) {
+      const file = pending.targetAnchorId.slice('record-'.length)
+      pending.targetAnchorId = ''
+      void resolveHistoricalRecordFile(file, hidden)
+        .catch(() => '')
+        .then((id) => {
+          if (pendingJump.current !== pending) return
+          pending.targetAnchorId = id ? `record-${id}` : 'record-unavailable'
+          setJumpRevision((value) => value + 1)
+        })
+      return
+    }
     const target = document.getElementById(pending.targetAnchorId)
     if (!target) {
       if (view === 'written' && written.data) {
-        const targetRecord = records.find((record) =>
-          [recordAnchor(record), 'record-' + record.archiveId, 'record-' + record.id].includes(
-            pending.targetAnchorId,
-          ),
+        const targetRecord = records.find(
+          (record) => recordAnchor(record) === pending.targetAnchorId,
         )
         if (targetRecord) {
           const visiblePages = writtenPages
@@ -618,6 +636,7 @@ export function RecordsPage() {
     beginJumpHighlight,
     fadeJumpHighlight,
     filtered,
+    hidden,
     jumpRevision,
     loading,
     pageIndex,
@@ -661,7 +680,10 @@ export function RecordsPage() {
       navigate(
         {
           pathname: '/records',
-          search: recordsSearch(jumpOrigin.view, jumpOrigin.criteria),
+          search: recordsSearch(
+            jumpOrigin.view,
+            fullRequested ? EMPTY_RECORD_CRITERIA : jumpOrigin.criteria,
+          ),
           hash: '',
         },
         { replace: true },

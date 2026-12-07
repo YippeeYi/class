@@ -5,7 +5,7 @@ import {randomUUID,createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {parseArgs} from 'node:util'
 import {assertRecord, compileArchive, mediaType, readJson, uuidPattern} from './archive-model.mjs'
-import {projectMarkup} from '../frontend/src/lib/markup.ts'
+import {extractMarkupReferences, projectMarkup} from '../frontend/src/lib/markup.ts'
 process.umask(0o077)
 const {positionals,values}=parseArgs({allowPositionals:true,options:{
   root:{type:'string',default:'private-assets'},chapter:{type:'string',default:'continuation'},
@@ -29,8 +29,7 @@ function atomic(file,data,previous) {
   } finally {fs.rmSync(tmp,{force:true})}
 }
 function resolveRecord(key) {
-  const entry=aliases.find(a=>a.kind==='records' && (a.alias===key || a.file===key || a.file.replace(/\.json$/,'')===key))
-  const id=entry?.id || key
+  const id=key || ''
   if (!uuidPattern.test(id)) throw Error('没有找到记录')
   return path.join(content,'records',id+'.json')
 }
@@ -54,9 +53,24 @@ async function main() {
   }
   if(kind==='find') {
     const q=(action || '').toLowerCase()
+    const people = fs.readdirSync(path.join(content,'people')).filter(file=>file.endsWith('.json'))
+      .map(file=>readJson(path.join(content,'people',file)))
+    const peopleByKey = new Map(people.flatMap(person=>{
+      const alias=aliases.find(item=>item.kind==='people' && item.id===person.id)?.alias
+      return [person.id,alias].filter(Boolean).map(key=>[key,person.name])
+    }))
     for(const group of ['records','people','materials']) for(const f of fs.readdirSync(path.join(content,group)).filter(f=>f.endsWith('.json'))) {
-      const row=readJson(path.join(content,group,f)), a=aliases.find(a=>a.id===row.id)
-      if([row.id,row.title,row.name,row.chapter,row.record_date,a?.alias,a?.file].some(s=>s?.toLowerCase().includes(q))) console.log(path.join(content,group,f),a?.alias||'',row.title||row.name||row.record_date||'')
+      const row=readJson(path.join(content,group,f)), entry=aliases.find(item=>item.id===row.id)
+      const references=extractMarkupReferences([row.content,row.annotation].filter(Boolean).join(' '))
+      const displayFields=[row.id,row.title,row.name,row.chapter,row.record_date,row.author,row.content,row.bio,
+        group==='records'?null:entry?.alias,group==='records'?null:entry?.file]
+      if(group==='records') {
+        displayFields.push(row.hidden?'隐藏':'普通',row.chapter==='continuation'?'续篇':'正篇')
+        displayFields.push(...[row.author,...references.participantIds,...references.extraAuthorIds].map(key=>peopleByKey.get(key)))
+      }
+      if(displayFields.some(value=>typeof value==='string' && value.toLowerCase().includes(q))) {
+        console.log(path.join(content,group,f),group==='records'?'':entry?.alias||'',row.title||row.name||row.record_date||'')
+      }
     }
     return
   }

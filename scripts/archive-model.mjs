@@ -65,7 +65,7 @@ export async function compileArchive(root) {
     }
     return map
   }
-  const peopleKeys = byKey(people), materialKeys = byKey(materials), recordKeys = byKey(records)
+  const peopleKeys = byKey(people), materialKeys = byKey(materials), recordKeys = new Map(records.map(record => [record.id, record]))
   const credit = readJson(path.join(content,'credits-page.json'))
   const protectedHashes = new Set(media.filter(m=>m.access==='admin').map(m=>m.sha256))
   const sourceKeys = new Map(media.map(m=>[m.id,m]))
@@ -132,13 +132,18 @@ export async function compileArchive(root) {
       reference(kind,key,label) {
         if(kind==='quote') return '[['+kind+':'+key+'|'+label+']]'
         const target=(kind==='record'?recordKeys:kind==='material'?materialKeys:peopleKeys).get(key)
-        if(kind==='record' && target?.hidden && !hidden) {
-          return [key,target.id,aliasById.get(target.id)?.file].includes(label.trim()) ? '相关记录' : label
-        }
+        if(kind==='record' && !target) throw Error('记录引用必须使用永久 UUID')
+        if(kind==='record' && target.hidden && !hidden) return '相关记录'
         const resolved=target?(kind==='record'?target.id:aliasById.get(target.id)?.alias || target.id):key
         return '[['+kind+':'+resolved+'|'+label+']]'
       }
     })
+  }
+  function projectFields(value) {
+    if (typeof value === 'string' && value.includes('[[')) return markup(value)
+    if (Array.isArray(value)) return value.map(projectFields)
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,projectFields(item)]))
+    return value
   }
   const recordSet = new Map([...records,...messages,...supplements].map(row=>[row.id,row]))
   const linked = new Map()
@@ -169,35 +174,38 @@ export async function compileArchive(root) {
     if (r.source_kind==='paper' && !linked.has(r.id)) throw Error('纸本条目缺失真实页关联')
   }
   for (const a of aliases) if (!ids.has(a.id)) throw Error('孤立历史别名')
+  const annotationFields = r => Object.hasOwn(r,'annotation') ? {
+    annotation: r.annotation == null ? null : markup(r.annotation,r.hidden) || null,
+  } : {}
   table('class_records','file_name',records.map(r=>{
-    const a = aliasById.get(r.id)
     const attachment = (r.attachments || []).flatMap(item=>{
       const m = mediaRef(item.file || item,r.hidden)
       return m ? [{file:m.object_name,name:item.name || ''}] : []
     })
-    return {file_name:legacyFile(r),archive_id:r.id,record_id:a?.alias || r.id,
-      record_index:a && /^[RH]\d+$/.test(a.alias) ? Number(a.alias.slice(1))-1 : r.within_day_order,
+    return {file_name:legacyFile(r),archive_id:r.id,
       record_date:r.record_date,record_time:r.time || null,record_kind:r.record_kind,source_kind:r.source_kind,
       chapter:r.chapter,hidden:r.hidden,title:r.title || null,within_day_order:r.within_day_order,
       written_date:r.written_date || null,source_note:r.source_note || null,author:personKey(r.author),
-      content:markup(r.content,r.hidden),importance:r.importance || 'normal',attachments:attachment,
-      image_path:null,annotation:markup(r.annotation,r.hidden) || null,
-      raw:{hidden:r.hidden,annotation:markup(r.annotation,r.hidden)}}
+      content:markup(r.content,r.hidden),importance:r.importance || 'normal',...(Object.hasOwn(r,'attachments') ? {attachments:attachment} : {}),
+      ...(Object.hasOwn(r,'image_path') ? {image_path:r.image_path ? mediaRef(r.image_path,r.hidden)?.object_name || null : null} : {}),
+      ...annotationFields(r),raw:{hidden:r.hidden,...annotationFields(r)}}
   }))
   table('class_people','id',people.map(p=>({id:personKey(p.id),archive_id:p.id,name:p.name,alias:p.alias||'',
     aliases:p.aliases || (p.alias?[p.alias]:[]),role:p.role||'student',subject:p.subject==null?null:String(p.subject),main:p.main===true,bio:markup(p.bio),
-    avatar_url:p.avatar?mediaRef(p.avatar,false)?.object_name || null:null,raw:{}})))
+    ...(Object.hasOwn(p,'avatar') ? {avatar_url:p.avatar?mediaRef(p.avatar,false)?.object_name || null:null} : {}),raw:{}})))
   table('class_materials','id',materials.map((r,i)=>({id:aliasById.get(r.id)?.alias || r.id,archive_id:r.id,
     material_id:aliasById.get(r.id)?.alias||r.id,title:r.title,content:markup(r.content),sort_order:r.sortOrder??i,raw:{}})))
   table('class_record_pages','page',pages.map(p=>({page:p.page,archive_id:p.id,start_file:null,end_file:null,
     image_path:mediaByKey.get(p.scan_id).object_name,sort_order:Number(p.page)-1,hidden:p.hidden===true,members:p.members,raw:{}})))
   const aux = r => ({archive_id:r.id,page:r.page,hidden:r.hidden,author:personKey(r.author),content:markup(r.content,r.hidden),
-    annotation:markup(r.annotation,r.hidden) || null,raw:{hidden:r.hidden,annotation:markup(r.annotation,r.hidden)}})
+    ...annotationFields(r),raw:{hidden:r.hidden,...annotationFields(r)}})
   table('class_page_messages','page',messages.map(aux))
   table('class_page_supplements','file_name',supplements.map(r=>({...aux(r),file_name:legacyFile(r),
-    supplement_index:r.supplement_index,sort_order:r.supplement_index,event_date:r.date||null,event_time:r.time||null,importance:r.importance||null,
+    supplement_index:r.supplement_index,sort_order:r.supplement_index,...(Object.hasOwn(r,'date') ? {event_date:r.date} : {}),
+    ...(Object.hasOwn(r,'time') ? {event_time:r.time} : {}),
+    ...(Object.hasOwn(r,'importance') ? {importance:r.importance} : {}),
     raw:{...aux(r).raw,date:r.date,time:r.time,importance:r.importance}})))
-  table('class_credits_page','id',[{id:'main',title:credit.title,sections:credit.sections,thanks:credit.thanks,
+  table('class_credits_page','id',[{id:'main',title:credit.title,sections:projectFields(credit.sections),thanks:projectFields(credit.thanks),
     original_images:credit.originalImages.map(item=>({...item,content:markup(item.content)})),raw:{}}])
   const questions=readJson(path.join(content,'quiz/lamian.json'))
   table('class_quiz_questions','id',questions.map((q,i)=>({id:q.id,content_key:'lamian',question_group:'lamian',question_type:'fill',

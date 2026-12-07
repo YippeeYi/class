@@ -129,7 +129,7 @@ try {
   } finally {
     indexedDB.open = regularOpen
   }
-  for (const key of ['page-supplements', 'record-page-positions:false']) {
+  for (const key of ['archive-supplements', 'record-page-positions:false']) {
     clearRuntimeCache()
     sessionStorage.clear()
     const scoped = `v7:access-second:${key}`

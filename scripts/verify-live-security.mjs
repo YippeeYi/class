@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const configSource = await readFile(new URL('frontend/src/services/supabase.ts', root), 'utf8');
-const url = configSource.match(/FALLBACK_URL\s*=\s*["']([^"']+)["']/)?.[1]?.replace(/\/$/, '');
-const anonKey = configSource.match(/FALLBACK_ANON_KEY\s*=\s*\n?\s*["']([^"']+)["']/)?.[1];
+const url = (process.env.VITE_SUPABASE_URL || configSource.match(/FALLBACK_URL\s*=\s*["']([^"']+)["']/)?.[1])?.replace(/\/$/, '');
+const anonKey = process.env.VITE_SUPABASE_ANON_KEY || configSource.match(/FALLBACK_ANON_KEY\s*=\s*\n?\s*["']([^"']+)["']/)?.[1];
 const bucket = configSource.match(/bucket:\s*["']([^"']+)["']/)?.[1] || 'classrecord-private';
 const assetArgument = process.argv.find((value) => value.startsWith('--asset='));
 const knownAsset = assetArgument?.slice('--asset='.length) || 'data/attachments/qb.jpg';
@@ -89,11 +89,11 @@ if (assetArgument) {
 }
 
 const contentTables = [
-    'class_records',
+    'class_archive_records',
     'class_people',
     'class_record_pages',
     'class_page_messages',
-    'class_page_supplements',
+    'class_archive_supplements',
     'class_materials',
     'class_quiz_questions',
     'class_credits_page'
@@ -109,15 +109,19 @@ for (const table of contentTables) {
 }
 
 for (const token of ['', invalidToken]) {
-    const response = await request('/rest/v1/rpc/get_class_record_order', {
+    const response = await request('/rest/v1/rpc/get_class_archive_complete_order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ include_hidden: true })
+        body: '{}'
     }, token);
     assert.equal(response.ok, true, 'Record ordering RPC is missing or unavailable; apply the current database migration before release');
     const rows = await response.json();
     assert.equal(Array.isArray(rows) && rows.length === 0, true, 'Unauthenticated or fabricated tokens must not obtain record ordering data');
 }
+const retiredOrder = await request('/rest/v1/rpc/get_class_record_order', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"include_hidden":true}'
+});
+assert.ok(!retiredOrder.ok, 'The old physical ordering API must be unavailable to anonymous readers');
 
 const invalidAccessResponse = await request('/rest/v1/rpc/has_class_record_access', {
     method: 'POST',
@@ -127,7 +131,7 @@ const invalidAccessResponse = await request('/rest/v1/rpc/has_class_record_acces
 assert.equal(invalidAccessResponse.ok, true, 'invalid-token access RPC failed unexpectedly');
 assert.equal(await invalidAccessResponse.json(), false, 'FAIL: a fabricated localStorage token obtained access');
 
-const invalidRecordResponse = await request('/rest/v1/class_records?select=record_id&limit=1', {
+const invalidRecordResponse = await request('/rest/v1/class_archive_records?select=archive_id&limit=1', {
     headers: { Accept: 'application/json' }
 }, invalidToken);
 if (invalidRecordResponse.ok) {
@@ -154,7 +158,7 @@ if (accessToken) {
     assert.equal(adminResponse.ok, true, 'administrator access RPC failed');
     const isAdmin = await adminResponse.json();
 
-    for (const table of ['class_records', 'class_page_messages', 'class_page_supplements']) {
+    for (const table of ['class_archive_records', 'class_page_messages', 'class_archive_supplements']) {
         const response = await request(`/rest/v1/${table}?select=hidden&hidden=eq.true`, {}, accessToken);
         assert.equal(response.ok, true, `Hidden permission query failed for ${table}`);
         const rows = await response.json();
@@ -162,10 +166,17 @@ if (accessToken) {
         if (!isAdmin) assert.equal(rows.length, 0, `Normal token can read hidden rows from ${table}`);
     }
 
-    const recordResponse = await request('/rest/v1/class_records?select=record_id&limit=1', {
+    const recordResponse = await request('/rest/v1/class_archive_records?select=archive_id&limit=1', {
         headers: { Accept: 'application/json' }
     }, accessToken);
     assert.equal(recordResponse.ok, true, 'authorized token could not query ordinary records');
+
+    for (const table of ['class_records', 'class_page_supplements']) {
+        const physical = await request(`/rest/v1/${table}?select=file_name&limit=1`, {}, accessToken);
+        assert.ok(!physical.ok, `The reader must not query the physical keys of ${table}`);
+    }
+    const retired = await request('/rest/v1/class_quotes?select=content&limit=1', {}, accessToken);
+    assert.ok(!retired.ok, 'The retired quote store must deny direct access');
 
     const writtenPageResponse = await request('/rest/v1/class_record_pages?select=page&limit=1', {
         headers: { Accept: 'application/json' }

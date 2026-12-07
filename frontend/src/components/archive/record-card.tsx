@@ -1,4 +1,11 @@
-import { BookOpenText, CalendarDays, Clock, Paperclip, UserRound } from 'lucide-react'
+import {
+  BookOpenText,
+  CalendarDays,
+  Clock,
+  Link as LinkIcon,
+  Paperclip,
+  UserRound,
+} from 'lucide-react'
 import { memo, type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { textLinkClassName } from '@/components/archive/interaction'
@@ -11,7 +18,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { recordAnchor } from '@/lib/markup'
-import { recordDisplayNumber, recordTypeLabel } from '@/lib/record-identity'
+import { recordDisplayTitle, recordHref, recordTypeLabel } from '@/lib/record-identity'
 import { recordAnnotation } from '@/lib/record-stream'
 import { signAssetUrl } from '@/services/data'
 import type { Attachment, RecordItem } from '@/types/domain'
@@ -29,10 +36,7 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
         '@/services/protected-media'
       )
       if (isProtectedMediaUrl(url)) {
-        await downloadProtectedMedia(
-          url,
-          attachment.name || attachment.file.split('/').pop() || '附件',
-        )
+        await downloadProtectedMedia(url, attachment.name || '打开附件'.split('/').pop() || '附件')
       } else {
         window.open(url, '_blank', 'noopener,noreferrer')
       }
@@ -52,7 +56,7 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
         onClick={open}
       >
         {loading ? <Spinner /> : <Paperclip data-icon="inline-start" />}
-        {loading ? '正在打开…' : attachment.name || attachment.file}
+        {loading ? '正在打开…' : attachment.name || '打开附件'}
       </Button>
       {error && (
         <span className="text-sm text-destructive" role="status">
@@ -79,6 +83,16 @@ export const RecordCard = memo(function RecordCard({
   const typeLabel = record.recordType ? recordTypeLabel(record) : ''
   const anchor = recordAnchor(record)
   const annotation = recordAnnotation(record.annotation)
+  const [copyStatus, setCopyStatus] = useState('')
+  const copyLink = async () => {
+    try {
+      const root = new URL(import.meta.env.BASE_URL, window.location.origin)
+      await navigator.clipboard.writeText(new URL(recordHref(record).slice(1), root).href)
+      setCopyStatus('已复制链接')
+    } catch {
+      setCopyStatus('无法复制链接')
+    }
+  }
 
   return (
     <Collapsible className="relative min-w-0">
@@ -90,11 +104,7 @@ export const RecordCard = memo(function RecordCard({
         <CardHeader className="border-b border-border/60 pt-3 !pb-3">
           {record.title && <h3 className="font-semibold">{record.title}</h3>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-meta leading-5 text-muted-foreground">
-            {(!record.archiveId || record.id !== record.archiveId) && (
-              <Badge variant={record.importance === 'important' ? 'default' : 'outline'}>
-                {recordDisplayNumber(record)}
-              </Badge>
-            )}
+            {record.importance === 'important' && <Badge variant="default">重要</Badge>}
             {record.hidden && <Badge variant="outline">私藏</Badge>}
             {typeLabel && <Badge variant="secondary">{typeLabel}</Badge>}
             {record.date && (
@@ -124,12 +134,15 @@ export const RecordCard = memo(function RecordCard({
                 {record.author}
               </Link>
             )}
-            {(annotation || record.attachments.length > 0 || showSourceAction) && (
+            {(annotation ||
+              record.attachments.length > 0 ||
+              showSourceAction ||
+              record.archiveId) && (
               <span className="ml-auto inline-flex items-center gap-1.5">
                 {annotation && (
                   <RecordAnnotation
                     annotation={annotation}
-                    label={recordDisplayNumber(record)}
+                    label={recordDisplayTitle(record)}
                     onRecordReference={onRecordReference}
                   />
                 )}
@@ -143,6 +156,22 @@ export const RecordCard = memo(function RecordCard({
                     }
                   />
                 )}
+                {record.archiveId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="复制记录链接"
+                    onClick={copyLink}
+                  >
+                    <LinkIcon className="size-4" />
+                  </Button>
+                )}
+                {copyStatus && (
+                  <span role="status" className="sr-only">
+                    {copyStatus}
+                  </span>
+                )}
                 {showSourceAction && onSourceAction && (
                   <Tooltip>
                     <TooltipTrigger
@@ -151,7 +180,7 @@ export const RecordCard = memo(function RecordCard({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`在书面记录中查看${recordDisplayNumber(record)}`}
+                          aria-label={`在书面记录中查看${recordDisplayTitle(record)}`}
                           className="record-source-action text-muted-foreground"
                           onClick={(event) => onSourceAction(record, event.currentTarget)}
                         />

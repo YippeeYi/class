@@ -29,6 +29,7 @@
     "test:pages": "node scripts/test-pages-build.mjs",
     "archive": "node scripts/archive-content.mjs",
     "test:archive": "node scripts/test-archive-isolation.mjs && node scripts/test-archive-media.mjs && node scripts/test-archive-publisher.mjs",
+    "test:archive-history": "node scripts/test-archive-isolation.mjs private-assets",
     "test:archive-browser": "node scripts/test-archive-browser.mjs"
   },
   "devDependencies": {

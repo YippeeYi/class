@@ -274,7 +274,7 @@ assert.match(backgroundsPage, /<SegmentedTabsList[\s\S]{0,240}ariaLabel="风格�
 assert.doesNotMatch(backgroundsPage, /\{items\.length\}/, 'the style page must not display palette counts')
 assert.doesNotMatch(backgrounds, /BoxStyleId|setBoxStyle|box:/, 'removed box-style state must not remain in the appearance controller')
 assert.doesNotMatch(themeBootstrap, /dataset\.boxStyle/, 'removed box style must not restore during bootstrap')
-assert.match(recordIdentity, /#箴-[\s\S]*#补-/, 'proverbs and supplements must use distinct shared number systems')
+assert.doesNotMatch(recordIdentity, /#箴-|#补-/, 'paper text uses unnumbered source labels')
 assert.match(recordIdentity, /fileName: ''/, 'supplemental display records must not carry visible JSON file names')
 assert.match(backgroundsPage, /data-theme-preset-option="auto"[\s\S]*<Sparkles/, 'automatic palette must use one compact business control')
 assert.match(backgroundsPage, /id="theme-preset-auto" value="auto"/, 'automatic palette must participate in the shared accessible radio group')
@@ -375,7 +375,7 @@ assert.match(imageViewer, /MIN_SCALE = 1[\s\S]*MAX_SCALE = 8[\s\S]*zoomTo/, 'ima
 assert.match(imageViewer, /viewportElement[\s\S]*ResizeObserver[\s\S]*ref=\{setViewportElement\}/, 'portal-mounted viewers must begin measurement when the real viewport node appears')
 assert.match(imageViewer, /onWheel=[\s\S]*onDoubleClick=[\s\S]*onPointerDown=[\s\S]*pinch\.current/, 'image zoom must support wheel, double-click, drag, and pinch without parallel state systems')
 assert.match(imageViewer, /translate3d\([\s\S]*scale\(\$\{viewTransform\.scale\}\)/, 'image zoom must scale the image itself rather than only resizing its frame')
-assert.match(search, /setQuery\(\(current\)/, 'search input must restore from URL changes')
+assert.match(search, /setQuery\(next\)/, 'search input must restore from URL changes')
 assert.match(timeline, /params\.get\('year'\)/, 'timeline selection must restore from URL changes')
 assert.match(timeline, /AuthorDistributionChart/, 'the author distribution chart is missing')
 assert.ok(
@@ -658,11 +658,13 @@ assert.match(
   'CI must install Chromium and run the browser layout regression',
 )
 assert.match(pagesWorkflow, /npm run build[\s\S]*npm run budget/, 'CI must enforce the bundle budget')
-assert.match(
-  pagesWorkflow,
-  /deploy:[\s\S]*if: github\.event_name != 'pull_request'/,
-  'pull requests must verify without deploying GitHub Pages',
-)
+assert.doesNotMatch(pagesWorkflow, /actions\/deploy-pages|pages: write|id-token: write/, 'CI cannot deploy Pages')
+const publishWorkflow = await readFrontend('../.github/workflows/publish-pages.yml')
+assert.match(publishWorkflow, /on:\s*workflow_dispatch:/)
+assert.doesNotMatch(publishWorkflow, /^  (push|pull_request|workflow_run):/m)
+assert.match(publishWorkflow, /ARCHIVE_APPROVED_RELEASE/)
+assert.match(publishWorkflow, /run.head_sha !== sha/)
+assert.match(publishWorkflow, /sha256sum --check --strict/)
 assert.equal(await existsFrontend('public/style.css'), false, 'legacy CSS runtime should be absent')
 assert.equal(await existsFrontend('public/record.html'), false, 'legacy HTML runtime should be absent')
 console.log(`React static application checks passed: ${ui.length} CLI-generated shadcn Base UI components.`)

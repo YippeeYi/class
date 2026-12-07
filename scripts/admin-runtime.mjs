@@ -105,6 +105,12 @@ export function createAdminRequest({ url, serviceRoleKey, fetchImpl = fetch, wai
                 } else {
                     if (response.status === 204) return null;
                     if (responseType === 'buffer') return Buffer.from(await response.arrayBuffer());
+                    if (responseType === 'asset') {
+                        return {
+                            bytes: Buffer.from(await response.arrayBuffer()),
+                            mime: response.headers.get('content-type')?.split(';')[0].trim(),
+                        };
+                    }
                     const text = await response.text();
                     return text ? JSON.parse(text) : null;
                 }

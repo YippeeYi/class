@@ -1,6 +1,6 @@
 import { unique } from '@/lib/archive'
 import { extractMarkupReferences, stripMarkup } from '@/lib/markup'
-import { recordDisplayNumber, recordStableKey } from '@/lib/record-identity'
+import { recordDisplayTitle, recordStableKey } from '@/lib/record-identity'
 import type { Person, QuizQuestion, Quote, RecordItem } from '@/types/domain'
 
 export type QuizCorrection = {
@@ -178,7 +178,7 @@ function baseQuestion(
   content: PlayQuestion['content'],
   type: PlayQuestion['type'],
 ) {
-  const entryId = recordDisplayNumber(record)
+  const entryId = recordDisplayTitle(record)
   const sourceKey = recordStableKey(record)
   const sourceId = `${sourceType}:${sourceKey}`
   return {

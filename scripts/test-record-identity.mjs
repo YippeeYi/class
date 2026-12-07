@@ -16,7 +16,7 @@ try {
   const {
     buildSupplementalRecords,
     recordAnchorId,
-    recordDisplayNumber,
+    recordDisplayTitle,
     recordStableKey,
     recordHref,
   } = await vite.ssrLoadModule('/src/lib/record-identity.ts')
@@ -34,8 +34,8 @@ try {
   }
   const [messageRecord, supplementRecord] = buildSupplementalRecords([message], [supplement])
 
-  assert.equal(recordDisplayNumber(messageRecord), '#箴-007')
-  assert.equal(recordDisplayNumber(supplementRecord), '#补-007-02')
+  assert.equal(recordDisplayTitle(messageRecord), '箴言')
+  assert.equal(recordDisplayTitle(supplementRecord), '补充')
   assert.equal(messageRecord.fileName, '')
   assert.equal(supplementRecord.fileName, '')
   assert.doesNotMatch(JSON.stringify([messageRecord.id, supplementRecord.id]), /\.json/i)
@@ -51,9 +51,9 @@ try {
     [],
   )
   assert.equal(
-    recordDisplayNumber(sameMessage),
-    '#箴-007',
-    'adding an earlier page must not renumber an existing proverb',
+    recordDisplayTitle(sameMessage),
+    '箴言',
+    'an earlier page must not change a source label',
   )
 } finally {
   await vite.close()

@@ -3,7 +3,7 @@ import { extractMarkupReferences, stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import {
-  recordDisplayNumber,
+  recordDisplayTitle,
   recordHref,
   recordStableKey,
   recordTypeLabel,
@@ -68,7 +68,7 @@ export function buildSearchIndex({
           type: 'record' as const,
           id: recordStableKey(record),
           title: [
-            record.title || recordDisplayNumber(record),
+            record.title || recordDisplayTitle(record),
             record.recordType && recordTypeLabel(record),
           ]
             .filter(Boolean)

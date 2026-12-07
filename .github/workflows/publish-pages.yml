@@ -1,0 +1,76 @@
+name: Publish verified GitHub Pages artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: Successful Frontend CI run ID
+        required: true
+        type: string
+      approved_sha:
+        description: Full commit SHA from the approved production checklist
+        required: true
+        type: string
+
+concurrency:
+  group: archive-production-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Verify approved run and artifact
+        id: verified
+        uses: actions/github-script@v7
+        env:
+          APPROVED_RELEASE: ${{ secrets.ARCHIVE_APPROVED_RELEASE }}
+        with:
+          script: |
+            const runId = context.payload.inputs.ci_run
+            const sha = context.payload.inputs.approved_sha
+            if (!/^\d+$/.test(runId) || !/^[a-f0-9]{40}$/.test(sha))
+              throw new Error('Expected a numeric run ID and full Git SHA')
+            const repo = context.repo
+            const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(runId) })
+            const { data: workflow } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: run.workflow_id })
+            if (workflow.path !== '.github/workflows/deploy-pages.yml' || run.conclusion !== 'success' ||
+                run.head_sha !== sha || run.head_branch !== 'main' || run.head_repository.full_name !== `${repo.owner}/${repo.repo}`)
+              throw new Error('Expected a successful Frontend CI run from this repository on main')
+            const { data: { artifacts } } = await github.rest.actions.listWorkflowRunArtifacts({ ...repo, run_id: Number(runId) })
+            const verified = artifacts.filter(item => item.name === 'github-pages' && !item.expired)
+            if (verified.length !== 1 || !verified[0].digest ||
+                process.env.APPROVED_RELEASE !== `${sha}:${runId}:${verified[0].digest}`)
+              throw new Error('The production readiness approval must match this exact SHA, run and artifact digest')
+            core.setOutput('id', verified[0].id)
+            core.setOutput('digest', verified[0].digest.replace(/^sha256:/, ''))
+      - name: Download and verify the approved archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.verified.outputs.id }}
+          ARTIFACT_DIGEST: ${{ steps.verified.outputs.digest }}
+        run: |
+          test "$ARTIFACT_ID" -gt 0
+          gh api "/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > verified-pages.zip
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" verified-pages.zip | sha256sum --check --strict -
+          mkdir verified-pages
+          unzip -j verified-pages.zip artifact.tar -d verified-pages
+      - name: Register the verified archive for deployment
+        uses: actions/upload-artifact@v4
+        with:
+          name: github-pages
+          path: verified-pages/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+      - name: Deploy the verified archive
+        id: deployment
+        uses: actions/deploy-pages@v4

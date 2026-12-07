@@ -10,6 +10,7 @@ import {
 } from './archive-governance.mjs'
 
 const root = process.cwd()
+const recordId = '12345678-1234-4123-8123-123456789012'
 
 const goodTables = new Map([
   [
@@ -19,11 +20,11 @@ const goodTables = new Map([
       rows: [
         {
           file_name: 'r1.json',
-          record_id: 'r1',
+          archive_id: recordId,
           record_date: '2026-08-23',
           author: 'p1',
           content:
-            '[[person:p1|人物]][[record:r1|本记录]][[material:m1|资料]][[quote:q1|原话]]',
+            `[[person:p1|人物]][[record:${recordId}|本记录]][[material:m1|资料]][[quote:q1|原话]]`,
           hidden: false,
           raw: {},
         },
@@ -44,8 +45,8 @@ const goodTables = new Map([
       rows: [
         {
           page: '01',
-          start_file: 'r1.json',
-          end_file: 'r1.json',
+          start_file: null,
+          end_file: null,
           hidden: false,
           raw: {},
         },
@@ -74,6 +75,11 @@ const goodAudit = auditPublication({ tables: goodTables, storageAssets })
 assert.equal(goodAudit.ok, true)
 assert.deepEqual(goodAudit.errors, [])
 assert.equal(goodAudit.summary.quotes, 1)
+const legacyIdentity = new Map(goodTables)
+legacyIdentity.set('class_records', { rows: [{
+  ...goodTables.get('class_records').rows[0], archive_id: null, record_id: 'R001', content: '[[record:R001|旧编号]]',
+}] })
+assert.deepEqual(auditPublication({ tables: legacyIdentity, storageAssets }).errors.map(error => error.code), ['record.id', 'reference.record'])
 
 for (const table of ['class_records', 'class_page_messages', 'class_page_supplements']) {
   const rows = table === 'class_records'
@@ -189,9 +195,10 @@ const [adminSource, adminAccessSource, adminRuntimeSource, dataSource, setupSql,
 
 assert.match(adminRuntimeSource, /publish --confirm-publish/)
 assert.match(adminSource, /Created \$\{reason\} snapshot \(complete\)/)
-assert.match(adminSource, /'get_class_record_order', 'get_class_paper_members', 'apply_class_archive_patch'/, 'publication must require the current record-stream migration')
+assert.match(adminSource, /'get_class_paper_members', 'apply_class_archive_patch_v2', 'get_class_archive_write_contract'/, 'publication must require the current record-stream migration')
 const compiler = await fs.readFile(path.join(root, 'scripts/archive-model.mjs'),'utf8')
-assert.match(compiler,/record_id:a\?\.alias \|\| r.id/, 'published legacy identities remain stable for both visibility classes')
+assert.match(compiler,/file_name:legacyFile\(r\),archive_id:r.id/, 'legacy rows update in place with permanent identity')
+assert.doesNotMatch(compiler,/record_id:|record_index:/, 'the new publisher does not write retired display numbers')
 assert.match(compiler,/hidden:r.hidden,author:personKey\(r.author\),content:markup\(r.content,r.hidden\)/, 'auxiliary text follows its source visibility')
 assert.match(compiler,/supplement_index:r.supplement_index/, 'supplement order is explicit')
 const auxiliaryLoaders = dataSource.slice(dataSource.indexOf('export function loadPageMessages'), dataSource.indexOf('export async function loadSupplementalRecords'))

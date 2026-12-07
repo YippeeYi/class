@@ -59,6 +59,9 @@ try {
       const endpoint = url.pathname
       const send = value => Response.json(value)
       if (endpoint === '/rest/v1/') return send(state.schema)
+      if (endpoint === '/rest/v1/rpc/get_class_archive_write_contract') return send({
+        version:2,date_type:'text',file_name_unique:true,uuid_unique:true,dates_checked:true,legacy_writes_blocked:true,reader_ready:true
+      })
       if (endpoint === '/storage/v1/object/list/classrecord-private') {
         const { prefix } = JSON.parse(request.body)
         const list = new Map()
@@ -72,14 +75,15 @@ try {
       if (endpoint.startsWith('/storage/v1/object/classrecord-private/')) {
         const key = decodeURIComponent(endpoint.slice('/storage/v1/object/classrecord-private/'.length))
         if (request.method !== 'POST') return state.objects[key]
-          ? new Response(Buffer.from(state.objects[key], 'base64')) : new Response(null, {status:404})
+          ? new Response(Buffer.from(state.objects[key], 'base64'), {headers:{'content-type':
+              state.types?.[key] || (key.endsWith('.txt') ? 'application/json' : 'image/png')}}) : new Response(null, {status:404})
         assert.equal(request.headers['x-upsert'], 'false')
         if (state.objects[key]) return new Response(null, {status:409})
         state.objects[key] = request.body.toString('base64')
         fs.writeFileSync(file, JSON.stringify(state))
         return send({})
       }
-      if (endpoint === '/rest/v1/rpc/apply_class_archive_patch') {
+      if (endpoint === '/rest/v1/rpc/apply_class_archive_patch_v2') {
         const {operation_id,changes} = JSON.parse(request.body)
         if (!state.receipts[operation_id]) {
           for (const change of changes) {
@@ -120,9 +124,11 @@ try {
     definition.class_quiz_questions.properties[column] = {}
   }
   definition.class_private_assets.properties.updated_at = {}
+  definition.class_records.properties.record_date = {format:'text'}
+  definition.class_records.properties.annotation = {}
   const oldObject = 'data/attachments/retired.png'
   const fixture = { rows: {}, objects: { [oldObject]: png.toString('base64') }, receipts: {}, loseResponse: true, schema: {
-    definitions: definition, paths: Object.fromEntries(['get_class_record_order','get_class_paper_members','apply_class_archive_patch'].map(rpc => ['/rpc/'+rpc, {post:{}}])),
+    definitions: definition, paths: Object.fromEntries(['get_class_paper_members','apply_class_archive_patch_v2','get_class_archive_write_contract'].map(rpc => ['/rpc/'+rpc, {post:{}}])),
   } }
   put(stateFile, fixture)
   run(admin, ['publish'])
@@ -142,8 +148,59 @@ try {
   assert.deepEqual(readJson(stateFile), after)
   fs.writeFileSync(original, png)
   run(admin, ['rollback','--snapshot',snapshot,'--confirm-rollback'])
-  assert.deepEqual(readJson(stateFile).rows.class_records, {'later.json': after.rows.class_records['later.json']})
+  assert.deepEqual(readJson(stateFile).rows.class_records, after.rows.class_records, 'content rollback retains legitimate new records')
   assert.deepEqual(readJson(stateFile).objects, after.objects, 'rollback leaves immutable files and unrelated objects intact')
+  const beforeMediaExercise = readJson(stateFile)
+  delete beforeMediaExercise.rows.class_records['later.json']
+  put(stateFile,beforeMediaExercise)
+  const originalMedia = readJson(path.join(root,'content/media',map+'.json'))
+  const oldPath = `images/private/${map}-${originalMedia.sha256.slice(0,16)}.png`
+  const modified = Buffer.concat([png,Buffer.from('fixture new bytes')])
+  fs.writeFileSync(path.join(root,mapPath),modified)
+  put(path.join(root,'content/media',map+'.json'),{...originalMedia,sha256:createHash('sha256').update(modified).digest('hex')})
+  const savedSnapshots = new Set(fs.readdirSync(snapshots))
+  run(admin,['publish'])
+  run(admin,['publish','--confirm-publish'])
+  const deltaSnapshot = fs.readdirSync(snapshots).find(name=>!savedSnapshots.has(name))
+  const published = readJson(stateFile)
+  const wrongBytes = structuredClone(published)
+  wrongBytes.objects[oldPath] = Buffer.from('remote corruption').toString('base64')
+  put(stateFile,wrongBytes)
+  run(admin,['rollback','--snapshot',deltaSnapshot,'--confirm-rollback'],1)
+  assert.deepEqual(readJson(stateFile),wrongBytes)
+  const wrongMime = structuredClone(published)
+  wrongMime.types = {[oldPath]:'application/json'}
+  put(stateFile,wrongMime)
+  run(admin,['rollback','--snapshot',deltaSnapshot,'--confirm-rollback'],1)
+  assert.deepEqual(readJson(stateFile),wrongMime)
+  const missing = structuredClone(published)
+  delete missing.objects[oldPath]
+  put(stateFile,missing)
+  run(admin,['rollback','--snapshot',deltaSnapshot,'--confirm-rollback'])
+  assert.equal(readJson(stateFile).objects[oldPath],png.toString('base64'))
+  assert.equal(readJson(stateFile).rows.class_archive_media[map].object_name,oldPath)
+  const stateWithServerFields = readJson(stateFile)
+  const fileKey = key + '.json'
+  stateWithServerFields.rows.class_records[fileKey].annotation = 'server annotation'
+  stateWithServerFields.rows.class_records[fileKey].raw = {hidden:false,annotation:'server annotation',extras:{kept:true}}
+  put(stateFile,stateWithServerFields)
+  run(admin,['publish'])
+  assert.deepEqual(readJson(stateFile),stateWithServerFields,'a dry run must never overwrite server fields')
+  run(admin,['publish','--confirm-publish'])
+  const afterOmission = readJson(stateFile)
+  assert.equal(afterOmission.rows.class_records[fileKey].annotation,'server annotation')
+  assert.equal(afterOmission.rows.class_records[fileKey].raw.annotation,'server annotation')
+  const editedRecord = readJson(recordFile)
+  put(recordFile,{...editedRecord,annotation:null})
+  run(admin,['publish'])
+  run(admin,['publish','--confirm-publish'],1)
+  assert.deepEqual(readJson(stateFile),afterOmission,'explicit clearing needs field approval')
+  run(admin,['publish','--confirm-publish','--confirm-field-overwrites'])
+  const cleared = readJson(stateFile).rows.class_records[fileKey]
+  assert.equal(cleared.annotation,null)
+  assert.equal(cleared.raw.annotation,null)
+  assert.deepEqual(cleared.raw.extras,{kept:true})
+
   console.log('Archive publishing passed: editor, no-write plan, immutable uploads, lost response, safe resume, SHA-256 backup and targeted rollback.')
 } finally {
   fs.rmSync(temp, { recursive: true, force: true })

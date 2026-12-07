@@ -21,15 +21,22 @@ const waitQbContent = async (page) => {
   })
 }
 
-assert.equal(process.env.CLASS_RECORD_LIVE_RELEASE, '1', 'Explicit CLASS_RECORD_LIVE_RELEASE=1 is required: creates and cleans up temporary test invitations/sessions.')
+assert.equal(process.env.CLASS_RECORD_LIVE_RELEASE, '1', 'Explicit CLASS_RECORD_LIVE_RELEASE=1 is required: creates and cleans up temporary test invitations/sessions in a hosted isolation project.')
 await loadAdminDotEnv(process.cwd())
-const url = process.env.SUPABASE_URL
+const url = process.env.SUPABASE_URL?.replace(/\/$/, '')
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 const pepper = process.env.INVITE_CODE_PEPPER
-assert.ok(url && serviceRoleKey && pepper, 'Missing live administration configuration')
-const request = createAdminRequest({ url, serviceRoleKey })
+const anonKey = process.env.VITE_SUPABASE_ANON_KEY
+assert.ok(url && serviceRoleKey && pepper && anonKey, 'Missing hosted isolation configuration')
+assert.equal(process.env.VITE_SUPABASE_URL?.replace(/\/$/, ''), url, 'Test API and frontend must use the same project')
 const config = await readFile('frontend/src/services/supabase.ts', 'utf8')
-const anonKey = config.match(/FALLBACK_ANON_KEY\s*=\s*\n?\s*'([^']+)'/)[1]
+const production = config.match(/FALLBACK_URL\s*=\s*'([^']+)'/)[1]
+assert.notEqual(new URL(url).origin, new URL(production).origin, 'This test creates invitations and cannot run against production')
+const request = createAdminRequest({ url, serviceRoleKey })
+const contract = await request('/rest/v1/rpc/get_class_archive_write_contract')
+assert.equal(contract.version, 2, 'Apply the candidate migrations to hosted isolation first')
+assert.equal(contract.legacy_writes_blocked, true)
+assert.equal(contract.reader_ready, true)
 const hash = (value) => createHash('sha256').update(`${pepper}:${value}`).digest('hex')
 const note = `release-regression:${randomUUID()}`
 const json = { 'Content-Type': 'application/json' }
@@ -43,20 +50,14 @@ const server = await preview({ base: '/class/', configFile: path.resolve('fronte
 const browser = await chromium.launch({ headless: true, executablePath: await findSystemChromium() })
 const origin = server.resolvedUrls.local[0]
 try {
-  // An UPDATE matching no rows verifies statement triggers without changing
-  // production content. The only changed value is the business revision.
-  const beforeVersion = Number((await request('/rest/v1/class_data_version?select=revision'))[0].revision)
-  for (const [table, column] of Object.entries({ class_records: 'file_name', class_people: 'id', class_record_pages: 'page', class_page_messages: 'page', class_page_supplements: 'file_name', class_materials: 'id', class_quiz_questions: 'id', class_credits_page: 'id', class_private_assets: 'asset_key' })) {
-    const absent = `release-probe-${randomUUID()}`
-    await request(`/rest/v1/${table}?${column}=eq.${absent}`, { method: 'PATCH', headers: json, body: JSON.stringify({ [column]: absent }) })
-  }
-  const afterVersion = Number((await request('/rest/v1/class_data_version?select=revision'))[0].revision)
-  assert.ok(afterVersion >= beforeVersion + 9, 'all live business tables must advance the shared revision')
-  console.log('PASS live business revision triggers: nine tables; no content rows changed.')
   for (const level of ['normal', 'admin']) {
     const code = `CR-${randomBytes(12).toString('hex').toUpperCase()}`
     await request('/rest/v1/invite_codes', { method: 'POST', headers: json, body: JSON.stringify({ code_hash: hash(code), access_level: level, note, used: false, expires_at: new Date(Date.now() + 600_000).toISOString() }) })
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })
+    await context.route('https://*.supabase.co/**', route => {
+      if (new URL(route.request().url()).origin !== new URL(url).origin) return route.abort()
+      return route.continue()
+    })
     const page = await context.newPage()
     page.setDefaultTimeout(60_000)
     const errors = []

@@ -26,7 +26,7 @@ npm run db:push
 
 ## 当前前端要求
 
-上线前应用 `20260911000000_record_stream_order.sql`。它提供仅返回调用者可读普通记录页序的 `get_class_record_order(boolean)`，并将箴言、补充的 `hidden=true` 行限制为管理员读取。annotation 使用现有 `raw` JSONB，不增加冗余列，也不重写历史内容。回滚移除 RPC，但保留隐藏辅助记录的权限保护；恢复此前宽松策略会暴露新加入的隐藏内容，因此不能作为自动回滚步骤。
+档案前端读取由 `20261207003000_archive_read_contract.sql` 提供的 `class_archive_records`。旧纸页排序 RPC 对读者停用，页序以 `get_class_paper_members` 返回的编排为准。生产先核对迁移台账、依赖和权限，再按[切换计划](../docs/archive-cutover.md)演练。旧读端、旧发布器和正式兼容读端的授权边界各自验收。
 
 ## 业务数据版本
 

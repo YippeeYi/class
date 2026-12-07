@@ -200,21 +200,22 @@ try {
     return route.fulfill({headers:apiHeaders,json:name?.replace('record-pages/','record-pages/previews/') || null})
   })
   await page.route('**/rest/v1/rpc/get_class_full_version', route => route.fulfill({status:200,headers:apiHeaders,body:'"1"'}))
+  await page.route('**/rest/v1/rpc/get_class_archive_complete_order*', route => route.fulfill({headers:apiHeaders,json:[]}))
   await page.route('**/rest/v1/rpc/has_class_record_admin_access', (route) =>
     route.fulfill({ status: 200, headers: apiHeaders, body: 'true' }),
   )
-  await page.route('**/rest/v1/rpc/get_class_paper_members', (route) => route.fulfill({ status: 200, headers: apiHeaders, body: JSON.stringify([{ file_name: 'r1.json', page: '1' }, { file_name: 'r2.json', page: '1' }, { file_name: 'r3.json', page: '2' }]) }))
-  for (const table of ['class_page_messages', 'class_page_supplements']) {
+  await page.route('**/rest/v1/rpc/get_class_paper_members', (route) => route.fulfill({ status: 200, headers: apiHeaders, body: JSON.stringify([{ entity_id: 'r1', page: '1' }, { entity_id: 'r2', page: '1' }, { entity_id: 'r3', page: '2' }]) }))
+  for (const table of ['class_page_messages', 'class_archive_supplements']) {
     await page.route(`**/rest/v1/${table}*`, (route) => route.fulfill({ status: 200, headers: apiHeaders, body: '[]' }))
   }
-  await page.route('**/rest/v1/class_records*', (route) =>
+  await page.route('**/rest/v1/class_archive_records*', (route) =>
     route.fulfill({
       status: 200,
       headers: apiHeaders,
       body: JSON.stringify([
-        { record_id: 'r1', file_name: 'r1.json', record_index: 1, record_date: '2025-01-01', content: '第一条隐藏记录，继续查看 [[record:r2|第二条记录]]。', hidden: true, attachments: [], raw: {} },
-        { record_id: 'r2', file_name: 'r2.json', record_index: 2, record_date: '2025-01-02', content: '第二条隐藏记录', hidden: true, attachments: [], raw: {} },
-        { record_id: 'r3', file_name: 'r3.json', record_index: 3, record_date: '2025-01-03', content: '第三条隐藏记录 [[anno:定位后仍可稳定操作弹出内容。|跳转后注释]]，继续查看 [[record:r1|第一条记录]]。', hidden: true, attachments: [], raw: {} },
+        { archive_id: 'r1', visible_order: 1, record_date: '2025-01-01', content: '第一条隐藏记录，继续查看 [[record:r2|第二条记录]]。', hidden: true, attachments: [], raw: {} },
+        { archive_id: 'r2', visible_order: 2, record_date: '2025-01-02', content: '第二条隐藏记录', hidden: true, attachments: [], raw: {} },
+        { archive_id: 'r3', visible_order: 3, record_date: '2025-01-03', content: '第三条隐藏记录 [[anno:定位后仍可稳定操作弹出内容。|跳转后注释]]，继续查看 [[record:r1|第一条记录]]。', hidden: true, attachments: [], raw: {} },
       ]),
     }),
   )
@@ -759,7 +760,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 1000 })
   await page.waitForTimeout(50)
   const sourceJump = recordsFixture.getByRole('button', {
-    name: '在书面记录中查看#r3',
+    name: '在书面记录中查看2025-01-03',
   })
   await sourceJump.scrollIntoViewIfNeeded()
   await sourceJump.hover()
@@ -814,6 +815,12 @@ try {
     /第 2 页/,
     'a source jump must switch to the written page that actually contains the record',
   )
+  // Page selection and anchor positioning do not wait for the worker to decode the scan.
+  const inlinePreview = recordsFixture.locator('.written-record-image img')
+  await inlinePreview.waitFor({state:'visible'})
+  await inlinePreview.evaluate(image => image.decode())
+  assert.ok(protectedReads.includes('images/record-pages/previews/02.jpeg'), 'the visible written page requests its compressed rendition through the authenticated stream')
+  assert.ok(!protectedReads.includes('images/record-pages/02.jpeg'), 'inline rendering leaves the original unread')
   const writtenPageSelector = recordsFixture.getByLabel('跳转书面页')
   assert.match(
     (await writtenPageSelector.textContent()) || '',
@@ -1338,8 +1345,6 @@ try {
   )
   await page.getByRole('button', { name: '关闭大图' }).click()
   await privateViewerDialog.waitFor({ state: 'hidden' })
-  assert.ok(protectedReads.includes('images/record-pages/previews/02.jpeg'), 'the visible written page requests its compressed rendition through the authenticated stream')
-  assert.ok(!protectedReads.includes('images/record-pages/02.jpeg'), 'inline rendering leaves the original unread')
   assert.ok(storageRequests.every(request => !request.path.includes('/images/record-pages/')), 'paper scans must never use signed URLs')
   const tableBalance = await page.evaluate(() => {
     const small = document.querySelector('[data-case="small"]')
@@ -2863,17 +2868,29 @@ try {
     // reproduces the 281px skeleton-to-content shrink seen in Linux CI.
     let releaseRecordOrder
     const recordOrderReady = new Promise((resolve) => { releaseRecordOrder = resolve })
+    const densityRecords = ['r1', 'r2', 'r3'].map((id, index) => ({
+      archive_id: id, record_date: '2025-01-01', visible_order: index + 1,
+      author: '', content: '缩放测试正文', hidden: false,
+    }))
+    for (const table of ['class_page_messages', 'class_archive_supplements', 'class_people']) {
+      await densityPage.route(`**/rest/v1/${table}*`, (route) =>
+        route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: apiHeaders, body: '[]' }),
+      )
+    }
+    await densityPage.route('**/rest/v1/class_archive_records*', async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: apiHeaders })
+      await recordOrderReady
+      return route.fulfill({ headers: apiHeaders, json: densityRecords })
+    })
     await densityPage.route('**/rest/v1/rpc/get_class_paper_members', async (route) => {
       if (route.request().method() === 'OPTIONS') {
         await route.fulfill({ status: 204, headers: apiHeaders })
         return
       }
       await recordOrderReady
-      await route.fulfill({ status: 200, headers: apiHeaders, body: JSON.stringify([
-        { file_name: 'r1.json', page: '1' },
-        { file_name: 'r2.json', page: '1' },
-        { file_name: 'r3.json', page: '2' },
-      ]) })
+      await route.fulfill({ headers: apiHeaders, json: densityRecords.map((record, index) => ({
+        entity_id: record.archive_id, page: index < 2 ? '1' : '2', role: 'whole', position: index + 1,
+      })) })
     })
     await densityPage.goto(origin, { waitUntil: 'domcontentloaded' })
     await waitForMarkupLayoutReady(densityPage)

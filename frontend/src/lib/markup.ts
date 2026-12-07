@@ -349,7 +349,7 @@ export function projectMarkup(
       } else if (node.type === 'text' || node.type === 'media') {
         result += raw
       } else {
-        result += '[[' + rewrite(body, depth + 1) + ']]'
+        result += `[[${rewrite(body, depth + 1)}]]`
       }
       offset = end
     }

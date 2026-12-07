@@ -20,8 +20,8 @@ assert.match(hiddenConsumers[0], /full \? loadRecords\(\{ hidden: true/, 'protec
 for (const source of hiddenConsumers.slice(1)) {
   assert.doesNotMatch(source, /loadRecords\(\{\s*hidden:\s*true/, 'hidden ordinary records must not enter archive, search, statistics, or quiz consumers')
 }
-for (const type of ['messages', 'supplements']) {
-  assert.ok(data.includes(`key: hidden ? 'page-${type}:hidden' : 'page-${type}'`))
+for (const key of ['page-messages', 'archive-supplements']) {
+  assert.ok(data.includes(`key: hidden ? '${key}:hidden' : '${key}'`))
 }
 assert.match(data, /persistent: !hidden[\s\S]*sessionTtl: hidden \? 0 : undefined/)
 assert.match(

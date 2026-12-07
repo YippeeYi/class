@@ -116,7 +116,7 @@ const validateDatabaseSchema = async () => {
     });
     const definitions = specification?.definitions || specification?.components?.schemas || {};
     const missing = [];
-    for (const rpc of ['get_class_record_order', 'get_class_paper_members', 'apply_class_archive_patch']) {
+    for (const rpc of ['get_class_paper_members', 'apply_class_archive_patch_v2', 'get_class_archive_write_contract']) {
         if (!specification?.paths?.[`/rpc/${rpc}`]?.post) missing.push(`${rpc} RPC`);
     }
 
@@ -138,32 +138,21 @@ const validateDatabaseSchema = async () => {
         }
     }
 
+    if (definitions.class_records?.properties?.record_date?.format !== 'text') {
+        missing.push('class_records.record_date must be text');
+    }
     if (missing.length) {
         throw new Error(
             `Supabase schema is missing required release objects: ${missing.join(', ')}. `
             + 'Apply pending supabase/migrations and run sql/check.sql before retrying.'
         );
     }
-};
-
-const contentTypeFor = (file) => {
-    const ext = path.extname(file).toLowerCase();
-
-    if (ext === '.png') return 'image/png';
-    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
-    if (ext === '.webp') return 'image/webp';
-    if (ext === '.gif') return 'image/gif';
-    if (ext === '.svg') return 'image/svg+xml';
-    if (ext === '.pdf') return 'application/pdf';
-    if (ext === '.txt') return 'text/plain';
-    if (ext === '.zip') return 'application/zip';
-    if (ext === '.mp3') return 'audio/mpeg';
-    if (ext === '.wav') return 'audio/wav';
-    if (ext === '.ogg') return 'audio/ogg';
-    if (ext === '.mp4') return 'video/mp4';
-    if (ext === '.webm') return 'video/webm';
-
-    return 'application/octet-stream';
+    const contract = await request('/rest/v1/rpc/get_class_archive_write_contract');
+    if (contract?.version !== 2 || contract.date_type !== 'text' ||
+        !contract.file_name_unique || !contract.uuid_unique || !contract.dates_checked ||
+        !contract.legacy_writes_blocked || !contract.reader_ready) {
+        throw new Error('Target does not satisfy the archive v2 publication contract.');
+    }
 };
 
 const encodeStoragePath = (value) => normalizeSlash(value)
@@ -171,9 +160,9 @@ const encodeStoragePath = (value) => normalizeSlash(value)
     .map((segment) => encodeURIComponent(segment))
     .join('/');
 
-const downloadStorageObject = (remotePath) => request(
+const downloadStorageObject = (remotePath, responseType = 'buffer') => request(
     `/storage/v1/object/${encodeURIComponent(bucket)}/${encodeStoragePath(remotePath)}`,
-    { responseType: 'buffer' }
+    { responseType, cache: 'no-store' }
 );
 
 const listStorageObjects = async (prefix = '') => {
@@ -281,6 +270,7 @@ const loadRemotePublication = async () => {
 const desiredStorageAssets = () => storageUploadManifest;
 
 const compactPublicationChanges = (diff) => ({
+    fields: diff.fields,
     database: Object.fromEntries(
         Object.entries(diff.database).map(([table, changes]) => [table, {
             added: changes.added,
@@ -304,6 +294,13 @@ const printPublicationPlan = (diff, { audit = null, json = false } = {}) => {
     console.log('Publication plan:');
     for (const [table, counts] of Object.entries(summary.database)) {
         console.log(`  ${table}: add=${counts.added}, update=${counts.updated}, unchanged=${counts.unchanged}, remove=${counts.removed}`);
+    }
+    for (const [table, fields] of Object.entries(diff.fields || {})) {
+        const counts = fields.reduce((totals, item) => {
+            totals[item.change] = (totals[item.change] || 0) + 1;
+            return totals;
+        }, {});
+        console.log(`  Fields (${table}): ${JSON.stringify(counts)}`);
     }
     console.log(`  Storage: add=${summary.storage.added}, upload-existing=${summary.storage.replaced}, remove=${summary.storage.removed}`);
 };
@@ -477,10 +474,12 @@ const runStagedPatch = async (snapshot) => {
                 if (![400, 409].includes(error.status)) throw error;
             });
         }
-        const stored = await downloadStorageObject(item.path);
-        if (!stored.equals(body)) throw new Error('Target Storage bytes differ from the staged object. No database patch was applied.');
+        const stored = await downloadStorageObject(item.path, 'asset');
+        if (!stored.bytes.equals(body) || stored.mime !== item.mime) {
+            throw new Error('Target Storage bytes or MIME differ from the staged object. No database patch was applied.');
+        }
     }
-    const applied = await request('/rest/v1/rpc/apply_class_archive_patch', {
+    const applied = await request('/rest/v1/rpc/apply_class_archive_patch_v2', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ operation_id: pending.operation_id, changes: pending.changes })
@@ -506,7 +505,13 @@ const runRollback = async () => {
     const {storage,digests} = await loadRollbackSnapshot(snapshot);
     const digest = await readSnapshotJson(snapshot, 'applied-patch-sha256.json');
     const journal = await verifiedSnapshotJson(snapshot, 'applied-patch.json', digest);
-    const undo = journal.map(change => ({...change,before:change.after,after:change.before})).reverse();
+    if (journal.some(change => change.table === 'class_records' && change.before &&
+        !change.before.archive_id && change.after?.archive_id)) {
+        throw new Error('Restore the prepared readable archive checkpoint for the initial cutover.');
+    }
+    const undo = journal.filter(change => change.before ||
+        !['class_records','class_archive_media'].includes(change.table))
+        .map(change => ({...change,before:change.after,after:change.before})).reverse();
     await validateDatabaseSchema();
     const current = await loadRemotePublication();
     const safetySnapshot = await createPublicationSnapshot({ remote: current, reason: 'pre-rollback' });
@@ -517,9 +522,18 @@ const runRollback = async () => {
     for (const name of affectedMedia.keys()) {
         if (!digests[name]) throw new Error('A media object required for rollback is absent from the verified backup.');
     }
+    for (const [name, version] of affectedMedia) {
+        if (digests[name] !== version.sha256) throw new Error('Rollback catalogue digest and backup disagree.');
+        if (currentNames.has(name)) {
+            const currentObject = await downloadStorageObject(name, 'asset');
+            if (sha256(currentObject.bytes) !== version.sha256 || currentObject.mime !== version.mime) {
+                throw new Error('An existing rollback object has incorrect bytes or MIME. No database patch was applied.');
+            }
+        }
+    }
     const restore = storage.filter(name => affectedMedia.has(name) && !currentNames.has(name)).map(name => ({
         path: name, localPath: safeSnapshotPath(root, snapshot, `storage/${name}`),
-        sha256: digests[name], mime: contentTypeFor(name)
+        ...affectedMedia.get(name)
     }));
     await stagedPatch(safetySnapshot, undo, restore);
     await runStagedPatch(safetySnapshot);
@@ -555,18 +569,50 @@ const runAudit = async () => {
     await runGovernanceAudit({ json: argv.has('--json') });
 };
 
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const mergePublicationJson = (remote, local) => Object.fromEntries([
+    ...Object.entries(remote),
+    ...Object.entries(local).map(([key, value]) => [key,
+        isObject(value) && isObject(remote[key]) ? mergePublicationJson(remote[key], value) : value]),
+]);
+
+const serverFields = new Set(['annotation','raw.annotation','attachments','image_path','avatar_url',
+    'display_name','claimed_by','choices','explanation','event_date','event_time']);
+function publicationFieldChanges(before, after, prefix = '') {
+    if (JSON.stringify(before) === JSON.stringify(after)) return [];
+    if (isObject(before) && isObject(after)) {
+        return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+            .flatMap(key => publicationFieldChanges(before[key], after[key], prefix ? `${prefix}.${key}` : key));
+    }
+    let change;
+    if (after === undefined) change = 'server-only';
+    else if (before == null) change = 'added';
+    else if (after === null || after === '' || (Array.isArray(after) && !after.length)) change = 'cleared';
+    else change = 'updated';
+    return [{field:prefix, change,
+        conflict: (change === 'cleared' || change === 'updated') && serverFields.has(prefix)}];
+}
+
 const runPublish = async () => {
-    assertFlagArguments(new Set(['--json', '--confirm-publish','--confirm-deletions']));
+    assertFlagArguments(new Set(['--json', '--confirm-publish','--confirm-deletions','--confirm-field-overwrites']));
     const json = argv.has('--json');
     if (json && confirmPublish) throw new Error('--json is only available for the read-only publication plan.');
     const { report } = await runGovernanceAudit({ json, print: !json });
     await validateDatabaseSchema();
     const remote = await loadRemotePublication();
+    const fields = {};
     for (const [table, plan] of publicationTables) {
         const existing = new Map(remote.tables.get(table).map(row => [String(row[plan.onConflict]), row]));
         for (const row of plan.rows) {
             const previous = existing.get(String(row[plan.onConflict]));
-            if (row.raw && previous?.raw) row.raw = { ...previous.raw, ...row.raw };
+            if (!previous) continue;
+            const before = {...previous};
+            const merged = {...row, ...(row.raw && previous.raw
+                ? {raw:mergePublicationJson(previous.raw,row.raw)} : {})};
+            fields[table] ??= [];
+            fields[table].push(...publicationFieldChanges(before, merged)
+                .map(item=>({...item,key:row[plan.onConflict]})));
+            Object.assign(row,merged);
         }
     }
     const diff = buildPublicationDiff({
@@ -575,6 +621,7 @@ const runPublish = async () => {
         storageAssets: desiredStorageAssets(),
         remoteStorage: remote.storage
     });
+    diff.fields = fields;
     const hashes = mediaVersions(remote.tables.get('class_archive_media'));
     const wanted = mediaVersions(publicationTables.get('class_archive_media').rows);
     if (wanted.size !== storageUploadManifest.size) throw new Error('The media catalog does not cover every Storage object.');
@@ -609,6 +656,10 @@ const runPublish = async () => {
     }
     if (Object.values(diff.database).some(change => change.removed.length) && !argv.has('--confirm-deletions'))
         throw new Error('Review the removal list and pass --confirm-deletions for intentional row removals.');
+    if (Object.values(fields).some(items=>items.some(item=>item.conflict)) &&
+        !argv.has('--confirm-field-overwrites')) {
+        throw new Error('Review server field conflicts before approving their overwrite.');
+    }
     const snapshot = await createPublicationSnapshot({ diff, remote });
     await applyPublication({ remote,diff,snapshot });
     console.log('Publication applied. Retired Storage objects remain available for reviewed cleanup.');

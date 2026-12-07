@@ -125,13 +125,16 @@ export function SearchPage() {
   const { hideProfanity } = useContentPreferences()
 
   useEffect(() => {
+    if (resource.fullRequested) return
     const next = params.get('q') || ''
-    setQuery((current) => (current === next ? current : next))
-  }, [params])
+    setQuery(next)
+    setDebouncedQuery(next)
+  }, [params, resource.fullRequested])
   useEffect(() => {
-    if (query === (params.get('q') || '')) return
+    if (!resource.fullRequested && query === (params.get('q') || '')) return
     const timer = window.setTimeout(() => {
       setDebouncedQuery(query)
+      if (resource.fullRequested) return
       setParams(
         (current) => {
           const next = new URLSearchParams(current)
@@ -143,7 +146,7 @@ export function SearchPage() {
       )
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [params, query, setParams])
+  }, [params, query, resource.fullRequested, setParams])
 
   const index = useMemo<SearchResult[]>(() => {
     if (!resource.data) return []
@@ -154,7 +157,7 @@ export function SearchPage() {
       records,
       people: resource.data.people,
       quotes: resource.data.quotes.filter(
-        (quote) => !chapter || records.some((r) => r.fileName === quote.recordFile),
+        (quote) => !chapter || records.some((r) => (r.archiveId || r.id) === quote.recordFile),
       ),
       materials: materialsResource.data || [],
       hideProfanity,

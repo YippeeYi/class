@@ -6,3 +6,6 @@ enabled = true
 [db.seed]
 enabled = false
 sql_paths = []
+
+[functions.archive-media]
+verify_jwt = true

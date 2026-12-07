@@ -6,7 +6,8 @@ export function resolveQuoteSources(quote: Quote, records: RecordItem[]) {
   const directKey = normalizeRecordKey(quote.recordFile)
   if (directKey) {
     const direct = records.find(
-      (record) => normalizeRecordKey(record.fileName || record.id) === directKey,
+      (record) =>
+        normalizeRecordKey(record.archiveId || record.fileName || record.id) === directKey,
     )
     if (direct) return [direct]
   }

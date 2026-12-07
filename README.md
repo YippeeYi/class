@@ -120,7 +120,7 @@
 
 | 表 | 前端用途 | 权限 |
 | --- | --- | --- |
-| `class_records` | 普通/隐藏记录、附件、重要标记、正文 | 普通可读普通行；管理员可读 hidden 行 |
+| `class_archive_records` | 主记录、附件、日期及注解 | 普通读取公开投影；管理员可读取获权的隐藏行。物理文件键仅用于维护 |
 | `class_people` | 人物基本资料、角色、学科、头像 | 有效会话可读 |
 | `class_record_pages` | 书面页范围、排序、图像路径 | 仅管理员可读 |
 | `class_page_messages` | 每页箴言、注解 | 普通可读未隐藏行；管理员可读 hidden 行 |
@@ -343,7 +343,7 @@ npm run admin -- attempts cleanup --confirm-cleanup
 
 ### GitHub Pages
 
-`.github/workflows/deploy-pages.yml` 对指向 `main` 的 PR、`main` 推送和手动触发执行 `npm ci`、doctor、typecheck、lint、Node 回归、Playwright Chromium 布局回归和 build。PR 只验证不部署；`main` 推送和手动触发会将 `frontend/dist` 部署到 Pages，构建根据统一受保护路由表为每个正式路径生成空应用入口（如 `qb/index.html`），并生成 `404.html` 处理未知路径；深层路径首次访问及刷新不再依赖 HTTP 404。Vite 根据 `GITHUB_REPOSITORY` 自动设置项目子路径，BrowserRouter 使用同一 `BASE_URL` 作为 basename。
+`.github/workflows/deploy-pages.yml` 对指向 `main` 的 PR、`main` 推送和手动触发执行 `npm ci`、doctor、typecheck、lint、Node 回归、Playwright Chromium 布局回归和 build。CI 只验证及保存构建产物。正式部署使用独立的 `publish-pages.yml` 和获批 SHA 对应的产物。构建根据统一受保护路由表为每个正式路径生成空应用入口（如 `qb/index.html`），并生成 `404.html` 处理未知路径；深层路径首次访问及刷新不再依赖 HTTP 404。Vite 根据 `GITHUB_REPOSITORY` 自动设置项目子路径，BrowserRouter 使用同一 `BASE_URL` 作为 basename。
 
 首次部署需在仓库 `Settings → Pages → Build and deployment` 选择 GitHub Actions。
 

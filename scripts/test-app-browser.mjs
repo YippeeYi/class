@@ -25,7 +25,7 @@ const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '
 const tables = {
   class_people: people,
   class_page_messages: [{ page: '01', hidden: false, content: '箴言正文', author: 'p1', annotation: '箴言注解 [[red:[[under:嵌套文字]]]]' }],
-  class_page_supplements: [{ page: '01', hidden: false, file_name: '01-01.json', supplement_index: 1, content: '补充正文', author: 'p1', annotation: `补充注解 ${'长注解。'.repeat(800)}` }],
+  class_archive_supplements: [{ page: '01', hidden: false, visible_order: 1, content: '补充正文', author: 'p1', annotation: `补充注解 ${'长注解。'.repeat(800)}` }],
   class_materials: [{ id: 'm1', material_id: 'm1', title: '测试资料', content: '资料正文 [[record:r1|来源记录]]', raw: {} }],
   class_record_pages: [{ page: '01', start_file: 'r1.json', end_file: 'r3.json', image_path: 'images/record-pages/01.jpeg', hidden: false, sort_order: 0, raw: {} }],
   class_quiz_questions: [{ id: 'secret', answer: 'a', prompt: '隐藏题', image_path: 'images/quiz/test.png', raw: {} }],
@@ -33,7 +33,7 @@ const tables = {
   class_private_assets: { width: 800, height: 600 },
 }
 tables.class_page_messages.push({ page: '02', hidden: true, content: '隐藏箴言', author: 'p1', annotation: '隐藏箴言注解' })
-tables.class_page_supplements.push({ page: '02', hidden: true, file_name: '02-01.json', supplement_index: 1, content: '隐藏补充', author: 'p1', annotation: '隐藏补充注解' })
+tables.class_archive_supplements.push({ page: '02', hidden: true, visible_order: 1, content: '隐藏补充', author: 'p1', annotation: '隐藏补充注解' })
 const config = { configFile: path.join(frontend, 'vite.config.ts'), root: frontend, server: { port: 0, host: '127.0.0.1' }, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' }
 const vite = process.env.CLASS_RECORD_PREVIEW ? await preview(config) : await createServer(config)
 if ('listen' in vite) await vite.listen()
@@ -89,7 +89,15 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
       return route.fulfill({status:200,headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>'})
     }
     if (url.pathname.includes('/rpc/has_class_record_admin_access')) return respond(admin)
-    if (url.pathname.includes('/rpc/get_class_paper_members')) return respond(records.filter((r) => !r.hidden || (admin && request.postDataJSON()?.include_hidden)).map((r) => ({ file_name: r.file_name, page: '01' })))
+    if (url.pathname.includes('/rpc/get_class_paper_members')) {
+      const included = item => !item.hidden || (admin && request.postDataJSON()?.include_hidden)
+      return respond([
+        ...tables.class_page_messages.filter(included).map(r=>({entity_id:`message-${r.page}`,page:r.page})),
+        ...tables.class_archive_supplements.filter(included).map(r=>({entity_id:`supplement-${r.page}-${r.visible_order}`,page:r.page})),
+        ...records.filter(included).map(r=>({entity_id:r.file_name.replace(/\.json$/,''),page:'01'})),
+      ])
+    }
+    if (url.pathname.includes('/rpc/get_class_archive_complete_order')) return respond([])
     if (url.pathname.includes('/storage/v1/object/sign/')) {
       if (request.method() === 'POST') return respond({ signedURL: url.pathname.replace('/storage/v1', '') + '?token=test' })
       if (url.pathname.endsWith('record-media-dimensions.txt'))
@@ -99,14 +107,16 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
       return route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'image/svg+xml' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>' })
     }
     const table = url.pathname.split('/').at(-1)
-    if (['class_records', 'class_people', 'class_materials', 'class_record_pages', 'class_page_messages'].includes(table)) {
+    if (['class_archive_records', 'class_people', 'class_materials', 'class_record_pages', 'class_page_messages', 'class_archive_supplements'].includes(table)) {
       const selected = url.searchParams.get('select') || ''
       assert.ok(selected && selected !== '*' && !selected.split(',').includes('raw'), `${table} must request only rendered fields`)
     }
     if (businessDelay && table?.startsWith('class_')) await new Promise((resolve) => setTimeout(resolve, businessDelay))
-    if (table === 'class_records') return respond(records.filter((r) => r.hidden === (url.searchParams.get('hidden') === 'eq.true') && (!r.hidden || admin)))
+    if (table === 'class_archive_records') return respond(records.filter((r) => r.hidden === (url.searchParams.get('hidden') === 'eq.true') && (!r.hidden || admin)).map(r=>({...r,archive_id:r.file_name.replace(/\.json$/,''),visible_order:r.record_index})))
     if ((table === 'class_record_pages' || table === 'class_quiz_questions') && !admin) return respond([])
-    if (['class_page_messages', 'class_page_supplements'].includes(table)) return respond(tables[table].filter((r) => r.hidden === (url.searchParams.get('hidden') === 'eq.true') && (!r.hidden || admin)))
+    if (['class_page_messages', 'class_archive_supplements'].includes(table)) return respond(tables[table]
+      .filter((r) => r.hidden === (url.searchParams.get('hidden') === 'eq.true') && (!r.hidden || admin))
+      .map(r=>({...r,archive_id: table==='class_page_messages' ? `message-${r.page}` : `supplement-${r.page}-${r.visible_order}`})))
     if (table in tables) return respond(tables[table])
     throw new Error(`Unexpected API request ${url.pathname}`)
   })
@@ -357,7 +367,7 @@ try {
   await card.hover()
   await button.click()
   console.log('Annotation opened')
-  const dialog = page.getByRole('dialog', { name: 'r1 · 注解', exact: false })
+  const dialog = page.getByRole('dialog', { name: '2025-01-01 · 注解', exact: false })
   await dialog.waitFor()
   assert.deepEqual(
     await dialog.evaluate((element) => {
@@ -478,7 +488,7 @@ try {
   await waitCards(page, 7)
   await page.getByRole('tab', { name: '正序', exact: true }).click()
   const allForward = await cardKeys(page)
-  assert.deepEqual(allForward, [...forward, 'record-r3', 'record-message-02', 'record-supplement-02-1'])
+  assert.deepEqual(allForward, ['record-message-02', 'record-supplement-02-1', ...forward, 'record-r3'], 'missing event dates and paper order are independent')
   assert.equal(await page.getByRole('button', { name: '查看注解', exact: true }).count(), 5)
   await page.getByRole('tab', { name: '书面记录', exact: true }).click()
   await waitCards(page, 5)
@@ -487,7 +497,7 @@ try {
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await waitCards(page, 2)
   writtenForward.push(...await cardKeys(page))
-  assert.deepEqual(writtenForward, allForward)
+  assert.deepEqual(writtenForward, [...forward, 'record-r3', 'record-message-02', 'record-supplement-02-1'], 'written mode follows page membership')
   await page.getByRole('button', { name: '退出', exact: true }).click()
   await waitCards(page, 4)
   assert.deepEqual(await cardKeys(page), forward)
@@ -696,7 +706,7 @@ try {
   await touch.touchscreen.tap(4, 4)
   await longDialog.waitFor({ state: 'hidden' })
   await touch.locator('#record-r1').getByRole('button', { name: '查看注解' }).tap()
-  const mobileReference = touch.getByRole('dialog', { name: 'r1 · 注解', exact: false })
+  const mobileReference = touch.getByRole('dialog', { name: '2025-01-01 · 注解', exact: false })
   await mobileReference.locator('a.record-link').tap()
   const mobileJumpPanel = touch.locator('[data-record-jump-actions]')
   await mobileJumpPanel.waitFor()
@@ -752,7 +762,7 @@ try {
     const before = requests.length
     await visitor.goto(origin + 'qb')
     await visitor.getByLabel('邀请码', { exact: true }).waitFor()
-    assert.equal(requests.slice(before).some((url) => url.includes('/storage/') || /class_records|class_people/.test(url)), false, 'anonymous QB must not fetch protected content')
+    assert.equal(requests.slice(before).some((url) => url.includes('/storage/') || /class_archive_records|class_people/.test(url)), false, 'anonymous QB must not fetch protected content')
     await visitor.getByLabel('邀请码', { exact: true }).fill('CR-TEST-TEST-TEST')
     await visitor.getByRole('button', { name: '进入档案' }).click()
     await waitQbContent(visitor)
@@ -846,7 +856,7 @@ try {
     businessDelay = 450
     for (const visit of ['first', 'reload']) {
       const firstRecordRequest = visit === 'first'
-        ? entry.waitForRequest((request) => request.url().includes('/class_records'))
+        ? entry.waitForRequest((request) => request.url().includes('/class_archive_records'))
         : null
       if (visit === 'first') await entry.goto(origin)
       else await entry.reload()
@@ -1287,7 +1297,7 @@ try {
       if (!keys.length) return false
       const access = JSON.parse(localStorage.getItem('classRecord:inviteAccess'))
       const scope = `v7:access-${access.authorizedAt}:`
-      const required = ['records:false', 'page-messages', 'page-supplements', 'record-page-positions:false'].map((key) => scope + key)
+      const required = ['records:false', 'page-messages', 'archive-supplements', 'record-page-positions:false'].map((key) => scope + key)
       const database = await new Promise((resolve) => {
         const request = indexedDB.open('classRecord-data-cache-v2', 1)
         request.onsuccess = () => resolve(request.result)
@@ -1327,7 +1337,7 @@ try {
     for (const failures of [1, 2]) {
       const faultPage = await cacheContext.newPage()
       await faultPage.addInitScript((failures) => {
-        const remaining = new Map(['page-supplements', 'record-page-positions:false'].map((key) => [key, failures]))
+        const remaining = new Map(['archive-supplements', 'record-page-positions:false'].map((key) => [key, failures]))
         window.__cacheReadFailures = 0
         const get = IDBObjectStore.prototype.get
         IDBObjectStore.prototype.get = function (key) {
@@ -1346,7 +1356,7 @@ try {
       await waitCards(faultPage, 4)
       assert.equal(await faultPage.evaluate(() => window.__cacheReadFailures), failures * 2, 'the fixture aborts the actual supplement and order reads')
       const fallbackBusiness = business(networkEvents.slice(faultStart))
-      assert.deepEqual(fallbackBusiness.map((event) => event.path).sort(), failures === 1 ? [] : ['/rest/v1/class_page_supplements', '/rest/v1/rpc/get_class_paper_members'], 'a single read failure retries cached data; exhausted reads fetch each affected resource once')
+      assert.deepEqual(fallbackBusiness.map((event) => event.path).sort(), failures === 1 ? [] : ['/rest/v1/class_archive_supplements', '/rest/v1/rpc/get_class_paper_members'], 'a single read failure retries cached data; exhausted reads fetch each affected resource once')
       if (failures === 2) {
         assert.equal(await faultPage.evaluate(async () => {
           const request = indexedDB.open('classRecord-data-cache-v2', 1)
@@ -1355,7 +1365,7 @@ try {
             const read = database.transaction('entries', 'readonly').objectStore('entries').getAll()
             const entries = await new Promise((resolve) => { read.onsuccess = () => resolve(read.result) })
             const prefix = 'classRecord:dataCache:v7:'
-            return ['page-supplements', 'record-page-positions:false'].every((resource) => {
+            return ['archive-supplements', 'record-page-positions:false'].every((resource) => {
               const entry = entries.find((entry) => entry.key.endsWith(`:${resource}`))
               const session = entry && JSON.parse(sessionStorage.getItem(prefix + entry.key) || 'null')
               return session && session.time === entry.time && JSON.stringify(session.data) === JSON.stringify(entry.data)
