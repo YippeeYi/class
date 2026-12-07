@@ -26,8 +26,8 @@ const manifestPaths = {
   hidden: 'hidden/data/attachments/record-media-dimensions.txt',
 }
 const manifestMediaPrefixes = {
-  public: ['data/attachments/', 'images/record-pages/'],
-  hidden: ['hidden/data/attachments/', 'hidden/images/record-pages/'],
+  public: ['data/attachments/'],
+  hidden: ['images/record-pages/', 'hidden/data/attachments/', 'hidden/images/record-pages/'],
 }
 
 function isVideo(path: string) {
@@ -256,7 +256,9 @@ export function useImageDimensions(
     if (enabled)
       void (async () => {
         if (/^(?:hidden\/)?(?:data\/attachments\/|images\/record-pages\/)/.test(path))
-          await preloadMediaManifest(path.startsWith('hidden/'))
+          await preloadMediaManifest(
+            path.startsWith('hidden/') || path.startsWith('images/record-pages/'),
+          )
         if (!getImageDimensions(path)) await preloadImageDimensions(path, previewWidth)
       })()
     return () => {

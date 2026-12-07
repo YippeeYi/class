@@ -7,24 +7,6 @@ export const allowedStorageExtensions = new Set([
     '.pdf', '.txt', '.zip', '.mp3', '.wav', '.ogg', '.mp4', '.webm'
 ]);
 
-export function gameAssetPaths(asset) {
-    if (!asset || typeof asset !== 'object' || Array.isArray(asset) || asset.type !== 'game') {
-        throw new Error('Game asset type must be game.');
-    }
-    const { gameKey, file } = asset;
-    if (typeof gameKey !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(gameKey)) {
-        throw new Error('Game asset gameKey must use lowercase letters, digits and internal hyphens.');
-    }
-    if (typeof file !== 'string' || !/^[a-z0-9]+(?:[._-][a-z0-9]+)*\.[a-z0-9]+$/.test(file)
-        || !allowedStorageExtensions.has(path.extname(file))) {
-        throw new Error('Game asset file must be a safe basename with an allowed private media extension.');
-    }
-    return {
-        localPath: `private-assets/games/${gameKey}/${file}`,
-        remotePath: `images/games/${gameKey}/${file}`
-    };
-}
-
 export async function loadAdminDotEnv(root) {
     try {
         const text = await fs.readFile(path.join(root, '.env'), 'utf8');
@@ -73,6 +55,7 @@ Direct script usage:
   node scripts/admin.mjs audit [--json]
   node scripts/admin.mjs publish [--json]
   node scripts/admin.mjs publish --confirm-publish
+  node scripts/admin.mjs resume --snapshot TIMESTAMP --confirm-resume
   node scripts/admin.mjs rollback --snapshot TIMESTAMP --confirm-rollback
   node scripts/admin.mjs invites generate --count N [--expires-days N] [--access-level normal|admin] [--note TEXT]
   node scripts/admin.mjs invites list
@@ -82,10 +65,6 @@ Direct script usage:
   node scripts/admin.mjs sessions revoke --id UUID --confirm-revoke
   node scripts/admin.mjs sessions revoke-all --confirm-revoke-all
   node scripts/admin.mjs attempts cleanup --confirm-cleanup
-
-Game assets use private-assets/games/manifest.json entries with
-type=game, gameKey and file. Use content:audit, content:plan and the existing
-snapshot-backed content:publish command to upload them.
 
 The local audit command does not need credentials. Other commands use
 SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Invite generation and single-code
@@ -117,6 +96,7 @@ export function createAdminRequest({ url, serviceRoleKey, fetchImpl = fetch, wai
                     const failure = new Error(
                         `${fetchOptions.method || 'GET'} request failed (HTTP ${response.status}).`
                     );
+                    failure.status = response.status;
                     failure.retryable = retryable;
                     if (!retryable || attempt === MAX_REQUEST_ATTEMPTS) {
                         throw failure;

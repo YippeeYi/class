@@ -21,8 +21,8 @@ try {
     ['images/quiz/secret.png', { remotePath: 'images/quiz/secret.png', localPath: 'image.png' }],
   ])
   assert.deepEqual(await buildMediaDimensionManifests(root, assets), {
-    public: { 'data/attachments/image.png': [640, 360], 'images/record-pages/page.png': [640, 360] },
-    hidden: { 'hidden/data/attachments/hidden.svg': [300, 600] },
+    public: { 'data/attachments/image.png': [640, 360] },
+    hidden: { 'images/record-pages/page.png': [640, 360], 'hidden/data/attachments/hidden.svg': [300, 600] },
   })
   console.log('Protected media dimension manifest checks passed.')
 } finally {

@@ -9,8 +9,8 @@ const url = configSource.match(/FALLBACK_URL\s*=\s*["']([^"']+)["']/)?.[1]?.repl
 const anonKey = configSource.match(/FALLBACK_ANON_KEY\s*=\s*\n?\s*["']([^"']+)["']/)?.[1];
 const bucket = configSource.match(/bucket:\s*["']([^"']+)["']/)?.[1] || 'classrecord-private';
 const assetArgument = process.argv.find((value) => value.startsWith('--asset='));
-const knownAsset = assetArgument?.slice('--asset='.length) || 'images/record-pages/01.jpeg';
-const sensitiveAsset = 'images/quiz/lamian/01.png';
+const knownAsset = assetArgument?.slice('--asset='.length) || 'data/attachments/qb.jpg';
+const protectedArgument = process.argv.find(value => value.startsWith('--protected-asset='));
 const accessToken = String(process.env.CLASS_RECORD_ACCESS_TOKEN || '').trim();
 const invalidToken = '0'.repeat(64);
 
@@ -175,9 +175,15 @@ if (accessToken) {
     if (isAdmin) assert.ok(writtenPageRows.length > 0, 'admin token could not read written-page metadata');
     else assert.deepEqual(writtenPageRows, [], 'normal token can read administrator-only written-page metadata');
 
-    const selectedAsset = knownAsset;
+    const aliasLookup = await request('/rest/v1/rpc/get_class_media_location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wanted: knownAsset })
+    }, accessToken);
+    assert.ok(aliasLookup.ok, 'Media directory lookup failed');
+    const selectedAsset = (await aliasLookup.json()) || knownAsset;
     const selectedAssetNeedsAdmin = selectedAsset.startsWith('images/record-pages/') || selectedAsset.startsWith('hidden/') || selectedAsset.startsWith('images/quiz/');
-    const selectedAssetAllowed = !selectedAssetNeedsAdmin || isAdmin;
+    const selectedAssetAllowed = !selectedAssetNeedsAdmin;
     const realUnauthorizedDownload = await authenticatedObjectRequest(selectedAsset);
     assert.equal(
         realUnauthorizedDownload.ok,
@@ -207,14 +213,21 @@ if (accessToken) {
     }, accessToken);
     assert.equal(quizResponse.ok, true, 'quiz permission query failed');
     const quizRows = await quizResponse.json();
-    const sensitiveSign = await signObject(accessToken, 5, sensitiveAsset);
     if (isAdmin) {
         assert.ok(Array.isArray(quizRows) && quizRows.length > 0, 'admin token could not read hidden quiz rows');
-        assert.ok(sensitiveSign.response.ok && sensitiveSign.signedUrl, 'admin token could not sign a hidden quiz image');
     } else {
         assert.deepEqual(quizRows, [], 'normal token can read admin-only hidden quiz rows');
-        assert.ok(!sensitiveSign.response.ok || !sensitiveSign.signedUrl, 'normal token can sign an admin-only hidden quiz image');
     }
 
+    if (protectedArgument) {
+        const path = protectedArgument.slice('--protected-asset='.length);
+        assert.ok(/^(hidden\/|images\/(quiz|record-pages)\/)/u.test(path), 'Supply a known registered administrator object');
+        const signed = await signObject(accessToken, 5, path);
+        assert.ok(!signed.response.ok || !signed.signedUrl, 'Sensitive media must not support direct signing');
+        const endpoint = '/functions/v1/archive-media?asset=' + encodeURIComponent(path);
+        const stream = await request(endpoint, { method: 'HEAD' }, accessToken);
+        assert.equal(stream.ok, isAdmin, 'Sensitive media decision differs from the session role');
+        assert.match(stream.headers.get('cache-control') || '', /no-store/u);
+    }
     console.log(`PASS: authorized ${isAdmin ? 'admin' : 'normal'} token, Storage boundary, and signed URL expiry checks passed.`);
 }

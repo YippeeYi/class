@@ -4,7 +4,7 @@ import { ensureInitialDataVersion, isDataVersionVerified } from '@/services/data
 
 type CacheEntry<T> = { time: number; data: T; version?: string }
 
-const VERSION = 'v6'
+const VERSION = 'v7'
 const SESSION_PREFIX = `classRecord:dataCache:${VERSION}:`
 const DATABASE_NAME = 'classRecord-data-cache-v2'
 const STORE_NAME = 'entries'

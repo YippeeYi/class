@@ -77,3 +77,7 @@
     grid-area: 2 / 2;
   }
 }
+
+.written-record-content[data-digital] .written-record-text {
+  grid-column: 1 / -1;
+}

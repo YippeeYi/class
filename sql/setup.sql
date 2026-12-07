@@ -884,7 +884,6 @@ using (
     and public.has_class_record_access()
     and (
         (name ~ '^data/attachments/.+\.(png|jpe?g|webp|gif|svg|pdf|txt|zip|mp3|wav|ogg|mp4|webm)$')
-        or name ~ '^images/games/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*\.(png|jpe?g|webp|gif|svg|pdf|txt|zip|mp3|wav|ogg|mp4|webm)$'
         or (
             name ~ '^images/record-pages/.+\.(png|jpe?g|webp|gif|svg)$'
             and public.has_class_record_admin_access()
@@ -974,3 +973,287 @@ $$;
 revoke all on function public.get_class_data_version() from public;
 grant execute on function public.get_class_data_version() to anon, authenticated, service_role;
 notify pgrst, 'reload schema';
+
+-- 20261207000000_archive_identity.sql
+-- Keep each installation's physical keys. The local identity ledger supplies every UUID.
+alter table public.class_records
+  add column archive_id uuid unique,
+  add column chapter text not null default 'main' check (chapter in ('main','continuation')),
+  add column source_kind text not null default 'paper' check (source_kind in ('paper','digital')),
+  add column record_kind text not null default 'entry' check (record_kind in ('entry','date_entry')),
+  add column within_day_order integer not null default 0 check (within_day_order >= 0),
+  add column title text, add column written_date text, add column source_note text,
+  add column annotation text;
+alter table public.class_page_messages add column annotation text;
+alter table public.class_page_supplements
+  add column annotation text, add column event_date text, add column event_time text, add column importance text;
+
+update public.class_records set annotation=raw->>'annotation' where jsonb_typeof(raw->'annotation')='string';
+update public.class_page_messages set annotation=raw->>'annotation' where jsonb_typeof(raw->'annotation')='string';
+update public.class_page_supplements set
+  annotation=case when jsonb_typeof(raw->'annotation')='string' then raw->>'annotation' end,
+  event_date=raw->>'date',event_time=raw->>'time',importance=raw->>'importance';
+
+create function public.class_archive_date_valid(value text)
+returns boolean language plpgsql immutable strict set search_path=pg_catalog,pg_temp as $$
+begin
+  if value !~ '^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$' or left(value,4)='0000' then
+    return false;
+  end if;
+  perform left(value || '-01-01',10)::date;
+  return true;
+exception when invalid_datetime_format or datetime_field_overflow then return false;
+end $$;
+alter table public.class_records add constraint class_record_archive_dates
+check (archive_id is null or (public.class_archive_date_valid(record_date::text) is distinct from false
+  and public.class_archive_date_valid(written_date) is distinct from false));
+
+do $$
+declare t text;
+begin
+  foreach t in array array['class_people','class_materials','class_record_pages','class_page_messages','class_page_supplements'] loop
+    execute format('alter table public.%I add column archive_id uuid unique',t);
+  end loop;
+  foreach t in array array['class_records','class_people','class_materials','class_record_pages','class_page_messages','class_page_supplements'] loop
+    execute format('alter table public.%I add check (archive_id::text ~ ''^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'')',t);
+  end loop;
+end $$;
+create index class_records_archive_event_position
+on public.class_records(record_date,hidden,within_day_order)
+where archive_id is not null;
+
+-- The ordered array is the sole paper sequence. The table already grants only administrators access.
+alter table public.class_record_pages add column members jsonb not null default '[]' check (jsonb_typeof(members) = 'array');
+
+create table public.class_archive_media (
+  id uuid primary key check (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  logical_name text unique, object_name text not null unique, mime text not null,
+  sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  access_scope text not null check (access_scope in ('invite','admin')),
+  credits_order integer unique check (credits_order >= 0),
+  preview_name text unique, preview_sha256 text,
+  check (credits_order is null or access_scope = 'admin'),
+  check ((preview_name is null and preview_sha256 is null) or
+    (preview_name is not null and preview_sha256 is not null and preview_sha256 ~ '^[0-9a-f]{64}$' and access_scope='admin'))
+);
+alter table public.class_archive_media enable row level security;
+revoke all on public.class_archive_media from public, anon, authenticated;
+grant select,insert,update,delete on public.class_archive_media to service_role;
+
+create function public.class_media_readable(wanted text, allow_admin boolean)
+returns boolean language sql stable security definer set search_path = public,pg_temp as $$
+  select public.has_class_record_access() and exists (
+    select 1 from public.class_archive_media m where (m.object_name=wanted or m.preview_name=wanted)
+    and (m.access_scope='invite' or (allow_admin and public.has_class_record_admin_access()))
+  )
+$$;
+revoke all on function public.class_media_readable(text,boolean) from public;
+grant execute on function public.class_media_readable(text,boolean) to anon, authenticated, service_role;
+
+create function public.get_class_media_location(wanted text)
+returns text language sql stable security definer set search_path=public,pg_temp as $$
+ select m.object_name from public.class_archive_media m where m.logical_name=wanted
+ and public.class_media_readable(m.object_name,true)
+$$;
+revoke all on function public.get_class_media_location(text) from public;
+grant execute on function public.get_class_media_location(text) to anon,authenticated,service_role;
+
+create function public.get_class_scan_preview(wanted text)
+returns text language sql stable security definer set search_path=public,pg_temp as $$
+ select m.preview_name from public.class_archive_media m where m.object_name=wanted
+ and public.has_class_record_access() and public.has_class_record_admin_access()
+$$;
+revoke all on function public.get_class_scan_preview(text) from public;
+grant execute on function public.get_class_scan_preview(text) to anon,authenticated,service_role;
+
+-- Direct Storage reads and signing are available only for catalogued ordinary objects.
+-- Sensitive objects are served by the request-authorizing media function.
+drop policy if exists classrecord_private_read on storage.objects;
+create policy classrecord_private_read on storage.objects for select to anon, authenticated
+using (bucket_id='classrecord-private' and public.class_media_readable(name,false));
+
+create function public.get_class_credit_attachments()
+returns table(object_name text) language sql stable security definer set search_path=public,pg_temp as $$
+  select m.object_name from public.class_archive_media m where m.credits_order is not null
+    and public.has_class_record_access() and public.has_class_record_admin_access() order by m.credits_order
+$$;
+revoke all on function public.get_class_credit_attachments() from public;
+grant execute on function public.get_class_credit_attachments() to anon,authenticated,service_role;
+
+create function public.get_class_paper_members(include_hidden boolean default false)
+returns table(entity_id uuid,page text,role text,"position" bigint)
+language sql stable security definer set search_path=public,pg_temp as $$
+  with entities as (
+    select archive_id,hidden from public.class_records union all
+    select archive_id,hidden from public.class_page_messages union all
+    select archive_id,hidden from public.class_page_supplements
+  )
+  select e.archive_id,p.page,m.value->>'role',row_number() over(partition by p.page order by m.ord)
+  from public.class_record_pages p
+  cross join lateral jsonb_array_elements(p.members) with ordinality m(value,ord)
+  join entities e on e.archive_id=(m.value->>'entity_id')::uuid
+  where public.has_class_record_access() and (not e.hidden or include_hidden and public.has_class_record_admin_access())
+    and (not p.hidden or include_hidden and public.has_class_record_admin_access())
+  order by p.page,m.ord
+$$;
+revoke all on function public.get_class_paper_members(boolean) from public;
+grant execute on function public.get_class_paper_members(boolean) to anon,authenticated,service_role;
+create or replace function public.get_class_record_order(include_hidden boolean default false)
+returns table(file_name text,page text) language sql stable security definer set search_path=public,pg_temp as $$
+  select r.file_name,min(m.page) from public.get_class_paper_members(include_hidden) m
+  join public.class_records r on r.archive_id=m.entity_id group by r.file_name
+$$;
+notify pgrst,'reload schema';
+
+-- Expose public record fields only; physical counters are not a reader-facing identity.
+revoke select on public.class_records from anon,authenticated;
+grant select (file_name,record_id,record_index,record_date,record_time,author,content,importance,
+ hidden,attachments,image_path,annotation,archive_id,chapter,source_kind,record_kind,within_day_order,title,written_date,source_note)
+ on public.class_records to anon,authenticated;
+revoke select on public.class_people,public.class_materials,public.class_record_pages,
+ public.class_page_messages,public.class_page_supplements,public.class_credits_page from anon,authenticated;
+grant select (id,archive_id,name,aliases,alias,role,subject,main,bio,avatar_url)
+ on public.class_people to anon,authenticated;
+grant select (material_id,archive_id,title,content,sort_order) on public.class_materials to anon,authenticated;
+grant select (page,start_file,end_file,image_path,hidden,sort_order) on public.class_record_pages to anon,authenticated;
+grant select (page,archive_id,hidden,content,author,annotation) on public.class_page_messages to anon,authenticated;
+grant select (file_name,archive_id,page,supplement_index,author,content,hidden,annotation,event_date,event_time,importance,sort_order)
+ on public.class_page_supplements to anon,authenticated;
+grant select (id,title,sections,thanks,original_images,updated_at) on public.class_credits_page to anon,authenticated;
+do $$
+begin
+  if to_regclass('public.class_quotes') is not null then
+    execute 'revoke all on public.class_quotes from public,anon,authenticated';
+  end if;
+end $$;
+
+-- 20261207001000_scoped_revisions.sql
+alter table public.class_data_version add column full_revision bigint;
+update public.class_data_version set full_revision=revision;
+alter table public.class_data_version alter column full_revision set not null;
+create function public.class_visible_projection(t text, r jsonb) returns jsonb
+language sql stable set search_path=public,pg_temp as $$
+  select case
+    when r is null or r->>'hidden'='true' or t='class_quiz_questions'
+      or (t='class_archive_media' and r->>'access_scope'='admin') then null
+    when t='class_record_pages' then (
+      select jsonb_agg(jsonb_build_array(r->>'page', e.id, m.value->>'role') order by m.ord)
+      from jsonb_array_elements(r->'members') with ordinality m(value,ord)
+      join (select archive_id as id from public.class_records where not hidden union all
+            select archive_id from public.class_page_messages where not hidden union all
+            select archive_id from public.class_page_supplements where not hidden) e
+        on e.id=(m.value->>'entity_id')::uuid)
+    else (
+      select jsonb_object_agg(field.key,field.value)
+      from jsonb_each(r) field
+      where field.key=any(case t
+        when 'class_records' then array['file_name','archive_id','record_id','record_index','record_date','record_time',
+          'author','content','importance','hidden','attachments','image_path','annotation','chapter','source_kind',
+          'record_kind','within_day_order','title','written_date','source_note']
+        when 'class_people' then array['id','archive_id','name','aliases','alias','role','subject','main','bio','avatar_url']
+        when 'class_page_messages' then array['page','archive_id','hidden','content','author','annotation']
+        when 'class_page_supplements' then array['file_name','archive_id','page','supplement_index','author','content',
+          'hidden','annotation','event_date','event_time','importance','sort_order']
+        when 'class_materials' then array['material_id','archive_id','title','content','sort_order']
+        when 'class_credits_page' then array['id','title','sections','thanks','original_images']
+        when 'class_private_assets' then array['asset_key','width','height']
+        when 'class_archive_media' then array['object_name','logical_name','access_scope','sha256']
+        else array[]::text[] end
+      )
+    ) end
+$$;
+create function public.bump_class_scoped_revision() returns trigger
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare a jsonb := to_jsonb(old); b jsonb := to_jsonb(new);
+begin
+  if a is distinct from b then
+    update public.class_data_version set full_revision=full_revision+1,revision=revision+
+      (public.class_visible_projection(tg_table_name,a) is distinct from public.class_visible_projection(tg_table_name,b))::int
+    where singleton;
+  end if;
+  return null;
+end $$;
+revoke all on function public.bump_class_scoped_revision() from public,anon,authenticated;
+-- Publication uses row changes. Prevent TRUNCATE from silently bypassing visibility/version semantics.
+create function public.class_archive_no_truncate() returns trigger language plpgsql as $$
+begin raise exception 'Use row deletes to preserve archive revisions'; end $$;
+do $$
+declare t text;
+begin
+  foreach t in array array['class_records','class_people','class_record_pages','class_page_messages',
+    'class_page_supplements','class_materials','class_quiz_questions','class_credits_page','class_private_assets','class_archive_media'] loop
+    execute format('drop trigger if exists business_data_changed on public.%I',t);
+    execute format('create trigger business_data_changed after insert or update or delete on public.%I for each row execute function public.bump_class_scoped_revision()',t);
+    execute format('create trigger archive_no_truncate before truncate on public.%I for each statement execute function public.class_archive_no_truncate()',t);
+  end loop;
+end $$;
+create function public.get_class_full_version() returns text language sql stable security definer set search_path=public,pg_temp as $$
+  select full_revision::text from public.class_data_version where singleton and public.has_class_record_access() and public.has_class_record_admin_access()
+$$;
+revoke all on function public.get_class_full_version() from public;
+grant execute on function public.get_class_full_version() to anon,authenticated,service_role;
+notify pgrst,'reload schema';
+
+-- 20261207002000_archive_publication.sql
+create schema class_archive_internal;
+revoke all on schema class_archive_internal from public,anon,authenticated;
+grant usage on schema class_archive_internal to service_role;
+create table class_archive_internal.patch_receipts (
+  id uuid primary key,
+  input_sha256 bytea not null,
+  journal jsonb not null
+);
+grant select,insert on class_archive_internal.patch_receipts to service_role;
+
+-- The receipt is committed with the patch so a lost response can be replayed safely.
+create function public.apply_class_archive_patch(operation_id uuid, changes jsonb)
+returns jsonb language plpgsql security invoker set search_path=public,pg_temp as $$
+declare
+  item jsonb; tbl text; pk text; actual jsonb; cols text;
+  patch_hash bytea := sha256(convert_to(changes::text,'UTF8'));
+  receipt class_archive_internal.patch_receipts%rowtype;
+  journal jsonb := '[]';
+begin
+  if operation_id is null or jsonb_typeof(changes) is distinct from 'array' then
+    raise exception 'Invalid archive patch';
+  end if;
+  perform pg_advisory_xact_lock(49131,701);
+  select * into receipt from class_archive_internal.patch_receipts r where r.id=operation_id;
+  if found then
+    if receipt.input_sha256 is distinct from patch_hash then raise exception 'Archive operation ID reused'; end if;
+    return receipt.journal;
+  end if;
+  for item in select value from jsonb_array_elements(changes) loop
+    tbl := item->>'table';
+    pk := case tbl when 'class_records' then 'file_name' when 'class_page_supplements' then 'file_name'
+      when 'class_record_pages' then 'page' when 'class_page_messages' then 'page'
+      when 'class_people' then 'id' when 'class_materials' then 'id' when 'class_archive_media' then 'id'
+      when 'class_credits_page' then 'id' when 'class_quiz_questions' then 'id' when 'class_private_assets' then 'asset_key' end;
+    if pk is null or not(item ? 'before' and item ? 'after') then raise exception 'Invalid archive patch'; end if;
+    execute format('select to_jsonb(t) from public.%I t where %I::text=$1 for update',tbl,pk)
+      into actual using item->>'key';
+    if coalesce(actual,'null'::jsonb) is distinct from item->'before' then
+      raise exception 'Archive changed since review' using errcode='40001';
+    end if;
+    if item->'after'='null'::jsonb then
+      execute format('delete from public.%I where %I::text=$1',tbl,pk) using item->>'key';
+    else
+      if item->'after'->>pk is distinct from item->>'key' then raise exception 'Archive key mismatch'; end if;
+      select string_agg(format('%I',k),',' order by k)
+        into cols from jsonb_object_keys(item->'after') k;
+      if actual is null then
+        execute format('insert into public.%I (%s) select %s from jsonb_populate_record(null::public.%I,$1)',tbl,cols,cols,tbl) using item->'after';
+      else
+        execute format('update public.%I t set (%s)=(select %s from jsonb_populate_record(null::public.%I,$1)) where t.%I::text=$2',tbl,cols,cols,tbl,pk)
+          using item->'after',item->>'key';
+      end if;
+    end if;
+    execute format('select to_jsonb(t) from public.%I t where %I::text=$1',tbl,pk) into actual using item->>'key';
+    journal := journal || jsonb_build_array(item || jsonb_build_object('after',actual));
+  end loop;
+  insert into class_archive_internal.patch_receipts values(operation_id,patch_hash,journal);
+  return journal;
+end $$;
+revoke all on function public.apply_class_archive_patch(uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.apply_class_archive_patch(uuid,jsonb) to service_role;
+notify pgrst,'reload schema';

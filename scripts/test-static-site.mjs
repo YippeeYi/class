@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { existsFrontend, readFrontend } from './test-react-helpers.mjs'
 
-const vercel = await readFrontend('../vercel.json')
 const pagesWorkflow = await readFrontend('../.github/workflows/deploy-pages.yml')
 
 const packageJson = JSON.parse(await readFrontend('package.json'))
@@ -89,17 +88,8 @@ assert.match(
 assert.match(index, /object-src 'none'/, 'the document CSP must block plugins')
 assert.match(index, /base-uri 'none'/, 'the document CSP must block base URL injection')
 const documentCsp = /http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/.exec(index)?.[1]
-const vercelCsp = JSON.parse(vercel)
-  .headers.flatMap((rule) => rule.headers)
-  .find((header) => header.key === 'Content-Security-Policy')?.value
-assert.ok(documentCsp && vercelCsp, 'both formal hosts need an explicit CSP')
 const mediaDirective = "media-src 'self' https://xyeftofxlxbpqctuuqup.supabase.co"
 assert.ok(documentCsp.split(';').map((value) => value.trim()).includes(mediaDirective), 'static hosts must permit signed video from the configured Supabase project')
-assert.ok(vercelCsp.split(';').map((value) => value.trim()).includes(mediaDirective), 'Vercel must permit signed video from the configured Supabase project')
-for (const directive of documentCsp.split(';').map((value) => value.trim()).filter(Boolean)) {
-  assert.ok(vercelCsp.includes(directive), `Vercel CSP drifted from the static-host policy: ${directive}`)
-}
-assert.match(vercelCsp, /frame-ancestors 'none'/, 'Vercel must add the response-only frame policy')
 assert.match(index, /theme-bootstrap\.js/, 'the selected background must be restored before React starts')
 assert.doesNotMatch(index, /preload[^>]+logo-guide\.png/, 'non-guide routes must not preload the guide illustration')
 assert.match(index, /<script vite-ignore src="%BASE_URL%theme-bootstrap\.js"/, 'the synchronous theme bootstrap must bypass module bundling without a build warning')
@@ -323,11 +313,6 @@ assert.match(
   /extractPalette\(visibleBackground\.preview \|\| visibleBackground\.image\)/,
   'automatic palette extraction must prefer the already-small background thumbnail',
 )
-assert.match(
-  vercel,
-  /logo-guide-preview\\\\\.png/,
-  'the deployed guide thumbnail needs the same explicit static cache policy as other public images',
-)
 assert.match(styles, /@import "@fontsource-variable\/geist"/, 'the interface must use the installed compressed variable-font package')
 assert.doesNotMatch(styles, /Google Sans Flex|GoogleSansFlex/, 'the obsolete multi-megabyte public font must not be requested')
 assert.equal(
@@ -348,7 +333,7 @@ assert.match(records, /criteriaFromSearch\(params\)/, 'record filters must resto
 assert.match(records, /function recordsSearch[\s\S]*replaceRouteState/, 'record view and filters must commit through one URL-state boundary')
 assert.doesNotMatch(writtenRecordPages, /value=\{String\(safeIndex\)\}/, 'the written page selector must not expose a zero-based index')
 assert.match(writtenRecordPages, /value=\{page\.page\}[\s\S]*item\.page === value[\s\S]*value=\{item\.page\}/, 'the written page selector must use the real page identity end to end')
-assert.match(recordFilters, /normalizeText\(filterProfanity\(stripMarkup\(record\.content\), hideProfanity\)\)/, 'record-list search must index only filtered record body text')
+assert.match(recordFilters, /filterProfanity\([\s\S]*stripMarkup\(record\.content\)[\s\S]*hideProfanity/, 'record-list search must index only filtered record body text')
 assert.doesNotMatch(recordFilters, /record\.author[\s\S]*recordBodySearchTextCache/, 'record-list search must not index author metadata')
 assert.match(recordFilters, /placeholder="仅搜索记录正文"/, 'record-list search must explain its body-only scope')
 assert.match(records, /observedLocationKey/, 'same-page record links must refresh the pending jump')
@@ -678,11 +663,6 @@ assert.match(
   /deploy:[\s\S]*if: github\.event_name != 'pull_request'/,
   'pull requests must verify without deploying GitHub Pages',
 )
-assert.match(
-  vercel,
-  /\/assets\/\(\.\*\)[\s\S]*max-age=31536000, immutable/,
-  'content-hashed Vite assets must keep a long immutable deployment cache',
-)
 assert.equal(await existsFrontend('public/style.css'), false, 'legacy CSS runtime should be absent')
 assert.equal(await existsFrontend('public/record.html'), false, 'legacy HTML runtime should be absent')
 console.log(`React static application checks passed: ${ui.length} CLI-generated shadcn Base UI components.`)
@@ -690,7 +670,7 @@ console.log(`React static application checks passed: ${ui.length} CLI-generated 
 const qb = await readFrontend("src/pages/qb-page.tsx")
 assert.match(qb, /useSignedAsset/, "QB must use the established private image loader")
 assert.doesNotMatch(qb, /public\/|https?:\/\//, "QB must never embed a public image URL")
-const adminPublisher = await readFrontend("../scripts/admin.mjs")
-assert.match(adminPublisher, /if \(qbAsset.ready\) registerStorageAsset\(qbAsset.path\)/, "QB must participate in the formal publication manifest")
+const adminPublisher = await readFrontend("../scripts/archive-model.mjs")
+assert.match(adminPublisher, /original_name === 'qb.jpg'/, "QB must participate in the formal publication manifest")
 
 assert.ok(shell.indexOf("<CloseMobileSidebar key={location.pathname} />") > shell.indexOf("<SidebarProvider"), "Mobile route dismiss must remain outside the lazily mounted Sheet")

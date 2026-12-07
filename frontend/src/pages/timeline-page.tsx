@@ -52,7 +52,14 @@ export function TimelinePage() {
     activateFocus: activateDailyAuthorFocus,
     clearFocusWhenLeaving: clearDailyAuthorFocusWhenLeaving,
   } = usePersistentHighlight()
-  const records = resource.data?.records || []
+  const [chapter, setChapter] = useState('main')
+  const records = useMemo(
+    () => (resource.data?.records || []).filter((record) => (record.chapter || 'main') === chapter),
+    [resource.data, chapter],
+  )
+  const quoteTotal = (resource.data?.quotes || []).filter((quote) =>
+    records.some((record) => record.fileName === quote.recordFile),
+  ).length
   const archivePeriods = useMemo(() => {
     const byYear = new Map<string, RecordItem[]>()
     const byMonth = new Map<string, RecordItem[]>()
@@ -263,9 +270,9 @@ export function TimelinePage() {
         value: new Set(records.flatMap((record) => recordMentions(record).peopleIds)).size,
         icon: Users,
       },
-      { label: '名言', value: resource.data?.quotes.length || 0, icon: MessageSquareQuote },
+      { label: '名言', value: quoteTotal, icon: MessageSquareQuote },
     ],
-    [archivePeriods, metric, records, resource.data?.quotes.length, unit],
+    [archivePeriods, metric, records, quoteTotal, unit],
   )
 
   return (
@@ -278,6 +285,16 @@ export function TimelinePage() {
           </Tabs>
         }
       />
+      <Tabs value={chapter} onValueChange={(value) => setChapter(value || 'main')} className="mb-5">
+        <SegmentedTabsList
+          value={chapter}
+          items={[
+            { value: 'main', label: '高中时期' },
+            { value: 'continuation', label: '毕业以后' },
+          ]}
+          ariaLabel="统计篇章"
+        />
+      </Tabs>
       {resource.loading && <PageSkeleton rows={5} />}
       {resource.error && <ErrorState title="统计加载失败" onRetry={resource.retry} />}
       {navigationError && (

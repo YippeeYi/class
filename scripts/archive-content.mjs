@@ -1,0 +1,152 @@
+// Private, local editorial commands. All edits are staged, validated and atomically replaced.
+import fs from 'node:fs'
+import path from 'node:path'
+import {randomUUID,createHash} from 'node:crypto'
+import {spawnSync} from 'node:child_process'
+import {parseArgs} from 'node:util'
+import {assertRecord, compileArchive, mediaType, readJson, uuidPattern} from './archive-model.mjs'
+import {projectMarkup} from '../frontend/src/lib/markup.ts'
+process.umask(0o077)
+const {positionals,values}=parseArgs({allowPositionals:true,options:{
+  root:{type:'string',default:'private-assets'},chapter:{type:'string',default:'continuation'},
+  source:{type:'string',default:'digital'},kind:{type:'string',default:'entry'},hidden:{type:'boolean'},
+  date:{type:'string'},written:{type:'string'},author:{type:'string'},title:{type:'string'},
+  body:{type:'string'},note:{type:'string'},order:{type:'string'},editor:{type:'string'}
+}})
+const [kind, action, arg]=positionals
+const root=path.resolve(values.root)
+const content=path.join(root,'content')
+const aliases=readJson(path.join(root,'metadata/legacy/aliases.json'))
+function atomic(file,data,previous) {
+  const tmp=file+'.'+randomUUID()+'.tmp'
+  fs.writeFileSync(tmp,JSON.stringify(data,null,2)+'\n',{flag:'wx',mode:0o600})
+  try {
+    if (previous===null) fs.linkSync(tmp,file)
+    else {
+      if (fs.readFileSync(file,'utf8')!==previous) throw Error('源文件已变化，请重新核对')
+      fs.renameSync(tmp,file)
+    }
+  } finally {fs.rmSync(tmp,{force:true})}
+}
+function resolveRecord(key) {
+  const entry=aliases.find(a=>a.kind==='records' && (a.alias===key || a.file===key || a.file.replace(/\.json$/,'')===key))
+  const id=entry?.id || key
+  if (!uuidPattern.test(id)) throw Error('没有找到记录')
+  return path.join(content,'records',id+'.json')
+}
+function editDraft(row) {
+  const folder=fs.mkdtempSync(path.join(root,'metadata','.edit-'))
+  const file=path.join(folder,'record.json')
+  try {
+    fs.writeFileSync(file,JSON.stringify(row,null,2)+'\n')
+    const child=spawnSync(values.editor || process.env.VISUAL || process.env.EDITOR || 'vi',[file],{stdio:'inherit'})
+    if (child.status!==0) throw Error('编辑器未正常关闭')
+    return readJson(file)
+  } finally {fs.rmSync(folder,{recursive:true,force:true})}
+}
+async function main() {
+  if(kind==='references' && action==='check') {
+    const {tables,files}=await compileArchive(root)
+    const {auditPublication}=await import('./archive-governance.mjs')
+    const report=auditPublication({tables,storageAssets:files})
+    if(!report.ok) throw Error(report.errors.map(e=>e.code).join(', '))
+    console.log('档案及引用检查通过。');return
+  }
+  if(kind==='find') {
+    const q=(action || '').toLowerCase()
+    for(const group of ['records','people','materials']) for(const f of fs.readdirSync(path.join(content,group)).filter(f=>f.endsWith('.json'))) {
+      const row=readJson(path.join(content,group,f)), a=aliases.find(a=>a.id===row.id)
+      if([row.id,row.title,row.name,row.chapter,row.record_date,a?.alias,a?.file].some(s=>s?.toLowerCase().includes(q))) console.log(path.join(content,group,f),a?.alias||'',row.title||row.name||row.record_date||'')
+    }
+    return
+  }
+  if (kind==='media' && action==='previews') {
+    const directory=path.join(root,'media/previews')
+    const index=path.join(root,'metadata/previews.json')
+    const previous=fs.existsSync(index) ? fs.readFileSync(index,'utf8') : null
+    const known=previous ? JSON.parse(previous) : {}
+    const previews={}
+    const paper=path.join(content,'paper-pages')
+    const scans=new Set(fs.readdirSync(paper).filter(name=>name.endsWith('.json')).map(name=>readJson(path.join(paper,name)).scan_id))
+    fs.mkdirSync(directory,{recursive:true})
+    for (const file of fs.readdirSync(path.join(content,'media')).filter(name=>name.endsWith('.json'))) {
+      const row=readJson(path.join(content,'media',file))
+      if (row.purpose!=='scan' || !scans.has(row.id)) continue
+      if (!uuidPattern.test(row.id)) throw Error('纸页媒体身份无效')
+      const original=path.resolve(root,row.path)
+      if (!original.startsWith(path.resolve(root,'media/scans')+path.sep)) throw Error('原件路径无效')
+      if (createHash('sha256').update(fs.readFileSync(original)).digest('hex')!==row.sha256) throw Error('纸页原件摘要不符')
+      const existing=known[row.id]
+      const target=path.join(directory,row.id+'.jpeg')
+      if (existing?.original_sha256===row.sha256 && fs.existsSync(target) &&
+          createHash('sha256').update(fs.readFileSync(target)).digest('hex')===existing.sha256) {
+        previews[row.id]=existing
+        continue
+      }
+      const temporary=path.join(directory,randomUUID()+'.jpeg')
+      try {
+        const result=spawnSync('sips',['-s','format','jpeg','-s','formatOptions','72','-Z','1200',original,'--out',temporary])
+        if (result.status!==0) throw Error('生成纸页预览需要 macOS sips')
+        const bytes=fs.readFileSync(temporary)
+        if (mediaType(bytes)?.[1]!=='image/jpeg') throw Error('纸页预览格式错误')
+        fs.renameSync(temporary,target)
+        previews[row.id]={original_sha256:row.sha256,sha256:createHash('sha256').update(bytes).digest('hex')}
+      } finally {fs.rmSync(temporary,{force:true})}
+    }
+    atomic(index,previews,previous)
+    console.log(`纸页预览已检查：${Object.keys(previews).length}`)
+    return
+  }
+  if (kind==='media' && action==='import' && arg) {
+    const bytes=fs.readFileSync(arg)
+    const type = mediaType(bytes)
+    if (!type) throw Error('未识别文件格式')
+    const [ext,mime] = type
+    const id=randomUUID(), location='media/attachments/'+id+'.'+ext
+    const metadata={id,path:location,mime,purpose:'attachment',access:values.hidden?'admin':'invite',original_name:path.basename(arg),sha256:createHash('sha256').update(bytes).digest('hex')}
+    fs.writeFileSync(path.join(root,location),bytes,{flag:'wx'})
+    try { atomic(path.join(content,'media',id+'.json'),metadata,null) }
+    catch(error) { fs.unlinkSync(path.join(root,location));throw error }
+    console.log(id);return
+  }
+  if(kind==='record' && ['new','edit','hide','unhide'].includes(action)) {
+    const id=randomUUID()
+    const file=action==='new'?path.join(content,'records',id+'.json'):resolveRecord(arg)
+    const before=action==='new'?null:fs.readFileSync(file,'utf8')
+    let order=Number(values.order ?? 0)
+    if (before===null && values.order===undefined) {
+      const day=values.date||null
+      for(const name of fs.readdirSync(path.join(content,'records')).filter(n=>n.endsWith('.json'))) {
+        const r=readJson(path.join(content,'records',name))
+        if(r.record_date===day && r.hidden===!!values.hidden) order=Math.max(order,r.within_day_order+1)
+      }
+    }
+    const draft=before===null?{id,chapter:values.chapter,source_kind:values.source,record_kind:values.kind,
+      hidden:!!values.hidden,record_date:values.date||null,written_date:values.written||null,within_day_order:order,
+      title:values.title||null,author:values.author||null,source_note:values.note||null,content:values.body?fs.readFileSync(values.body,'utf8'):''}:JSON.parse(before)
+    const edited=['hide','unhide'].includes(action)?{...draft,hidden:action==='hide'}:
+      action==='new' && values.body?draft:editDraft(draft)
+    if(edited.id!==draft.id) throw Error('永久身份不可更改')
+    if (edited.hidden) {
+      edited.content=projectMarkup(edited.content,'unwrap-quotes')
+      if (typeof edited.annotation==='string') edited.annotation=projectMarkup(edited.annotation,'unwrap-quotes')
+    }
+    assertRecord(edited)
+    const collisions=fs.readdirSync(path.join(content,'records'))
+      .filter(name=>name.endsWith('.json') && name!==path.basename(file))
+      .map(name=>readJson(path.join(content,'records',name)))
+      .filter(row=>(row.record_date??null)===(edited.record_date??null) && row.hidden===edited.hidden)
+    if (collisions.some(row=>row.within_day_order===edited.within_day_order)) {
+      if (action !== 'hide' && action !== 'unhide') throw Error('同一日期及可见范围已使用此编排序号')
+      edited.within_day_order=Math.max(...collisions.map(row=>row.within_day_order))+1
+      assertRecord(edited)
+    }
+    atomic(file,edited,before)
+    console.log(file)
+    return
+  }
+  throw Error('命令：record new | record edit/hide/unhide <身份> | find <关键词> | media import <文件> | media previews | references check')
+}
+const lock=path.join(root,'metadata','.editor.lock')
+const fd=fs.openSync(lock,'wx');fs.closeSync(fd)
+try { await main() } finally {fs.unlinkSync(lock)}

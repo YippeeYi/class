@@ -5,13 +5,13 @@
  * Migrates local secure content into Supabase.
  *
  * It imports structured rows by scanning:
- *   - private-assets/content/record/*.json
+ *   - private-assets/content/records/<UUID>.json
  *   - private-assets/content/people/*.json
  *   - private-assets/content/page-supplements/*.json
  *   - private-assets/content/materials/*.json
  *
  * Storage uploads are reference-driven. Binary assets come from imported row
- * references or the explicit game-asset manifest; source JSON is not uploaded.
+ * references; source JSON is not uploaded.
  * Private source files stay in ignored directories.
  *
  * Cross-platform commands (configuration is loaded from the ignored .env file):
@@ -37,21 +37,19 @@ import {
     publicationSummary,
     safeSnapshotPath
 } from './archive-governance.mjs';
-import qbAsset from '../frontend/src/lib/qb-asset.json' with { type: 'json' };
+import { compileArchive } from './archive-model.mjs';
+import { createHash, randomUUID } from 'node:crypto';
+process.umask(0o077);
 import { privateAssetCacheControl, repairStorageCache } from './storage-cache.mjs';
-import { buildMediaDimensionManifests } from './media-manifest.mjs';
 import { createAccessAdmin } from './admin-access.mjs';
 import {
-    allowedStorageExtensions,
     createAdminRequest,
-    gameAssetPaths,
     loadAdminDotEnv,
     parseAdminArguments,
     printAdminUsage
 } from './admin-runtime.mjs';
 
 const root = process.cwd();
-const contentRoot = 'private-assets/content';
 
 await loadAdminDotEnv(root);
 
@@ -63,21 +61,11 @@ const {
     command,
     commandArgs,
     confirmPublish,
-    shouldPrune,
-    uploadConcurrency,
-    validateOnly
+    uploadConcurrency
 } = parseAdminArguments(process.argv.slice(2));
-const hiddenStoragePrefix = 'hidden/';
-const allowedStorageRoots = ['data/attachments/', 'images/record-pages/', 'images/quiz/'];
-const mealMapStoragePath = 'images/private/meal-map.png';
-const mediaManifestPaths = {
-    public: 'data/attachments/record-media-dimensions.txt',
-    hidden: 'hidden/data/attachments/record-media-dimensions.txt'
-};
-const protectedStorageObjects = new Set([mealMapStoragePath]);
 const publicationTables = new Map();
-const publicationPruneKeys = new Map();
 const publicationTableKeys = new Map([
+    ['class_archive_media', 'id'],
     ['class_records', 'file_name'],
     ['class_people', 'id'],
     ['class_record_pages', 'page'],
@@ -85,9 +73,9 @@ const publicationTableKeys = new Map([
     ['class_page_supplements', 'file_name'],
     ['class_materials', 'id'],
     ['class_quiz_questions', 'id'],
+    ['class_private_assets','asset_key'],
     ['class_credits_page', 'id']
 ]);
-let collectingPublication = false;
 const storageUploadManifest = new Map();
 const requiredDatabaseColumns = {
     class_quiz_questions: [
@@ -102,7 +90,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
     process.exit(0);
 }
 
-if (!['audit', 'publish', 'rollback', 'invites', 'sessions', 'attempts', 'storage-cache'].includes(command)) {
+if (!['audit', 'publish', 'resume', 'rollback', 'invites', 'sessions', 'attempts', 'storage-cache'].includes(command)) {
     console.error(`Unknown command: ${command}`);
     printAdminUsage();
     process.exit(1);
@@ -128,8 +116,8 @@ const validateDatabaseSchema = async () => {
     });
     const definitions = specification?.definitions || specification?.components?.schemas || {};
     const missing = [];
-    if (!specification?.paths?.['/rpc/get_class_record_order']?.post) {
-        missing.push('get_class_record_order RPC');
+    for (const rpc of ['get_class_record_order', 'get_class_paper_members', 'apply_class_archive_patch']) {
+        if (!specification?.paths?.[`/rpc/${rpc}`]?.post) missing.push(`${rpc} RPC`);
     }
 
     const required = new Map(
@@ -158,197 +146,6 @@ const validateDatabaseSchema = async () => {
     }
 };
 
-const exists = async (relativePath) => {
-    return fs.access(path.join(root, relativePath)).then(() => true).catch(() => false);
-};
-
-const readJson = async (relativePath) => {
-    return JSON.parse(await fs.readFile(path.join(root, relativePath), 'utf8'));
-};
-
-const quoteList = (values) => {
-    return `(${values.map((value) => `"${String(value).replace(/"/g, '\\"')}"`).join(',')})`;
-};
-
-const trimExt = (value) => {
-    return String(value || '').replace(/\.(png|jpe?g|webp|gif)$/i, '');
-};
-
-const firstValue = (...values) => {
-    return values.find((value) => value !== undefined && value !== null && value !== '');
-};
-
-const stableSort = (values) => {
-    return [...values].sort((a, b) => {
-        return a.localeCompare(b, 'zh-Hans-CN', {
-            numeric: true,
-            sensitivity: 'base'
-        });
-    });
-};
-
-const relativeFromDir = (dir, file) => {
-    return normalizeSlash(path.relative(path.join(root, dir), path.join(root, file)));
-};
-
-const fileBaseNameWithoutExt = (file) => {
-    return normalizeSlash(file)
-        .split('/')
-        .pop()
-        .replace(/\.json$/i, '');
-};
-
-const parsePageSupplementFileName = (file) => {
-    const baseName = fileBaseNameWithoutExt(file);
-    const match = /^(\d{2,3})-(\d{2,3})$/.exec(baseName);
-    if (!match) return null;
-    return {
-        page: match[1],
-        supplementIndex: Number(match[2])
-    };
-};
-
-const normalizeRecordPageImagePath = (value, fallbackPage) => {
-    const raw = String(value || '').trim();
-
-    if (/^https?:\/\//i.test(raw)) {
-        return raw.replace(/\.jpg(\?|#|$)/i, '.jpeg$1');
-    }
-
-    const source = raw || (fallbackPage ? String(fallbackPage) : '');
-    if (!source) return null;
-
-    const clean = source
-        .replace(/^\/+/, '')
-        .replace(/^images\/record-pages\//i, '')
-        .replace(/^record-pages\//i, '');
-
-    return `images/record-pages/${trimExt(clean)}.jpeg`;
-};
-
-const normalizeAllowedStoragePath = (value, fallbackRoot = '') => {
-    const raw = normalizeSlash(String(value || '').trim()).replace(/^\/+/, '');
-    if (!raw || /^https?:\/\//i.test(raw) || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
-    const withoutHiddenPrefix = raw.startsWith(hiddenStoragePrefix) ? raw.slice(hiddenStoragePrefix.length) : raw;
-    const candidate = withoutHiddenPrefix.includes('/') ? withoutHiddenPrefix : `${fallbackRoot}${withoutHiddenPrefix}`;
-    const segments = candidate.split('/');
-    if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return null;
-    if (!allowedStorageRoots.some((prefix) => candidate.startsWith(prefix))) return null;
-    if (!allowedStorageExtensions.has(path.extname(candidate).toLowerCase())) return null;
-    return candidate;
-};
-
-const getDefaultLocalAssetPath = (storagePath) => {
-    if (storagePath.startsWith('images/quiz/')) {
-        return `private-assets/${storagePath.slice('images/'.length)}`;
-    }
-    if (storagePath.startsWith('images/record-pages/')) {
-        return `private-assets/record-pages/${storagePath.slice('images/record-pages/'.length)}`;
-    }
-    if (storagePath.startsWith('data/attachments/')) {
-        return `${contentRoot}/attachments/${storagePath.slice('data/attachments/'.length)}`;
-    }
-    return storagePath;
-};
-
-const registerStorageAsset = (value, { hidden = false, fallbackRoot = '', localPath = '' } = {}) => {
-    if (/^https?:\/\//i.test(String(value || '').trim())) return String(value).trim();
-    const storagePath = normalizeAllowedStoragePath(value, fallbackRoot);
-    if (!storagePath) {
-        throw new Error(`Storage asset path is outside the upload allowlist: ${value}`);
-    }
-    const remotePath = hidden ? `${hiddenStoragePrefix}${storagePath}` : storagePath;
-    const sourcePath = normalizeSlash(localPath || getDefaultLocalAssetPath(storagePath));
-    registerUpload(remotePath, sourcePath);
-    return remotePath;
-};
-
-const registerUpload = (remotePath, sourcePath) => {
-    const existing = storageUploadManifest.get(remotePath);
-    if (existing && existing.localPath !== sourcePath) {
-        throw new Error(
-            `Storage path collision: ${remotePath} maps to both ${existing.localPath} and ${sourcePath}`
-        );
-    }
-    storageUploadManifest.set(remotePath, { localPath: sourcePath, remotePath });
-};
-
-const registerGameAsset = (asset, localPath) => {
-    const paths = gameAssetPaths(asset);
-    registerUpload(paths.remotePath, localPath || paths.localPath);
-};
-
-const importGameAssets = async () => {
-    const manifestPath = 'private-assets/games/manifest.json';
-    if (!(await exists(manifestPath))) return;
-    const assets = await readJson(manifestPath);
-    if (!Array.isArray(assets)) throw new Error(`${manifestPath} must be an array of game assets.`);
-    for (const asset of assets) registerGameAsset(asset);
-};
-
-const rewriteMarkupAssets = (value, { hidden = false } = {}) => {
-    return String(value || '').replace(/\[\[(illu|video):([^|\]\r\n]+)\]\]/g, (match, marker, markerPath) => {
-        const rawMarker = String(markerPath || '').trim().replace(/^hidden\//, '');
-        if (!rawMarker || rawMarker.includes('/') || rawMarker.includes('\\')) return match;
-        registerStorageAsset(rawMarker, { hidden, fallbackRoot: 'data/attachments/' });
-        return `[[${marker}:${hidden ? 'hidden/' : ''}${rawMarker}]]`;
-    });
-};
-
-const rewriteMarkupAssetsDeep = (value, options) => {
-    if (typeof value === 'string') return rewriteMarkupAssets(value, options);
-    if (Array.isArray(value)) return value.map((item) => rewriteMarkupAssetsDeep(item, options));
-    if (value && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rewriteMarkupAssetsDeep(item, options)]));
-    }
-    return value;
-};
-
-const rewriteAttachments = (value, { hidden = false } = {}) => {
-    if (!Array.isArray(value)) return [];
-    return value.map((attachment) => {
-        if (!attachment || typeof attachment !== 'object' || !attachment.file) return attachment;
-        return {
-            ...attachment,
-            file: registerStorageAsset(attachment.file, { hidden, fallbackRoot: 'data/attachments/' })
-        };
-    });
-};
-
-const walkFiles = async (dir) => {
-    const absolute = path.join(root, dir);
-
-    if (!(await exists(dir))) return [];
-
-    const entries = await fs.readdir(absolute, { withFileTypes: true });
-
-    const files = await Promise.all(entries.map(async (entry) => {
-        const relative = normalizeSlash(path.join(dir, entry.name));
-
-        if (entry.isDirectory()) {
-            return walkFiles(relative);
-        }
-
-        if (entry.isFile()) {
-            return [relative];
-        }
-
-        return [];
-    }));
-
-    return files.flat();
-};
-
-const listJsonFiles = async (dir, excludedFiles = []) => {
-    const excluded = new Set(excludedFiles.map(normalizeSlash));
-    const files = await walkFiles(dir);
-
-    return stableSort(files.filter((file) => {
-        const normalized = normalizeSlash(file);
-        return normalized.toLowerCase().endsWith('.json') && !excluded.has(normalized);
-    }));
-};
-
 const contentTypeFor = (file) => {
     const ext = path.extname(file).toLowerCase();
 
@@ -369,382 +166,6 @@ const contentTypeFor = (file) => {
     return 'application/octet-stream';
 };
 
-const assertUnique = (rows, key, table) => {
-    const seen = new Set();
-
-    for (const row of rows) {
-        const value = row[key];
-
-        if (seen.has(value)) {
-            throw new Error(`Duplicate ${table}.${key} value detected: ${value}`);
-        }
-
-        seen.add(value);
-    }
-};
-
-const upsert = async (table, rows, onConflict) => {
-    if (!rows.length) {
-        console.warn(`Skipped ${table}: no rows to upsert.`);
-        return;
-    }
-
-    assertUnique(rows, onConflict, table);
-
-    if (collectingPublication) {
-        publicationTables.set(table, { rows, onConflict });
-        return;
-    }
-
-    if (validateOnly) {
-        console.log(`Validated table write: ${table}, rows=${rows.length}, mode=validate-only`);
-        return;
-    }
-
-    const batchSize = 500;
-
-    for (let i = 0; i < rows.length; i += batchSize) {
-        const batch = rows.slice(i, i + batchSize);
-
-        await request(`/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Prefer: 'resolution=merge-duplicates'
-            },
-            body: JSON.stringify(batch)
-        });
-
-        console.log(`Upserted ${table}: ${Math.min(i + batch.length, rows.length)} / ${rows.length}`);
-    }
-};
-
-const pruneTable = async (table, keyColumn, keepValues, { force = false, allowEmpty = false } = {}) => {
-    if (collectingPublication) {
-        publicationPruneKeys.set(table, { keyColumn, keepValues });
-        return;
-    }
-    if (!shouldPrune && !force) return;
-
-    if (validateOnly) {
-        console.log(`Validated table prune: ${table}, keep=${keepValues.length}, mode=validate-only`);
-        return;
-    }
-
-    if (!keepValues.length && !allowEmpty) {
-        console.warn(`Skipped pruning ${table}: keep list is empty.`);
-        return;
-    }
-
-    const filter = keepValues.length
-        ? `${keyColumn}=not.in.${encodeURIComponent(quoteList(keepValues))}`
-        : `${keyColumn}=not.is.null`;
-    await request(`/rest/v1/${table}?${filter}`, {
-        method: 'DELETE',
-        headers: {
-            Prefer: 'return=minimal'
-        }
-    });
-
-    console.log(`Pruned stale rows from ${table}.`);
-};
-
-const withRecordAnnotation = (raw, hidden = false) => {
-    if (raw.annotation == null) return raw;
-    if (typeof raw.annotation !== 'string') throw new Error('annotation must be a string or null.');
-    const annotation = rewriteMarkupAssets(raw.annotation.trim(), { hidden });
-    return { ...raw, annotation };
-};
-
-const importRecords = async () => {
-    const files = (await listJsonFiles(`${contentRoot}/record`, [
-        `${contentRoot}/record/record_pages.json`
-    ])).filter((file) => !parsePageSupplementFileName(file));
-
-    if (!files.length) {
-        console.warn(`Skipped records: no record JSON files found in ${contentRoot}/record/.`);
-        return;
-    }
-
-    const rows = [];
-    let visibleIndex = 0;
-    let hiddenIndex = 0;
-
-    for (const file of files) {
-        const source = await readJson(file);
-        const raw = withRecordAnnotation(source, source.hidden === true);
-        const fileName = relativeFromDir(`${contentRoot}/record`, file);
-
-        const isHidden = Boolean(raw.hidden);
-        const index = isHidden ? hiddenIndex++ : visibleIndex++;
-        // Public and protected records are deliberately ordered in separate partitions.
-        // Keep the established public Rxxx numbering while giving protected rows their
-        // own Hxxx identity namespace so record IDs remain globally unambiguous.
-        const generatedIdPrefix = isHidden ? 'H' : 'R';
-        const recordId = raw.id || raw.recordId || `${generatedIdPrefix}${String(index + 1).padStart(3, '0')}`;
-        const content = rewriteMarkupAssets(raw.content || raw.text || '', { hidden: isHidden });
-        const attachments = rewriteAttachments(raw.attachments, { hidden: isHidden });
-        const sourceImagePath = normalizeRecordPageImagePath(
-            firstValue(raw.image_path, raw.imagePath, raw.image, raw.pageImage),
-            raw.page
-        );
-
-        rows.push({
-            file_name: fileName,
-            record_id: recordId,
-            record_date: raw.date || fileBaseNameWithoutExt(fileName).slice(0, 10),
-            record_time: raw.time || null,
-            author: raw.author || raw.recorder || '',
-            content,
-            importance: raw.importance || 'normal',
-            attachments,
-            record_index: index,
-            hidden: isHidden,
-            image_path: sourceImagePath ? registerStorageAsset(sourceImagePath, { hidden: isHidden }) : null,
-            raw
-        });
-    }
-
-    await upsert('class_records', rows, 'file_name');
-    await pruneTable('class_records', 'file_name', rows.map((row) => row.file_name));
-};
-
-const importPeople = async () => {
-    const files = await listJsonFiles(`${contentRoot}/people`);
-
-    if (!files.length) {
-        console.warn(`Skipped people: no people JSON files found in ${contentRoot}/people/.`);
-        return;
-    }
-
-    const rows = [];
-
-    for (const file of files) {
-        const raw = await readJson(file);
-        const fileName = relativeFromDir(`${contentRoot}/people`, file);
-        const aliases = Array.isArray(raw.aliases) ? raw.aliases : (raw.alias ? [raw.alias] : []);
-        const avatarSource = firstValue(raw.avatar_url, raw.avatarUrl, raw.avatar);
-
-        rows.push({
-            id: raw.id || fileBaseNameWithoutExt(fileName),
-            name: raw.name || raw.displayName || raw.display_name || '',
-            alias: raw.alias || aliases.join(', '),
-            aliases,
-            role: raw.role || 'student',
-            subject: raw.subject == null || raw.subject === '' ? null : String(raw.subject),
-            main: raw.main === true,
-            bio: raw.bio || '',
-            avatar_url: avatarSource
-                ? registerStorageAsset(avatarSource, { fallbackRoot: 'data/attachments/' })
-                : null,
-            raw
-        });
-    }
-
-    await upsert('class_people', rows, 'id');
-    await pruneTable('class_people', 'id', rows.map((row) => row.id));
-};
-
-const importPageSupplements = async () => {
-    const files = (await listJsonFiles(`${contentRoot}/page-supplements`))
-        .filter(parsePageSupplementFileName);
-
-    if (!files.length) {
-        console.warn(`Skipped page supplements: no page-number supplement JSON files found in ${contentRoot}/page-supplements/.`);
-        return;
-    }
-
-    const rows = [];
-    for (const file of files) {
-        const parsed = parsePageSupplementFileName(file);
-        const raw = await readJson(file);
-        const recordRaw = withRecordAnnotation(raw, raw.hidden === true);
-        const content = rewriteMarkupAssets(raw.content || raw.text || '', { hidden: raw.hidden === true }).trim();
-        if (!content) {
-            console.warn(`Skipped page supplement without content: ${file}`);
-            continue;
-        }
-        rows.push({
-            file_name: relativeFromDir(`${contentRoot}/page-supplements`, file),
-            page: parsed.page,
-            supplement_index: parsed.supplementIndex,
-            author: raw.author || raw.recorder || '',
-            content,
-            hidden: raw.hidden === true,
-            sort_order: parsed.supplementIndex,
-            raw: recordRaw
-        });
-    }
-
-    await upsert('class_page_supplements', rows, 'file_name');
-    await pruneTable('class_page_supplements', 'file_name', rows.map((row) => row.file_name));
-};
-
-const importMaterials = async () => {
-    const files = await listJsonFiles(`${contentRoot}/materials`);
-    if (!files.length) {
-        console.warn(`Skipped materials: no material JSON files found in ${contentRoot}/materials/.`);
-        return;
-    }
-
-    const rows = [];
-    for (const [index, file] of files.entries()) {
-        const raw = await readJson(file);
-        const fileName = relativeFromDir(`${contentRoot}/materials`, file);
-        const fallbackId = fileBaseNameWithoutExt(fileName);
-        const title = String(raw.title || raw.name || fallbackId).trim();
-        const content = rewriteMarkupAssets(raw.content || raw.description || '').trim();
-        if (!title || !content) {
-            console.warn(`Skipped material without title/content: ${file}`);
-            continue;
-        }
-        rows.push({
-            id: fallbackId,
-            material_id: raw.id || fallbackId,
-            title,
-            content,
-            sort_order: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : index,
-            raw
-        });
-    }
-
-    await upsert('class_materials', rows, 'id');
-    await pruneTable('class_materials', 'id', rows.map((row) => row.id));
-};
-
-const importRecordPages = async () => {
-    if (!(await exists(`${contentRoot}/record/record_pages.json`))) {
-        console.warn(`Skipped record pages: ${contentRoot}/record/record_pages.json not found.`);
-        return;
-    }
-
-    const rawPages = await readJson(`${contentRoot}/record/record_pages.json`);
-    const pages = Array.isArray(rawPages) ? rawPages : (Array.isArray(rawPages.pages) ? rawPages.pages : []);
-
-    if (!pages.length) {
-        console.warn('Skipped record pages: no pages found.');
-        return;
-    }
-
-    const rows = pages.map((raw, index) => {
-        const isHidden = Boolean(raw.hidden);
-        const page = String(raw.page || raw.id || String(index + 1).padStart(2, '0'));
-        const sourceImagePath = normalizeRecordPageImagePath(
-            firstValue(raw.image_path, raw.imagePath, raw.image, raw.fileName, raw.file),
-            page
-        );
-        return {
-            page,
-            start_file: raw.start || raw.startFile || raw.from || null,
-            end_file: raw.end || raw.endFile || raw.to || null,
-            sort_order: index,
-            hidden: isHidden,
-            image_path: sourceImagePath
-                ? registerStorageAsset(sourceImagePath, { hidden: isHidden })
-                : null,
-            raw
-        };
-    });
-
-    await upsert('class_record_pages', rows, 'page');
-    await pruneTable('class_record_pages', 'page', rows.map((row) => row.page));
-};
-
-const importPageMessages = async () => {
-    const files = await listJsonFiles(`${contentRoot}/messages`);
-    if (!files.length) {
-        console.warn(`Skipped page messages: no JSON files found in ${contentRoot}/messages/.`);
-        return;
-    }
-
-    const rows = [];
-    for (const file of files) {
-        const raw = await readJson(file);
-        const sourcePage = fileBaseNameWithoutExt(file);
-        const recordRaw = withRecordAnnotation(raw, raw.hidden === true);
-        const content = rewriteMarkupAssets(raw.content || '', { hidden: raw.hidden === true }).trim();
-        if (!content) {
-            console.warn(`Skipped page message without content: ${file}`);
-            continue;
-        }
-        rows.push({
-            page: sourcePage,
-            content,
-            author: raw.author || raw.recorder || '',
-            hidden: raw.hidden === true,
-            raw: recordRaw
-        });
-    }
-
-    await upsert('class_page_messages', rows, 'page');
-    await pruneTable('class_page_messages', 'page', rows.map((row) => row.page));
-};
-
-const importQuiz = async () => {
-    if (!(await exists(`${contentRoot}/quiz/lamian.json`))) {
-        console.warn(`Skipped quiz: ${contentRoot}/quiz/lamian.json not found.`);
-        return;
-    }
-
-    const raw = await readJson(`${contentRoot}/quiz/lamian.json`);
-    const items = Array.isArray(raw) ? raw : (Array.isArray(raw.questions) ? raw.questions : []);
-
-    if (!items.length) {
-        console.warn('Skipped quiz: no quiz questions found.');
-        return;
-    }
-
-    const rows = items.map((item, index) => {
-        const number = String(index + 1).padStart(2, '0');
-        const imagePath = item.image_path || item.imagePath || item.image || `images/quiz/lamian/${number}.png`;
-
-        return {
-            id: item.id || `LAMIAN-${number}`,
-            content_key: 'lamian',
-            question_group: 'lamian',
-            question_type: 'fill',
-            prompt: item.prompt || 'Hidden question',
-            answer: String(item.answer || '').trim(),
-            image_path: registerStorageAsset(imagePath),
-            sort_order: index,
-            raw: item
-        };
-    }).filter((row) => row.answer);
-
-    await upsert('class_quiz_questions', rows, 'id');
-    await pruneTable('class_quiz_questions', 'id', rows.map((row) => row.id));
-};
-
-const normalizeCreditsTextList = (value) => {
-    if (Array.isArray(value)) return value.map((item) => String(item || '').trim()).filter(Boolean);
-    const text = String(value || '').trim();
-    return text ? [text] : [];
-};
-
-const importCreditsPage = async () => {
-    if (!(await exists(`${contentRoot}/credits-page.json`))) {
-        console.warn(`Skipped credits page: ${contentRoot}/credits-page.json not found.`);
-        return;
-    }
-
-    const raw = rewriteMarkupAssetsDeep(await readJson(`${contentRoot}/credits-page.json`));
-    const sections = Array.isArray(raw.sections) ? raw.sections : [];
-    const thanks = normalizeCreditsTextList(raw.thanks);
-    const originalImages = Array.isArray(raw.originalImages)
-        ? raw.originalImages
-        : (Array.isArray(raw.original_images) ? raw.original_images : []);
-
-    await upsert('class_credits_page', [{
-        id: 'main',
-        title: String(raw.title || '致谢').trim(),
-        sections,
-        thanks,
-        original_images: originalImages,
-        raw,
-        updated_at: new Date().toISOString()
-    }], 'id');
-};
-
 const encodeStoragePath = (value) => normalizeSlash(value)
     .split('/')
     .map((segment) => encodeURIComponent(segment))
@@ -754,31 +175,6 @@ const downloadStorageObject = (remotePath) => request(
     `/storage/v1/object/${encodeURIComponent(bucket)}/${encodeStoragePath(remotePath)}`,
     { responseType: 'buffer' }
 );
-
-const uploadStorageObject = (remotePath, body) => request(
-    `/storage/v1/object/${encodeURIComponent(bucket)}/${encodeStoragePath(remotePath)}`,
-    {
-        method: 'POST',
-        headers: {
-            'Content-Type': contentTypeFor(remotePath),
-            'Cache-Control': privateAssetCacheControl(remotePath),
-            'x-upsert': 'true'
-        },
-        body
-    }
-);
-
-const deleteStorageObjects = async (remotePaths) => {
-    const batchSize = 100;
-    for (let index = 0; index < remotePaths.length; index += batchSize) {
-        const batch = remotePaths.slice(index, index + batchSize);
-        await request(`/storage/v1/object/${bucket}`, {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prefixes: batch })
-        });
-    }
-};
 
 const listStorageObjects = async (prefix = '') => {
     const rows = [];
@@ -818,173 +214,13 @@ const listStorageObjects = async (prefix = '') => {
     return output;
 };
 
-const pruneStorage = async (allowedRemoteFiles) => {
-    if (!shouldPrune) return;
-
-    if (!allowedRemoteFiles.length) {
-        console.warn('Skipped Storage pruning: the explicit upload manifest is empty.');
-        return;
-    }
-    const keep = new Set([...allowedRemoteFiles, ...protectedStorageObjects]);
-
-    const remoteFiles = await listStorageObjects();
-
-    const stale = remoteFiles.filter((file) => !keep.has(file));
-
-    if (validateOnly) {
-        console.log(`Validated Storage prune: stale=${stale.length}, mode=validate-only`);
-        return;
-    }
-
-    if (!stale.length) {
-        console.log('Storage prune skipped: no stale files.');
-        return;
-    }
-
-    await deleteStorageObjects(stale);
-    console.log(`Deleted stale Storage files: ${stale.length} / ${stale.length}`);
-};
-
-const uploadPrivateFiles = async () => {
-    const uploadable = [...storageUploadManifest.values()].filter((item) => !item.uploaded)
-        .sort((a, b) => a.remotePath.localeCompare(b.remotePath, 'en'));
-
-    if (!uploadable.length) {
-        console.warn('Skipped private file upload: no referenced binary assets were found.');
-        return;
-    }
-
-    const summary = { uploaded: 0, skipped: 0, failed: [] };
-    let nextIndex = 0;
-    const uploadOne = async (item) => {
-        let body = item.body;
-        if (!body) {
-            const absoluteSource = path.resolve(root, item.localPath);
-            const relativeSource = normalizeSlash(path.relative(root, absoluteSource));
-            if (!item.external && (relativeSource.startsWith('../') || path.isAbsolute(relativeSource))) {
-                throw new Error(`Storage source escaped the project root: ${item.localPath}`);
-            }
-            const info = await fs.stat(absoluteSource).catch(() => null);
-            if (!info?.isFile()) {
-                throw new Error(`Referenced Storage asset is missing: ${item.localPath}`);
-            }
-            body = await fs.readFile(absoluteSource);
-        }
-
-        if (validateOnly) {
-            summary.skipped += 1;
-            return;
-        }
-        await request(`/storage/v1/object/${bucket}/${item.remotePath}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': contentTypeFor(item.localPath),
-                'Cache-Control': privateAssetCacheControl(item.remotePath),
-                'x-upsert': 'true'
-            },
-            body
-        });
-        item.uploaded = true;
-        summary.uploaded += 1;
-    };
-    const worker = async () => {
-        while (nextIndex < uploadable.length) {
-            const index = nextIndex++;
-            const item = uploadable[index];
-            try {
-                await uploadOne(item);
-                console.log(`${validateOnly ? 'Validated' : 'Uploaded'} private asset: ${index + 1} / ${uploadable.length}`);
-            } catch (error) {
-                summary.failed.push({ file: item.localPath, reason: error.message });
-            }
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(uploadConcurrency, uploadable.length) }, worker));
-    if (summary.failed.length) {
-        summary.failed.forEach(({ file, reason }) => console.error(`Failed private asset: ${file} (${reason})`));
-        throw new Error(`Private asset upload failed for ${summary.failed.length} file(s).`);
-    }
-    console.log(`Private assets: uploaded=${summary.uploaded}, validated/skipped=${summary.skipped}, failed=0.`);
-
-};
-
-const findMealMapSource = async () => {
-    const directory = path.join(root, 'private-assets/meal-map');
-    const entries = await fs.readdir(directory, { withFileTypes: true }).catch(() => []);
-    // Read the directory once rather than probing two case variants. On
-    // Windows both probes address the same file and would be a false duplicate.
-    const files = entries
-        .filter((entry) => entry.isFile() && /^map\.png$/i.test(entry.name))
-        .map((entry) => path.join(directory, entry.name));
-    if (!files.length) throw new Error('Missing private-assets/meal-map/map.png. No map upload was attempted.');
-    if (files.length > 1) throw new Error('Found both map.png and map.PNG in private-assets/meal-map. Keep exactly one source file.');
-    return files[0];
-};
-
-const readMealMap = async () => {
-    const source = await findMealMapSource();
-    const body = await fs.readFile(source);
-    const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-    if (body.length < 24 || !body.subarray(0, 8).equals(signature)) {
-        throw new Error('map.png is not a valid PNG file. No map upload was attempted.');
-    }
-    const width = body.readUInt32BE(16);
-    const height = body.readUInt32BE(20);
-    if (!width || !height) throw new Error('map.png has invalid dimensions. No map upload was attempted.');
-    return { body, height, source, width };
-};
-
-const uploadMealMap = async (mealMap = null) => {
-    const { body, height, width } = mealMap || await readMealMap();
-    if (!validateOnly) {
-        await request(`/storage/v1/object/${bucket}/${mealMapStoragePath}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=180', 'x-upsert': 'true' },
-            body
-        });
-        await request('/rest/v1/class_private_assets?on_conflict=asset_key', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-            body: JSON.stringify([{ asset_key: 'meal-map', width, height, updated_at: new Date().toISOString() }])
-        });
-    }
-    console.log(`${validateOnly ? 'Validated' : 'Uploaded'} meal map (${width}×${height}, image/png).`);
-};
-
 const buildPublication = async () => {
     publicationTables.clear();
-    publicationPruneKeys.clear();
     storageUploadManifest.clear();
-    for (let level = 1; level <= 12; level += 1) {
-        const file = `${String(level).padStart(2, '0')}.png`;
-        registerGameAsset({ type: 'game', gameKey: 'merge-qb', file });
-    }
-    await importGameAssets();
-    collectingPublication = true;
-    try {
-        await importRecords();
-        await importPeople();
-        await importRecordPages();
-        await importPageMessages();
-        await importPageSupplements();
-        await importMaterials();
-        await importQuiz();
-        await importCreditsPage();
-        if (qbAsset.ready) registerStorageAsset(qbAsset.path);
-        const manifests = await buildMediaDimensionManifests(root, storageUploadManifest);
-        for (const [scope, remotePath] of Object.entries(mediaManifestPaths)) {
-            if (storageUploadManifest.has(remotePath)) throw new Error(`Media manifest path collides with an attachment: ${remotePath}`);
-            storageUploadManifest.set(remotePath, {
-                localPath: remotePath,
-                remotePath,
-                body: Buffer.from(JSON.stringify({ version: 1, dimensions: manifests[scope] }))
-            });
-        }
-    } finally {
-        collectingPublication = false;
-    }
+    const compiled = await compileArchive(path.join(root,'private-assets'));
+    for (const [table,plan] of compiled.tables) publicationTables.set(table,plan);
+    for (const [key,file] of compiled.files) storageUploadManifest.set(key,file);
 };
-
 const validatePublicationAssets = async () => {
     const missingAssets = [];
     for (const item of storageUploadManifest.values()) {
@@ -997,8 +233,7 @@ const validatePublicationAssets = async () => {
         const info = await fs.stat(absoluteSource).catch(() => null);
         if (!info?.isFile()) missingAssets.push(item);
     }
-    const mealMap = await readMealMap();
-    return { mealMap, missingAssets };
+    return { missingAssets };
 };
 
 const printGovernanceReport = (report, { json = false } = {}) => {
@@ -1039,17 +274,11 @@ const loadRemotePublication = async () => {
     for (const table of publicationTableKeys.keys()) {
         tables.set(table, await loadRemoteTable(table));
     }
-    const privateAssets = await loadRemoteTable('class_private_assets');
     const storage = await listStorageObjects();
-    return { privateAssets, storage, tables };
+    return { storage, tables };
 };
 
-const desiredStorageAssets = () => {
-    return new Map([
-        ...storageUploadManifest,
-        [mealMapStoragePath, { localPath: 'private-assets/meal-map/map.png', remotePath: mealMapStoragePath }]
-    ]);
-};
+const desiredStorageAssets = () => storageUploadManifest;
 
 const compactPublicationChanges = (diff) => ({
     database: Object.fromEntries(
@@ -1079,18 +308,28 @@ const printPublicationPlan = (diff, { audit = null, json = false } = {}) => {
     console.log(`  Storage: add=${summary.storage.added}, upload-existing=${summary.storage.replaced}, remove=${summary.storage.removed}`);
 };
 
+const targetFingerprint = createHash('sha256').update(JSON.stringify([url, bucket])).digest('hex');
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const mediaVersions = rows => new Map(rows.flatMap(media => [
+    [media.object_name, { sha256: media.sha256, mime: media.mime }],
+    ...(media.preview_name ? [[media.preview_name, { sha256: media.preview_sha256, mime: 'image/jpeg' }]] : [])
+]));
+
 const createPublicationSnapshot = async ({ diff = null, remote, reason = 'pre-publication' }) => {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const snapshotRoot = `private-exports/publish-snapshots/${stamp}`;
+    const snapshotRoot = `private-exports/publish-snapshots/${stamp}-${randomUUID().slice(0, 8)}`;
     const databaseRoot = safeSnapshotPath(root, snapshotRoot, 'database');
     await fs.mkdir(databaseRoot, { recursive: true });
+    const tableDigests = {};
     for (const [table, rows] of remote.tables) {
         const target = safeSnapshotPath(root, snapshotRoot, `database/${table}.json`);
-        await fs.writeFile(target, `${JSON.stringify(rows, null, 2)}\n`, 'utf8');
+        const payload = JSON.stringify(rows, null, 2) + '\n';
+        await fs.writeFile(target, payload, 'utf8');
+        tableDigests[table] = sha256(payload);
     }
     await fs.writeFile(
-        safeSnapshotPath(root, snapshotRoot, 'database/class_private_assets.json'),
-        `${JSON.stringify(remote.privateAssets, null, 2)}\n`,
+        safeSnapshotPath(root, snapshotRoot, 'database-sha256.json'),
+        JSON.stringify(tableDigests, null, 2) + '\n',
         'utf8'
     );
     await fs.writeFile(
@@ -1098,13 +337,17 @@ const createPublicationSnapshot = async ({ diff = null, remote, reason = 'pre-pu
         `${JSON.stringify(remote.storage, null, 2)}\n`,
         'utf8'
     );
+    const digests = {};
     let nextStorageIndex = 0;
     const snapshotStorageWorker = async () => {
         while (nextStorageIndex < remote.storage.length) {
             const remotePath = remote.storage[nextStorageIndex++];
             const target = safeSnapshotPath(root, snapshotRoot, `storage/${remotePath}`);
             await fs.mkdir(path.dirname(target), { recursive: true });
-            await fs.writeFile(target, await downloadStorageObject(remotePath));
+            const body = await downloadStorageObject(remotePath);
+            await fs.writeFile(target, body);
+            if (!(await fs.readFile(target)).equals(body)) throw new Error('Storage snapshot verification failed');
+            digests[remotePath] = createHash('sha256').update(body).digest('hex');
         }
     };
     await Promise.all(
@@ -1113,13 +356,15 @@ const createPublicationSnapshot = async ({ diff = null, remote, reason = 'pre-pu
             snapshotStorageWorker
         )
     );
+    await fs.writeFile(safeSnapshotPath(root,snapshotRoot,'storage-sha256.json'),JSON.stringify(digests));
     await fs.writeFile(
         safeSnapshotPath(root, snapshotRoot, 'publication-plan.json'),
         `${JSON.stringify({
-            formatVersion: 2,
+            formatVersion: 3,
             createdAt: new Date().toISOString(),
             reason,
             storageIncluded: true,
+            targetFingerprint,
             summary: diff ? publicationSummary(diff) : null,
             diff
         }, null, 2)}\n`,
@@ -1149,106 +394,154 @@ const readSnapshotJson = async (snapshotRoot, relativePath) => {
     return JSON.parse(await fs.readFile(target, 'utf8'));
 };
 
+const verifiedSnapshotJson = async (snapshot, file, expected) => {
+    const bytes = await fs.readFile(safeSnapshotPath(root, snapshot, file));
+    if (sha256(bytes) !== expected) throw new Error('Snapshot JSON digest does not match.');
+    return JSON.parse(bytes);
+};
+
 const loadRollbackSnapshot = async (snapshotRoot) => {
     const plan = await readSnapshotJson(snapshotRoot, 'publication-plan.json');
-    if (plan?.formatVersion !== 2 || plan?.storageIncluded !== true) {
-        throw new Error('This snapshot predates complete Storage backups and cannot be used for automatic rollback.');
+    if (plan?.formatVersion !== 3 || plan?.storageIncluded !== true || plan.targetFingerprint !== targetFingerprint) {
+        throw new Error('Snapshot format or target does not match the active archive.');
     }
     const storage = await readSnapshotJson(snapshotRoot, 'storage-manifest.json');
     if (!Array.isArray(storage) || new Set(storage).size !== storage.length) {
         throw new Error('Snapshot Storage manifest is invalid or contains duplicate paths.');
     }
+    const digests = await readSnapshotJson(snapshotRoot, 'storage-sha256.json');
     for (const remotePath of storage) {
         if (typeof remotePath !== 'string' || !remotePath) throw new Error('Snapshot Storage path is invalid.');
         const source = safeSnapshotPath(root, snapshotRoot, `storage/${remotePath}`);
-        const info = await fs.stat(source).catch(() => null);
-        if (!info?.isFile()) throw new Error(`Snapshot Storage object is missing: ${remotePath}`);
+        const bytes = await fs.readFile(source);
+        if (sha256(bytes) !== digests[remotePath]) throw new Error('Snapshot Storage digest does not match.');
     }
-    const tables = new Map();
+    const tableDigests = await readSnapshotJson(snapshotRoot, 'database-sha256.json');
     for (const table of publicationTableKeys.keys()) {
-        const rows = await readSnapshotJson(snapshotRoot, `database/${table}.json`);
+        const rows = await verifiedSnapshotJson(snapshotRoot, `database/${table}.json`, tableDigests[table]);
         if (!Array.isArray(rows)) throw new Error(`Snapshot table is invalid: ${table}`);
-        tables.set(table, rows);
     }
-    const privateAssets = await readSnapshotJson(snapshotRoot, 'database/class_private_assets.json');
-    if (!Array.isArray(privateAssets)) throw new Error('Snapshot table is invalid: class_private_assets');
-    return { privateAssets, storage, tables };
+    return { storage, digests };
 };
 
-const restoreSnapshotStorage = async (snapshotRoot, storage) => {
-    let nextIndex = 0;
-    const worker = async () => {
-        while (nextIndex < storage.length) {
-            const remotePath = storage[nextIndex++];
-            const source = safeSnapshotPath(root, snapshotRoot, `storage/${remotePath}`);
-            await uploadStorageObject(remotePath, await fs.readFile(source));
-        }
-    };
-    await Promise.all(
-        Array.from({ length: Math.min(uploadConcurrency, Math.max(1, storage.length)) }, worker)
-    );
-};
-
-const runRollback = async () => {
-    const allowed = new Set(['--snapshot', '--confirm-rollback']);
+const snapshotArgument = (confirmation) => {
+    const allowed = new Set(['--snapshot', confirmation]);
     for (let index = 0; index < commandArgs.length; index += 1) {
         const value = commandArgs[index];
-        if (!allowed.has(value)) throw new Error(`Unknown rollback option: ${value}`);
+        if (!allowed.has(value)) throw new Error(`Unknown snapshot option: ${value}`);
         if (value === '--snapshot') index += 1;
     }
     const optionIndex = commandArgs.indexOf('--snapshot');
     const snapshotValue = optionIndex >= 0 ? commandArgs[optionIndex + 1] : '';
-    if (!snapshotValue || snapshotValue.startsWith('--')) throw new Error('--snapshot requires a timestamp or snapshot path.');
-    if (!argv.has('--confirm-rollback')) {
-        throw new Error('Rollback requires --confirm-rollback. No remote data was changed.');
-    }
-
-    const snapshot = resolveRollbackSnapshot(snapshotValue);
-    const restore = await loadRollbackSnapshot(snapshot.relative);
-    await validateDatabaseSchema();
-    const current = await loadRemotePublication();
-    const safetySnapshot = await createPublicationSnapshot({
-        remote: current,
-        reason: 'pre-rollback'
-    });
-    console.log(`Rollback safety snapshot ready: ${safetySnapshot}`);
-
-    await restoreSnapshotStorage(snapshot.relative, restore.storage);
-    for (const [table, keyColumn] of publicationTableKeys) {
-        const rows = restore.tables.get(table) || [];
-        await upsert(table, rows, keyColumn);
-        await pruneTable(table, keyColumn, rows.map((row) => row[keyColumn]), {
-            force: true,
-            allowEmpty: true
-        });
-    }
-    await upsert('class_private_assets', restore.privateAssets, 'asset_key');
-    await pruneTable(
-        'class_private_assets',
-        'asset_key',
-        restore.privateAssets.map((row) => row.asset_key),
-        { force: true, allowEmpty: true }
-    );
-
-    const keepStorage = new Set(restore.storage);
-    const staleStorage = (await listStorageObjects()).filter((remotePath) => !keepStorage.has(remotePath));
-    await deleteStorageObjects(staleStorage);
-    console.log(`Rollback complete from ${snapshot.relative}; removed-extra-storage=${staleStorage.length}.`);
+    if (!snapshotValue || snapshotValue.startsWith('--')) throw new Error('--snapshot requires a snapshot name.');
+    if (!argv.has(confirmation)) throw new Error(`${confirmation} is required before writing to the target.`);
+    return resolveRollbackSnapshot(snapshotValue).relative;
 };
 
-const applyPublication = async ({ mealMap }) => {
-    // Upload new binaries first. Extra orphan objects are recoverable if a
-    // later table write fails, while publishing table references before their
-    // objects exist would create broken reader-visible content.
-    await uploadPrivateFiles();
-    await uploadMealMap(mealMap);
+const stagedPatch = async (snapshot, changes, assets) => {
+    const uploads = [];
+    for (const item of assets) {
+        const body = item.body ?? await fs.readFile(item.localPath);
+        if (sha256(body) !== item.sha256) throw new Error('Storage source changed during staging.');
+        const destination = safeSnapshotPath(root, snapshot, `pending-storage/${item.path}`);
+        await fs.mkdir(path.dirname(destination), { recursive: true });
+        await fs.writeFile(destination, body, { flag: 'wx' });
+        uploads.push({ path: item.path, sha256: item.sha256, mime: item.mime });
+    }
+    const pending = JSON.stringify({ operation_id: randomUUID(), changes, uploads, targetFingerprint });
+    await fs.writeFile(safeSnapshotPath(root, snapshot, 'pending-patch.json'), pending, { flag: 'wx' });
+    await fs.writeFile(safeSnapshotPath(root, snapshot, 'pending-patch-sha256.json'), JSON.stringify(sha256(pending)), { flag: 'wx' });
+};
+
+const runStagedPatch = async (snapshot) => {
+    const digest = await readSnapshotJson(snapshot, 'pending-patch-sha256.json');
+    const pending = await verifiedSnapshotJson(snapshot, 'pending-patch.json', digest);
+    if (pending.targetFingerprint !== targetFingerprint || !Array.isArray(pending.uploads) || !Array.isArray(pending.changes)) {
+        throw new Error('The staged patch does not match the active target.');
+    }
+    const available = new Set(await listStorageObjects());
+    for (const item of pending.uploads) {
+        const body = await fs.readFile(safeSnapshotPath(root, snapshot, `pending-storage/${item.path}`));
+        if (sha256(body) !== item.sha256) throw new Error('A prepared Storage file no longer matches its digest.');
+        if (!available.has(item.path)) {
+            await request(`/storage/v1/object/${encodeURIComponent(bucket)}/${encodeStoragePath(item.path)}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': item.mime,
+                    'Cache-Control': privateAssetCacheControl(item.path),
+                    'x-upsert': 'false'
+                },
+                body
+            }).catch(error => {
+                // A retry after a lost upload response can encounter the first successful write.
+                if (![400, 409].includes(error.status)) throw error;
+            });
+        }
+        const stored = await downloadStorageObject(item.path);
+        if (!stored.equals(body)) throw new Error('Target Storage bytes differ from the staged object. No database patch was applied.');
+    }
+    const applied = await request('/rest/v1/rpc/apply_class_archive_patch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation_id: pending.operation_id, changes: pending.changes })
+    });
+    if (!Array.isArray(applied)) throw new Error('The archive RPC did not return a patch receipt.');
+    const journal = safeSnapshotPath(root, snapshot, 'applied-patch.json');
+    const temporary = journal + '.' + randomUUID();
+    const json = JSON.stringify(applied);
+    await fs.writeFile(temporary, json, { flag: 'wx' });
+    await fs.rename(temporary, journal);
+    await fs.writeFile(safeSnapshotPath(root, snapshot, 'applied-patch-sha256.json'), JSON.stringify(sha256(json)));
+};
+
+const runResume = async () => {
+    const snapshot = snapshotArgument('--confirm-resume');
+    await validateDatabaseSchema();
+    await runStagedPatch(snapshot);
+    console.log('The staged patch receipt was saved.');
+};
+
+const runRollback = async () => {
+    const snapshot = snapshotArgument('--confirm-rollback');
+    const {storage,digests} = await loadRollbackSnapshot(snapshot);
+    const digest = await readSnapshotJson(snapshot, 'applied-patch-sha256.json');
+    const journal = await verifiedSnapshotJson(snapshot, 'applied-patch.json', digest);
+    const undo = journal.map(change => ({...change,before:change.after,after:change.before})).reverse();
+    await validateDatabaseSchema();
+    const current = await loadRemotePublication();
+    const safetySnapshot = await createPublicationSnapshot({ remote: current, reason: 'pre-rollback' });
+    // Recover only missing objects from the verified backup. Existing objects remain immutable.
+    const currentNames = new Set(current.storage);
+    const affectedMedia = mediaVersions(undo.filter(row => row.table === 'class_archive_media' && row.after)
+        .map(row => row.after));
+    for (const name of affectedMedia.keys()) {
+        if (!digests[name]) throw new Error('A media object required for rollback is absent from the verified backup.');
+    }
+    const restore = storage.filter(name => affectedMedia.has(name) && !currentNames.has(name)).map(name => ({
+        path: name, localPath: safeSnapshotPath(root, snapshot, `storage/${name}`),
+        sha256: digests[name], mime: contentTypeFor(name)
+    }));
+    await stagedPatch(safetySnapshot, undo, restore);
+    await runStagedPatch(safetySnapshot);
+    console.log('Rollback restored the reviewed rows. Unrelated and subsequent rows were preserved.');
+};
+
+const applyPublication = async ({ remote, diff, snapshot }) => {
+    const changes = [];
     for (const [table, plan] of publicationTables) {
-        await upsert(table, plan.rows, plan.onConflict);
+        const old = new Map(remote.tables.get(table).map(row => [String(row[plan.onConflict]), row]));
+        const next = new Map(plan.rows.map(row => [String(row[plan.onConflict]), row]));
+        const delta = diff.database[table];
+        for (const key of [...delta.added, ...delta.updated, ...delta.removed]) {
+            changes.push({ table, key, before: old.get(key) || null, after: next.get(key) || null });
+        }
     }
-    for (const [table, plan] of publicationPruneKeys) {
-        await pruneTable(table, plan.keyColumn, plan.keepValues);
-    }
-    await pruneStorage([...storageUploadManifest.values()].map((item) => item.remotePath));
+    const catalog = mediaVersions(publicationTables.get('class_archive_media').rows);
+    const assets = [...diff.storage.added, ...diff.storage.replaced].map(name => ({
+        ...storageUploadManifest.get(name), path: name, ...catalog.get(name)
+    }));
+    await stagedPatch(snapshot, changes, assets);
+    await runStagedPatch(snapshot);
 };
 
 const assertFlagArguments = (allowed) => {
@@ -1263,18 +556,50 @@ const runAudit = async () => {
 };
 
 const runPublish = async () => {
-    assertFlagArguments(new Set(['--json', '--confirm-publish']));
+    assertFlagArguments(new Set(['--json', '--confirm-publish','--confirm-deletions']));
     const json = argv.has('--json');
     if (json && confirmPublish) throw new Error('--json is only available for the read-only publication plan.');
-    const { mealMap, report } = await runGovernanceAudit({ json, print: !json });
+    const { report } = await runGovernanceAudit({ json, print: !json });
     await validateDatabaseSchema();
     const remote = await loadRemotePublication();
+    for (const [table, plan] of publicationTables) {
+        const existing = new Map(remote.tables.get(table).map(row => [String(row[plan.onConflict]), row]));
+        for (const row of plan.rows) {
+            const previous = existing.get(String(row[plan.onConflict]));
+            if (row.raw && previous?.raw) row.raw = { ...previous.raw, ...row.raw };
+        }
+    }
     const diff = buildPublicationDiff({
         tables: publicationTables,
         remoteTables: remote.tables,
         storageAssets: desiredStorageAssets(),
         remoteStorage: remote.storage
     });
+    const hashes = mediaVersions(remote.tables.get('class_archive_media'));
+    const wanted = mediaVersions(publicationTables.get('class_archive_media').rows);
+    if (wanted.size !== storageUploadManifest.size) throw new Error('The media catalog does not cover every Storage object.');
+    diff.storage.replaced = diff.storage.replaced.filter(key=>hashes.get(key)?.sha256 !== wanted.get(key)?.sha256);
+    const reviewed = path.resolve(root,'private-exports/generated/publication-review.json');
+    const stable = value => Array.isArray(value) ? value.map(stable) :
+        value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])) : value;
+    const inputs = [...publicationTables].map(([table,plan]) => {
+        const sort = rows => [...rows].sort((a,b)=>String(a[plan.onConflict]).localeCompare(String(b[plan.onConflict])));
+        const old = sort(remote.tables.get(table));
+        const oldByKey=new Map(old.map(row=>[String(row[plan.onConflict]),row]));
+        for (const row of plan.rows) {
+            const prior=oldByKey.get(String(row[plan.onConflict]));
+            if(prior?.archive_id && prior.archive_id !== row.archive_id) throw new Error('Existing permanent identity differs');
+        }
+        return [table,sort(plan.rows),old];
+    });
+    const fingerprint=createHash('sha256').update(JSON.stringify(stable([url,inputs,[...remote.storage].sort()]))).digest('hex');
+    if(confirmPublish) {
+        const review=JSON.parse(await fs.readFile(reviewed,'utf8'));
+        if(review.fingerprint!==fingerprint) throw new Error('Input or target changed since content:plan; review the new plan.');
+    } else {
+        await fs.mkdir(path.dirname(reviewed),{recursive:true});
+        await fs.writeFile(reviewed,JSON.stringify({fingerprint,diff},null,2),{mode:0o600});
+    }
     printPublicationPlan(diff, { audit: report, json });
     if (!confirmPublish) {
         if (!json) {
@@ -1282,14 +607,17 @@ const runPublish = async () => {
         }
         return;
     }
-    await createPublicationSnapshot({ diff, remote });
-    await applyPublication({ mealMap });
-    console.log('Publication complete. Remote tables and private Storage now match the audited local source.');
+    if (Object.values(diff.database).some(change => change.removed.length) && !argv.has('--confirm-deletions'))
+        throw new Error('Review the removal list and pass --confirm-deletions for intentional row removals.');
+    const snapshot = await createPublicationSnapshot({ diff, remote });
+    await applyPublication({ remote,diff,snapshot });
+    console.log('Publication applied. Retired Storage objects remain available for reviewed cleanup.');
 };
 
 try {
     if (command === 'audit') await runAudit();
     else if (command === 'publish') await runPublish();
+    else if (command === 'resume') await runResume();
     else if (command === 'rollback') await runRollback();
     else if (command === 'storage-cache') {
         assertFlagArguments(new Set(['--apply']));

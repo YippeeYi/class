@@ -67,6 +67,17 @@ export type PendingRecordJump = {
   }
 }
 
+let sensitiveMode = false
+export function setRecordNavigationScope(full: boolean) {
+  sensitiveMode = full
+  volatilePendingRecordJump = null
+  try {
+    window.sessionStorage.removeItem(JUMP_KEY)
+  } catch {
+    /* Storage is optional. */
+  }
+  completeRecordJump()
+}
 let volatilePendingRecordJump: PendingRecordJump | null = null
 
 export function prepareRecordJump(targetAnchorId: string) {
@@ -79,7 +90,7 @@ export function prepareRecordJump(targetAnchorId: string) {
       createdAt: Date.now(),
     }
     volatilePendingRecordJump = pending
-    window.sessionStorage.setItem(JUMP_KEY, JSON.stringify(pending))
+    if (!sensitiveMode) window.sessionStorage.setItem(JUMP_KEY, JSON.stringify(pending))
   } catch {
     // The hash link remains usable when storage is unavailable.
   }
@@ -124,7 +135,7 @@ function captureRecordHash() {
         createdAt: Date.now(),
       }
       volatilePendingRecordJump = pending
-      window.sessionStorage.setItem(JUMP_KEY, JSON.stringify(pending))
+      if (!sensitiveMode) window.sessionStorage.setItem(JUMP_KEY, JSON.stringify(pending))
     } catch {
       // In-memory hash removal still prevents the browser from racing the app.
     }

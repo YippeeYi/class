@@ -110,13 +110,8 @@ const nestedRedaction = markup.parseMarkup(
 assert.equal(nestedRedaction[0].type, 'style')
 assert.equal(nestedRedaction[0].style, 'hide')
 assert.deepEqual(markup.extractMarkupReferences('[[hide:[[person:p01|同学乙]][[quote:q01|名言]]]]'), {
-  participantIds: ['p01'],
-  extraAuthorIds: [],
-  quoteIds: ['q01'],
-  materialIds: [],
-  illustrationPaths: [],
-  personMarkers: [{ id: 'p01', label: '同学乙' }],
-  quoteMarkers: [{ id: 'q01', quote: '名言', label: '名言' }],
+  participantIds: [], extraAuthorIds: [], quoteIds: [], materialIds: [], illustrationPaths: [],
+  personMarkers: [], quoteMarkers: [],
 })
 assert.match(
   markupContent,

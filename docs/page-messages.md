@@ -1,23 +1,11 @@
-# 书面记录页箴言
+# 书面记录页箴言和页补充
 
-箴言文件存放在 `private-assets/content/messages/`，每页使用独立 JSON 文件，文件名必须与书面记录页码一致。例如 `private-assets/content/messages/01.json`：
+页箴言位于 `private-assets/content/page-messages/<UUID>.json`，页补充位于 `private-assets/content/page-supplements/<UUID>.json`。文件的 `id` 与文件名一致。旧文件名和编号由私有兼容映射保留。
 
-JSON 不填写 `page`。箴言 `01.json` 的页码为 `01`；补充记录 `01-02.json` 的页码为 `01`、序号为 `2`。导入器从文件名生成数据库的 `page` 列，正文中的字段不能覆盖页码。
+- `page` 填实际纸页号。页补充的 `supplement_index` 保留本页补充编号。
+- `content` 填原文，`author` 填已确认的人物身份。缺乏依据的作者可留空。
+- `annotation` 文本沿用正文的嵌套标记。空注解不显示入口。
+- `hidden` 明确设置为布尔值。具有独立名言标记的隐藏正文须拆除名言外壳，保留原话和其他嵌套标记。
+- 在对应纸页 JSON 的 `members` 数组按真实阅读顺序引用 `entity_id`。同页插入及补记的位置以这个数组为准。
 
-```json
-{
-  "content": "写给这一页的箴言。",
-  "author": "记录人 id"
-}
-```
-
-- `content`：箴言正文，支持与普通记录相同的文本标记语法。
-- `author`：记录人的人物 `id`。
-- `hidden`：可选布尔值，`true` 时仅管理员可读；默认未隐藏。普通记录、箴言和补充遵循同一权限规则。
-- `annotation`：可选字符串，支持与 `content` 相同的完整嵌套标记；缺失、null、空白时不显示注解入口。
-- 默认记录流包含所有未隐藏箴言；隐藏模式解除过滤，显示全部三类记录。
-- 没有对应 JSON 的书面页不会渲染箴言或空占位。
-
-添加或更新箴言后，先执行 `npm run content:audit` 和只读的
-`npm run content:plan`；确认完整差异后再使用
-`npm run content:publish` 同步至 `class_page_messages`。
+隐藏的箴言和补充只在管理员完整模式显示。普通记录流与书面模式用同一可见性规则。改动后运行 `npm run archive -- references check` 和 `npm run content:audit`。纸页模型和权限细节见[日常录入指南](archive-maintenance.md)。

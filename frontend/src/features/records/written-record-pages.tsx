@@ -1,4 +1,12 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 import './written-record-pages.css'
 
@@ -19,7 +27,7 @@ import { useBoundedImageRetry } from '@/hooks/use-bounded-image-retry'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { recordAnchor } from '@/lib/markup'
 import { recordStableKey } from '@/lib/record-identity'
-import { type RecordStreamPage, recordPageKey } from '@/lib/record-stream'
+import { pageCaption, type RecordStreamPage, recordPageKey } from '@/lib/record-stream'
 import { clampScrollTop, clampWindowScrollTop } from '@/lib/viewport-scroll'
 import { rememberImageDimensions, useImageDimensions } from '@/services/image-metadata'
 import type { RecordItem, RecordPage } from '@/types/domain'
@@ -45,12 +53,20 @@ export function WrittenRecordPages({
   jumpActionTarget?: string
   jumpActions?: ReactNode
 }) {
-  const visiblePages = pages.filter((page) => {
-    if (!activeFilter) return true
-    return stream
-      .find((group) => group.page === recordPageKey(page.page))
-      ?.records.some((record) => matched.includes(record))
-  })
+  const members = useMemo(
+    () => new Map(stream.map((group) => [group.page, group.records])),
+    [stream],
+  )
+  const matches = useMemo(() => new Set(matched), [matched])
+  const visiblePages = useMemo(
+    () =>
+      activeFilter
+        ? pages.filter((page) =>
+            members.get(recordPageKey(page.page))?.some((record) => matches.has(record)),
+          )
+        : pages,
+    [activeFilter, matches, members, pages],
+  )
   const safeIndex = Math.max(0, Math.min(pageIndex, Math.max(0, visiblePages.length - 1)))
   const page = visiblePages[safeIndex]
   const pageIdentity = page?.page
@@ -156,7 +172,7 @@ export function WrittenRecordPages({
     },
     [onRecordReference],
   )
-  if (!page) return <EmptyState title="当前条件下没有手写页" />
+  if (!page) return <EmptyState title="当前条件下没有书面记录" />
 
   const changePage = (next: number) => {
     if (next === safeIndex || !visiblePages[next]) return
@@ -179,16 +195,26 @@ export function WrittenRecordPages({
     onPageChange(next)
   }
 
-  const pageRecords = (
-    stream.find((group) => group.page === recordPageKey(page.page))?.records || []
-  ).filter((record) => matched.includes(record))
+  const pageRecords = (members.get(recordPageKey(page.page)) || []).filter((record) =>
+    matches.has(record),
+  )
+  const pageOption = (key: string) => {
+    if (!key.includes('/')) return pageCaption(key)
+    const record = members.get(key)?.[0]
+    const date = record?.date || '日期待考'
+    return record?.title ? `${date} · ${record.title}` : date
+  }
   const previousPath = visiblePages[safeIndex - 1]?.imagePath || ''
   const nextPath = visiblePages[safeIndex + 1]?.imagePath || ''
 
   return (
     <Card className="written-record-frame overflow-visible pt-0">
-      <CardContent ref={contentRef} className="written-record-content">
-        <PageImagePreloader previousPath={previousPath} nextPath={nextPath} />
+      <CardContent
+        ref={contentRef}
+        data-digital={!page.imagePath || undefined}
+        className="written-record-content"
+      >
+        {page.imagePath && <PageImagePreloader previousPath={previousPath} nextPath={nextPath} />}
         <div ref={stickyRef} className="written-record-sticky">
           <div
             ref={controlsRef}
@@ -204,8 +230,7 @@ export function WrittenRecordPages({
             </Button>
             <div className="order-1 col-span-2 flex min-w-0 flex-wrap items-center justify-center gap-2 sm:order-2 sm:col-span-1">
               <strong className="text-center text-sm leading-5">
-                {page.page ? `第 ${page.page} 页` : '未编页记录'} · {safeIndex + 1}/
-                {visiblePages.length}
+                {pageCaption(page.page)} · {safeIndex + 1}/{visiblePages.length}
               </strong>
               <Select
                 value={page.page}
@@ -220,12 +245,14 @@ export function WrittenRecordPages({
                 }}
               >
                 <SelectTrigger size="sm" aria-label="跳转书面页" className="w-28 bg-background/85">
-                  <SelectValue>{(value) => (value ? `第 ${value} 页` : '未编页记录')}</SelectValue>
+                  <SelectValue className="min-w-0 truncate">
+                    {(value) => pageOption(String(value || ''))}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
                   {visiblePages.map((item) => (
                     <SelectItem key={item.page} value={item.page}>
-                      {item.page ? `第 ${item.page} 页` : '未编页记录'}
+                      {pageOption(item.page)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -240,30 +267,56 @@ export function WrittenRecordPages({
               下一页
             </Button>
           </div>
-          <div
-            key={page.imagePath}
-            className="written-record-image min-h-0 self-start motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
-          >
-            {page.imagePath ? (
+          {page.imagePath && (
+            <div className="written-record-image min-h-0 self-start">
               <SignedPageImage key={page.imagePath} path={page.imagePath} page={page.page} />
-            ) : (
-              <EmptyState title="暂无对应扫描页" />
-            )}
-          </div>
+            </div>
+          )}
         </div>
         <div
           key={page.imagePath}
           className="written-record-text grid content-start gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
         >
-          {pageRecords.map((record) => (
-            <RecordCard
-              key={recordStableKey(record)}
-              record={record}
-              onRecordReference={handleRecordReference}
-              showSourceAction={false}
-              jumpActions={jumpActionTarget === recordAnchor(record) ? jumpActions : undefined}
-            />
-          ))}
+          {page.page.startsWith('continuation/') &&
+            visiblePages.find((item) => item.page.startsWith('continuation/')) === page && (
+              <header className="border-b py-6">
+                <h2 className="font-serif text-2xl">续篇</h2>
+                <p>纸页止于毕业，故事仍在继续。</p>
+              </header>
+            )}
+          {pageRecords.map((record, index) => {
+            const first = stream.find((group) => group.records.includes(record))
+            if (
+              first &&
+              (first.page !== recordPageKey(page.page) || pageRecords.indexOf(record) < index)
+            )
+              return (
+                <Button
+                  variant="link"
+                  // biome-ignore lint/suspicious/noArrayIndexKey: positions distinguish repeated appearances of the same entity on a fixed paper page.
+                  key={index + recordStableKey(record)}
+                  onClick={() =>
+                    changePage(
+                      Math.max(
+                        0,
+                        visiblePages.findIndex((item) => recordPageKey(item.page) === first.page),
+                      ),
+                    )
+                  }
+                >
+                  接续 · 返回正文起页
+                </Button>
+              )
+            return (
+              <RecordCard
+                key={recordStableKey(record)}
+                record={record}
+                onRecordReference={handleRecordReference}
+                showSourceAction={false}
+                jumpActions={jumpActionTarget === recordAnchor(record) ? jumpActions : undefined}
+              />
+            )
+          })}
           {!pageRecords.length && <EmptyState title="这张书面页没有对应的文字记录" />}
         </div>
       </CardContent>
@@ -342,6 +395,7 @@ function SignedPageImage({ path, page }: { path: string; page: string }) {
       initialUrl={image.src}
       initialDimensions={dimensions}
       alt={`手写记录第 ${page} 页`}
+      downloadName={`手写记录第 ${page} 页.${path.split('.').pop() || 'jpeg'}`}
       trigger={
         <Button
           type="button"

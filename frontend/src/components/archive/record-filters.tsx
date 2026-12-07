@@ -18,6 +18,7 @@ import { filterProfanity } from '@/lib/profanity'
 import type { RecordItem } from '@/types/domain'
 
 export type RecordCriteria = {
+  chapter?: string
   year: string
   month: string
   day: string
@@ -40,7 +41,12 @@ const recordBodySearchTextCache = new WeakMap<RecordItem, Map<boolean, string>>(
 export function recordBodySearchText(record: RecordItem, hideProfanity = false) {
   const cached = recordBodySearchTextCache.get(record)?.get(hideProfanity)
   if (cached !== undefined) return cached
-  const value = normalizeText(filterProfanity(stripMarkup(record.content), hideProfanity))
+  const value = normalizeText(
+    filterProfanity(
+      [record.title, stripMarkup(record.content)].filter(Boolean).join(' '),
+      hideProfanity,
+    ),
+  )
   const variants = recordBodySearchTextCache.get(record) || new Map<boolean, string>()
   variants.set(hideProfanity, value)
   recordBodySearchTextCache.set(record, variants)
@@ -54,12 +60,13 @@ export function filterRecords(
 ) {
   const needle = normalizeText(criteria.query)
   return records.filter((record) => {
+    if (criteria.chapter && (record.chapter || 'main') !== criteria.chapter) return false
     if (criteria.important && record.importance !== 'important') return false
     if (
       criteria.excludeDaily &&
-      String(record.fileName || record.id)
-        .replace(/\.json$/i, '')
-        .endsWith('-00')
+      (record.recordKind
+        ? record.recordKind === 'date_entry'
+        : /-00(?:\.json)?$/.test(record.fileName))
     )
       return false
     const [year, month, day] = record.date.split('-')
@@ -130,6 +137,25 @@ export function RecordFilters({
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={value.chapter || 'all'}
+            onValueChange={(next) => update({ chapter: next === 'all' ? '' : next || '' })}
+          >
+            <SelectTrigger aria-label="篇章" className="w-32">
+              <SelectValue>
+                {value.chapter === 'main'
+                  ? '正篇'
+                  : value.chapter === 'continuation'
+                    ? '续篇'
+                    : '全部篇章'}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部篇章</SelectItem>
+              <SelectItem value="main">正篇</SelectItem>
+              <SelectItem value="continuation">续篇</SelectItem>
+            </SelectContent>
+          </Select>
           {(
             [
               ['year', '全部年份', years, '年'],

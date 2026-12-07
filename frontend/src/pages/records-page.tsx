@@ -1,5 +1,5 @@
 import { Eye, FileImage, List } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -17,6 +17,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
+import { useArchiveSnapshot } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { useRecordJumpHighlight } from '@/features/records/use-record-jump-highlight'
 import { loadWrittenRecordData } from '@/features/records/written-record-data'
@@ -36,8 +37,7 @@ import {
 } from '@/lib/record-navigation'
 import {
   buildRecordStream,
-  orderedRecordStream,
-  type RecordPagePosition,
+  eventRecords,
   recordPageKey,
   writtenStreamPages,
 } from '@/lib/record-stream'
@@ -168,6 +168,7 @@ function RecordViewControls({
 
 function criteriaFromSearch(params: URLSearchParams): RecordCriteria {
   return {
+    chapter: params.get('chapter') || '',
     year: params.get('year') || '',
     month: params.get('month') || '',
     day: params.get('day') || '',
@@ -179,6 +180,7 @@ function criteriaFromSearch(params: URLSearchParams): RecordCriteria {
 
 function sameCriteria(left: RecordCriteria, right: RecordCriteria) {
   return (
+    left.chapter === right.chapter &&
     left.year === right.year &&
     left.month === right.month &&
     left.day === right.day &&
@@ -192,6 +194,7 @@ function recordsSearch(view: 'list' | 'written', criteria: RecordCriteria) {
   const next = new URLSearchParams()
   if (view === 'written') next.set('view', 'written')
   if (criteria.query) next.set('q', criteria.query)
+  if (criteria.chapter) next.set('chapter', criteria.chapter)
   if (criteria.year) next.set('year', criteria.year)
   if (criteria.month) next.set('month', criteria.month)
   if (criteria.day) next.set('day', criteria.day)
@@ -202,23 +205,13 @@ function recordsSearch(view: 'list' | 'written', criteria: RecordCriteria) {
 
 export function RecordsPage() {
   const { hideProfanity } = useContentPreferences()
-  const recordsResource = useAsyncData(() => loadRecordStreamData())
+  const { full: hidden, changeScope, recordOrder, setRecordOrder } = useArchiveSnapshot()
+  const recordsResource = useAsyncData(() => loadRecordStreamData(hidden), [hidden])
   const location = useLocation()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [view, setView] = useState<'list' | 'written'>('list')
   const [criteria, setCriteria] = useState<RecordCriteria>(() => criteriaFromSearch(params))
-  const [recordOrder, setRecordOrder] = useState<RecordOrder>('descending')
-  const [hidden, setHidden] = useState(false)
-  const [hiddenData, setHiddenData] = useState<{
-    records: RecordItem[]
-    positions: RecordPagePosition[]
-  } | null>(null)
-  const refreshedHidden = useAsyncData(
-    () => (hidden ? loadRecordStreamData(true) : Promise.resolve(null)),
-    [hidden],
-  )
-  const [hiddenError, setHiddenError] = useState('')
   const [pageIndex, setPageIndex] = useState(0)
   const replaceRouteState = useCallback(
     (nextView: 'list' | 'written', nextCriteria: RecordCriteria) => {
@@ -237,6 +230,16 @@ export function RecordsPage() {
     [hidden, navigate],
   )
   const pendingJump = useRef<PendingRecordJump | null>(null)
+  const jumpScroll = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      if (jumpScroll.current) {
+        jumpScroll.current.abort()
+        completeRecordJump()
+      }
+    },
+    [],
+  )
   const initialJumpCaptured = useRef(false)
   const observedLocationKey = useRef(location.key)
   const observedHash = useRef(location.hash)
@@ -330,50 +333,83 @@ export function RecordsPage() {
     pendingJump.current = next
     setJumpRevision((value) => value + 1)
   }, [location.hash, location.key])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: route changes reset a partially typed sequence.
   useEffect(() => {
     let buffer = ''
     let active = true
     let unlocking = false
-    const listener = async (event: KeyboardEvent) => {
-      const element = document.activeElement
-      if (element && ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)) return
-      if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return
-      buffer = (buffer + event.key.toLowerCase()).slice(-16)
-      if (!buffer.endsWith('qibaishihuaxia') || unlocking || hidden) return
-      unlocking = true
+    let wantsFull = false
+    const reset = () => {
       buffer = ''
+    }
+    const listener = async (event: KeyboardEvent) => {
+      if (event.key === 'Shift') return
+      if (
+        event.isComposing ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        !/^[a-z]$/i.test(event.key) ||
+        event
+          .composedPath()
+          .some(
+            (node) =>
+              node instanceof HTMLElement &&
+              (node.isContentEditable || node.matches('input,textarea,select,[role="textbox"]')),
+          )
+      ) {
+        reset()
+        return
+      }
+      const sequence = 'qibaishihuaxia'
+      buffer = (buffer + event.key.toLowerCase()).slice(-sequence.length)
+      if (buffer !== sequence) return
+      reset()
+      if (hidden) {
+        changeScope(false)
+        return
+      }
+      wantsFull = !wantsFull
+      if (unlocking) return
+      unlocking = true
       try {
-        setHiddenError('')
-        if (!(await hasAdminAccess())) return
-        const nextData = await loadRecordStreamData(true)
-        if (!active) return
-        setHiddenData(nextData)
-        setHidden(true)
-        setHiddenError('')
-        replaceRouteState('list', EMPTY_RECORD_CRITERIA)
-      } catch {
-        if (active) setHiddenError('隐藏记录暂时无法加载，请稍后重试。')
+        if ((await hasAdminAccess().catch(() => false)) && active && wantsFull) changeScope(true)
       } finally {
         unlocking = false
+        wantsFull = false
       }
     }
     window.addEventListener('keydown', listener)
+    window.addEventListener('blur', reset)
+    window.addEventListener('compositionstart', reset)
     return () => {
       active = false
       window.removeEventListener('keydown', listener)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('compositionstart', reset)
     }
-  }, [hidden, replaceRouteState])
+  }, [hidden, changeScope, location.pathname])
 
-  const streamData = hidden ? refreshedHidden.data || hiddenData : recordsResource.data
+  const streamData = recordsResource.data
   const stream = useMemo(
     () => buildRecordStream(streamData?.records || [], streamData?.positions || [], hidden),
     [hidden, streamData],
   )
-  const writtenPages = useMemo(
-    () => writtenStreamPages(written.data?.pages || [], stream),
-    [written.data, stream],
+  const paperRecords = useMemo(
+    () =>
+      new Set(
+        stream
+          .filter((group) => group.page && !group.page.includes('/'))
+          .flatMap((group) => group.records),
+      ),
+    [stream],
   )
-  const records = useMemo(() => orderedRecordStream(stream), [stream])
+  const writtenPages = useMemo(
+    () => writtenStreamPages(written.data?.pages || [], stream, hidden),
+    [hidden, written.data, stream],
+  )
+  const records = useMemo(() => eventRecords(stream), [stream])
   const sources = records
   const matched = useMemo(
     () => filterRecords(sources, criteria, hideProfanity),
@@ -405,8 +441,10 @@ export function RecordsPage() {
     (recordId: string, source: HTMLElement) => {
       const state = recordNavigation.current
       const normalized = normalizeRecordKey(recordId)
-      const target = state.records.find(
-        (record) => normalizeRecordKey(record.fileName || record.id) === normalized,
+      const target = state.records.find((record) =>
+        [record.fileName, record.id, record.archiveId].some(
+          (value) => value && normalizeRecordKey(value) === normalized,
+        ),
       )
       if (!target) {
         setJumpError('未找到要跳转的记录，请检查正文中的记录标记。')
@@ -499,7 +537,7 @@ export function RecordsPage() {
     [navigate],
   )
 
-  const loading = !hidden && recordsResource.loading
+  const loading = recordsResource.loading
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: jumpRevision re-runs the locator after a same-page route stores a new pending jump in the ref.
   useLayoutEffect(() => {
@@ -509,11 +547,19 @@ export function RecordsPage() {
     // for actual data (instead of the loading flag alone) keeps the pending
     // anchor alive until its page has mounted.
     if (loading || (view === 'written' && (written.loading || !written.data)) || !pending) return
+    const aliasTarget = records.find(
+      (record) =>
+        record.archiveId &&
+        ['record-' + record.archiveId, 'record-' + record.id].includes(pending.targetAnchorId),
+    )
+    if (aliasTarget) pending.targetAnchorId = recordAnchor(aliasTarget)
     const target = document.getElementById(pending.targetAnchorId)
     if (!target) {
       if (view === 'written' && written.data) {
-        const targetRecord = records.find(
-          (record) => recordAnchor(record) === pending.targetAnchorId,
+        const targetRecord = records.find((record) =>
+          [recordAnchor(record), 'record-' + record.archiveId, 'record-' + record.id].includes(
+            pending.targetAnchorId,
+          ),
         )
         if (targetRecord) {
           const visiblePages = writtenPages
@@ -540,7 +586,9 @@ export function RecordsPage() {
     }
     pendingJump.current = null
     jumpFocusTarget.current = target
+    jumpScroll.current?.abort()
     const scrollCompletion = new AbortController()
+    jumpScroll.current = scrollCompletion
     // The semantic target state starts before movement, so the border is
     // already present as the record enters the viewport. It must not depend on
     // a browser-specific scrollend event that may be skipped after user input.
@@ -553,9 +601,10 @@ export function RecordsPage() {
     setJumpOrigin(pending.origin)
     void waitForWindowScrollEnd(destination, scrollCompletion.signal).then((reachedDestination) => {
       if (!scrollCompletion.signal.aborted) {
+        jumpScroll.current = null
         completeRecordJump()
         if (!reachedDestination) fadeJumpHighlight(target)
-        if (reachedDestination && (pending.originHref || pending.origin)) {
+        if (reachedDestination && target.isConnected && (pending.originHref || pending.origin)) {
           target.focus({ preventScroll: true })
           setJumpPanel({
             targetAnchorId: pending.targetAnchorId,
@@ -565,9 +614,6 @@ export function RecordsPage() {
         }
       }
     })
-    return () => {
-      scrollCompletion.abort()
-    }
   }, [
     beginJumpHighlight,
     fadeJumpHighlight,
@@ -675,8 +721,7 @@ export function RecordsPage() {
               size="xs"
               variant="outline"
               onClick={() => {
-                setHidden(false)
-                setHiddenData(null)
+                changeScope(false)
                 replaceRouteState('list', criteria)
                 setPageIndex(0)
               }}
@@ -684,11 +729,6 @@ export function RecordsPage() {
               退出
             </Button>
           </AlertDescription>
-        </Alert>
-      )}
-      {hiddenError && (
-        <Alert variant="destructive" className="mb-5">
-          <AlertDescription>{hiddenError}</AlertDescription>
         </Alert>
       )}
       {jumpError && (
@@ -710,23 +750,37 @@ export function RecordsPage() {
         }}
       />
       {loading && <PageSkeleton rows={5} />}
-      {recordsResource.error && !hidden && (
-        <ErrorState title="记录加载失败" onRetry={recordsResource.retry} />
-      )}
-      {!loading && (!recordsResource.error || hidden) && view === 'list' && (
+      {recordsResource.error && <ErrorState title="记录加载失败" onRetry={recordsResource.retry} />}
+      {!loading && !recordsResource.error && view === 'list' && (
         <div className="grid gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
           {filtered.length ? (
-            filtered.map((record) => (
-              <RecordCard
-                key={recordStableKey(record)}
-                record={record}
-                onRecordReference={navigateToRecord}
-                onSourceAction={hidden ? navigateToWrittenSource : undefined}
-                showSourceAction={hidden}
-                jumpActions={
-                  jumpPanel?.targetAnchorId === recordAnchor(record) ? jumpActions : undefined
-                }
-              />
+            filtered.map((record, index) => (
+              <Fragment key={recordStableKey(record)}>
+                {record.chapter === 'continuation' &&
+                  (index === 0 || filtered[index - 1]?.chapter !== 'continuation') && (
+                    <header className="my-4 border-y py-5">
+                      <h2 className="font-serif text-xl">续篇</h2>
+                      <p className="text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
+                    </header>
+                  )}
+                {record.chapter === 'continuation' &&
+                  (filtered[index - 1]?.chapter !== 'continuation' ||
+                    filtered[index - 1]?.date.slice(0, 4) !== record.date.slice(0, 4)) && (
+                    <h3 className="text-sm text-muted-foreground">
+                      {record.date.slice(0, 4) || '年代待考'}
+                    </h3>
+                  )}
+                <RecordCard
+                  key={recordStableKey(record)}
+                  record={record}
+                  onRecordReference={navigateToRecord}
+                  onSourceAction={hidden ? navigateToWrittenSource : undefined}
+                  showSourceAction={hidden && paperRecords.has(record)}
+                  jumpActions={
+                    jumpPanel?.targetAnchorId === recordAnchor(record) ? jumpActions : undefined
+                  }
+                />
+              </Fragment>
             ))
           ) : (
             <EmptyState title="没有匹配的记录" />
@@ -734,7 +788,7 @@ export function RecordsPage() {
         </div>
       )}
       {!loading &&
-        (!recordsResource.error || hidden) &&
+        !recordsResource.error &&
         view === 'written' &&
         (written.loading ? (
           <PageSkeleton rows={2} />

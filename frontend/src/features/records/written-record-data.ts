@@ -6,5 +6,5 @@ export type WrittenRecordData = {
 }
 
 export async function loadWrittenRecordData(): Promise<WrittenRecordData> {
-  return { pages: (await loadRecordPages()).filter((page) => !page.hidden) }
+  return { pages: await loadRecordPages() }
 }

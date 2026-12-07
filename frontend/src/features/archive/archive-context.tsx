@@ -5,14 +5,23 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { getStoredAccessToken } from '@/features/auth/auth-storage'
 import { useDataVersion } from '@/hooks/use-data-version'
-import { loadPeople, loadQuotes, loadRecords } from '@/services/data'
+import { setRecordNavigationScope } from '@/lib/record-navigation'
+import { clearDataCache, loadPeople, loadQuotes, loadRecords } from '@/services/data'
+import { getSupabase } from '@/services/supabase'
 import type { Person, Quote, RecordItem } from '@/types/domain'
 
 type ArchiveData = { records: RecordItem[]; people: Person[]; quotes: Quote[] }
 type ArchiveContextValue = {
+  recordOrder: 'ascending' | 'descending'
+  setRecordOrder: (order: 'ascending' | 'descending') => void
+  full: boolean
+  changeScope: (full: boolean) => void
   data: ArchiveData | null
   loading: boolean
   error: Error | null
@@ -22,6 +31,92 @@ type ArchiveContextValue = {
 const ArchiveContext = createContext<ArchiveContextValue | null>(null)
 
 export function ArchiveProvider({ children }: { children: ReactNode }) {
+  return <SessionArchive>{children}</SessionArchive>
+}
+
+function SessionArchive({ children }: { children: ReactNode }) {
+  const location = useLocation()
+  const currentRoute = useRef(location)
+  currentRoute.current = location
+  const navigate = useNavigate()
+  const [recordOrder, setRecordOrder] = useState<'ascending' | 'descending'>('descending')
+  const [full, setFull] = useState(false)
+  useEffect(
+    () => () => {
+      window.dispatchEvent(new Event('classrecordcacheclearing'))
+      setRecordNavigationScope(false)
+      clearDataCache()
+    },
+    [],
+  )
+  const [fullVersion, setFullVersion] = useState('')
+  const changeScope = useCallback(
+    (value: boolean) => {
+      window.dispatchEvent(new Event('classrecordcacheclearing'))
+      clearDataCache()
+      setRecordNavigationScope(value)
+      const { pathname, search, hash } = currentRoute.current
+      if (!value && hash.startsWith('#record-')) {
+        navigate({ pathname, search, hash: '' }, { replace: true })
+      }
+      setFull(value)
+    },
+    [navigate],
+  )
+  useEffect(() => {
+    if (!full) return
+    let active = true
+    let last = ''
+    const verify = async () => {
+      const token = getStoredAccessToken()
+      const response = token
+        ? await Promise.resolve(getSupabase(token).rpc('get_class_full_version')).catch(() => null)
+        : null
+      if (!active) return
+      if (typeof response?.data !== 'string') changeScope(false)
+      else {
+        if (last && last !== response.data) {
+          clearDataCache()
+          setFullVersion(response.data)
+        }
+        last = response.data
+      }
+    }
+    void verify()
+    const timer = window.setInterval(verify, 60_000)
+    window.addEventListener('focus', verify)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', verify)
+    }
+  }, [full, changeScope])
+  return (
+    <ScopedArchive
+      key={full ? fullVersion : 'ordinary'}
+      recordOrder={recordOrder}
+      setRecordOrder={setRecordOrder}
+      full={full}
+      changeScope={changeScope}
+    >
+      {children}
+    </ScopedArchive>
+  )
+}
+
+function ScopedArchive({
+  children,
+  full,
+  recordOrder,
+  setRecordOrder,
+  changeScope,
+}: {
+  children: ReactNode
+  recordOrder: 'ascending' | 'descending'
+  setRecordOrder: (order: 'ascending' | 'descending') => void
+  full: boolean
+  changeScope: (value: boolean) => void
+}) {
   const version = useDataVersion()
   const [requested, setRequested] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -43,7 +138,10 @@ export function ArchiveProvider({ children }: { children: ReactNode }) {
     const refresh = async () => {
       const failures: string[] = []
       const [recordsResult, peopleResult] = await Promise.allSettled([
-        loadRecords({ force: revision > 0 }),
+        Promise.all([
+          loadRecords({ force: revision > 0 }),
+          full ? loadRecords({ hidden: true, force: revision > 0 }) : [],
+        ]).then(([visible, hidden]) => [...visible, ...hidden]),
         loadPeople(revision > 0),
       ])
       const records = recordsResult.status === 'fulfilled' ? recordsResult.value : []
@@ -70,11 +168,11 @@ export function ArchiveProvider({ children }: { children: ReactNode }) {
       active = false
       clearTimeout(timer)
     }
-  }, [requested, revision, version])
+  }, [requested, revision, version, full])
 
   const value = useMemo(
-    () => ({ data, loading, error, ensure, retry }),
-    [data, ensure, error, loading, retry],
+    () => ({ data, loading, error, ensure, retry, full, recordOrder, setRecordOrder, changeScope }),
+    [data, ensure, error, loading, retry, full, recordOrder, setRecordOrder, changeScope],
   )
   return <ArchiveContext value={value}>{children}</ArchiveContext>
 }

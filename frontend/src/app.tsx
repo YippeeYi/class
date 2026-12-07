@@ -5,6 +5,7 @@ import { BackgroundRoot } from '@/components/layout/background-root'
 import { Spinner } from '@/components/ui/spinner'
 import { ArchiveProvider, useArchiveSnapshot } from '@/features/archive/archive-context'
 import { AccessChecking, AccessGate } from '@/features/auth/access-gate'
+import { useAuth } from '@/features/auth/auth-context'
 import { DataUpdateMonitor } from '@/features/data/data-update-monitor'
 import { ContentPreferenceProvider } from '@/features/preferences/content-preferences'
 import { DocumentTitleProvider } from '@/hooks/use-document-title'
@@ -20,12 +21,6 @@ const BackgroundsPage = lazy(() =>
 )
 const CreditsPage = lazy(() =>
   routeModuleLoaders.credits().then((module) => ({ default: module.CreditsPage })),
-)
-const GamesPage = lazy(() =>
-  routeModuleLoaders.games().then((module) => ({ default: module.GamesPage })),
-)
-const MergeQbPage = lazy(() =>
-  routeModuleLoaders.mergeQb().then((module) => ({ default: module.MergeQbPage })),
 )
 const MaterialsPage = lazy(() =>
   routeModuleLoaders.materials().then((module) => ({ default: module.MaterialsPage })),
@@ -98,10 +93,11 @@ function AppEntry(): ReactElement {
 }
 
 function ProtectedApp(): ReactElement {
+  const { token } = useAuth()
   return (
     <AccessGate>
       <DataUpdateMonitor />
-      <ArchiveProvider>
+      <ArchiveProvider key={token}>
         <HomeInitializationGate>
           <Routes>
             <Route element={<AppShell />}>
@@ -113,8 +109,6 @@ function ProtectedApp(): ReactElement {
               <Route path="timeline" element={<TimelinePage />} />
               <Route path="search" element={<SearchPage />} />
               <Route path="quiz" element={<QuizPage />} />
-              <Route path="games" element={<GamesPage />} />
-              <Route path="games/merge-qb" element={<MergeQbPage />} />
               <Route path="materials" element={<MaterialsPage />} />
               <Route path="map" element={<MealMapPage />} />
               <Route path="qb" element={<QbPage />} />

@@ -2,7 +2,13 @@ import type { RecordItem, RecordPage } from '@/types/domain'
 import { normalizeRecordKey } from './archive.ts'
 import { recordStableKey } from './record-identity.ts'
 
-export type RecordPagePosition = { fileName: string; page: string }
+export type RecordPagePosition = {
+  fileName: string
+  page: string
+  entityId?: string
+  role?: string
+  position?: number
+}
 
 export function recordAnnotation(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() || undefined : undefined
@@ -18,12 +24,33 @@ export function recordPageKey(page: string) {
 
 export type RecordStreamPage = { page: string; records: RecordItem[] }
 
-/** Page order, then proverb → supplement → ordinary; each record belongs to one page only. */
+/** Use the reviewed member order; legacy rows still have a single physical page. */
 export function buildRecordStream(
   records: readonly RecordItem[],
   positions: readonly RecordPagePosition[],
   includeHidden = false,
 ): RecordStreamPage[] {
+  if (records.some((record) => record.archiveId)) {
+    const visible = visibleRecords(records, includeHidden)
+    const byId = new Map(visible.map((record) => [record.archiveId, record]))
+    const groups = new Map<string, RecordItem[]>()
+    const onPaper = new Set<RecordItem>()
+    for (const member of positions) {
+      const record = byId.get(member.entityId)
+      if (!record) continue
+      const key = recordPageKey(member.page)
+      const items = groups.get(key) || []
+      items.push(record)
+      groups.set(key, items)
+      onPaper.add(record)
+    }
+    const digital = visible.filter((record) => !onPaper.has(record)).sort(compareEventDates)
+    for (const record of digital) {
+      const prefix = record.chapter === 'continuation' ? 'continuation' : 'digital'
+      groups.set(prefix + '/' + (record.archiveId || recordStableKey(record)), [record])
+    }
+    return [...groups].map(([page, records]) => ({ page, records }))
+  }
   const pagesByFile = new Map(
     positions.map((item) => [normalizeRecordKey(item.fileName), recordPageKey(item.page)]),
   )
@@ -61,6 +88,38 @@ export function buildRecordStream(
     }))
 }
 
+export function compareEventDates(left: RecordItem, right: RecordItem) {
+  return (
+    left.date.localeCompare(right.date) ||
+    (left.withinDayOrder ?? left.recordIndex) - (right.withinDayOrder ?? right.recordIndex) ||
+    Number(left.hidden) - Number(right.hidden) ||
+    (left.recordType || 'record').localeCompare(right.recordType || 'record') ||
+    Number(left.page || 0) - Number(right.page || 0)
+  )
+}
+
+export function eventRecords(pages: readonly RecordStreamPage[]) {
+  const records = [...new Set(pages.flatMap((page) => page.records))]
+  if (!records.some((record) => record.archiveId)) return records
+  const pageDates = new Map<RecordItem, string>()
+  for (const page of pages) {
+    const date = page.records.find((record) => record.date)?.date || ''
+    for (const record of page.records)
+      if (record.recordType && !record.date) pageDates.set(record, date)
+  }
+  return records.sort(
+    (a, b) =>
+      (a.date || pageDates.get(a) || '').localeCompare(b.date || pageDates.get(b) || '') ||
+      compareEventDates(a, b),
+  )
+}
+
+export function pageCaption(page: string) {
+  if (page.startsWith('continuation/')) return '续篇 · 数字书页'
+  if (page.startsWith('digital/')) return '正篇 · 数字补录'
+  return page ? `第 ${page} 页` : '未编页记录'
+}
+
 export function orderedRecordStream(pages: readonly RecordStreamPage[], descending = false) {
   const records = pages.flatMap((page) => page.records)
   return descending ? records.reverse() : records
@@ -69,9 +128,12 @@ export function orderedRecordStream(pages: readonly RecordStreamPage[], descendi
 export function writtenStreamPages(
   pages: readonly RecordPage[],
   stream: readonly RecordStreamPage[],
+  includeHidden = false,
 ) {
   const byPage = new Map(
-    pages.filter((page) => !page.hidden).map((page) => [recordPageKey(page.page), page]),
+    pages
+      .filter((page) => includeHidden || !page.hidden)
+      .map((page) => [recordPageKey(page.page), page]),
   )
   for (const group of stream) {
     if (!byPage.has(group.page))
@@ -83,11 +145,18 @@ export function writtenStreamPages(
         hidden: false,
       })
   }
-  return [...byPage.values()].sort((left, right) =>
-    !left.page
-      ? 1
-      : !right.page
-        ? -1
-        : left.page.localeCompare(right.page, 'en', { numeric: true }),
+  const digitalOrder = new Map(stream.map((item, index) => [item.page, index]))
+  const section = (p: string) =>
+    p.startsWith('continuation/') ? 2 : p.startsWith('digital/') ? 1 : 0
+  return [...byPage.values()].sort(
+    (a, b) =>
+      section(a.page) - section(b.page) ||
+      (section(a.page)
+        ? (digitalOrder.get(a.page) || 0) - (digitalOrder.get(b.page) || 0)
+        : !a.page
+          ? 1
+          : !b.page
+            ? -1
+            : a.page.localeCompare(b.page, 'en', { numeric: true })),
   )
 }

@@ -18,7 +18,7 @@ session 同时受以下条件约束：90 天未使用失效、`expires_at` 绝�
 
 token 是 bearer credential：攻击者取得原始 token 后，可以在另一台设备上以该 session 的权限访问，直到 session 到期或管理员撤销。普通 token 不具备写入、管理或隐藏 Quiz 权限；管理员 token 的泄露影响更大，应更谨慎保管。
 
-撤销会令所有新的数据库读取、Storage 列举和签名请求立即失败。撤销前已经生成的 signed URL 不会被 Supabase 主动收回，但只会持续到其自身到期：当前普通资源最长 600 秒，敏感资源最长 180 秒。
+档案升级后，受保护扫描和隐藏媒体通过 archive-media Edge Function 逐请求复核邀请码。Range 请求同样复核。普通资源仍使用限时签名。迁移前已签发的链接要等原有效期结束，已经下载的副本由设备持有人控制。生产策略和有效期以切换前实际目录及授权测试为准。
 
 ## 4. 当前防护措施
 
@@ -29,7 +29,7 @@ token 是 bearer credential：攻击者取得原始 token 后，可以在另一�
 - 记录 `created_at`、`last_seen_at`（管理员视图中显示为 `last_used_at`）、`expires_at`、`revoked_at`。
 - 十分钟超过 60 次刷新会标记 `high_refresh_rate`；五分钟内来源哈希变化会标记 `rapid_origin_change`。标记仅供检查，不自动封禁移动网络用户。
 - signed URL 只在页面内存中短暂缓存，不写入 `sessionStorage`，页面退出时清理。
-- Vercel 生产 CSP 只允许本站脚本和指定 Supabase 项目连接；Supabase SDK 由 npm lockfile 固定并随 Vite 产物打包，不从运行时 CDN 加载，也未接入统计脚本。
+- GitHub Pages 文档 CSP 只允许本站脚本和指定 Supabase 项目连接；Supabase SDK 由 npm lockfile 固定并随 Vite 产物打包，不从运行时 CDN 加载，也未接入统计脚本。
 - token 不进入 URL、DOM、控制台输出或用户错误提示。
 
 ## 5. 管理员如何检查和撤销
@@ -68,3 +68,11 @@ select public.revoke_all_invite_access_sessions();
 ## 存储方案结论
 
 当前继续使用 `localStorage` 是合适的工程取舍。改用 HttpOnly Cookie 需要新增同源后端代理、Cookie 会话和 CSRF 防护，会实质改变当前纯前端 + Supabase 架构。本站已通过自托管全部运行时脚本、严格 CSP、系统性 HTML 注入防护和服务端最小权限，将 localStorage 的主要风险收敛到“本站发生 XSS 或用户主动运行恶意代码”这一剩余场景。若未来加入可写用户内容、第三方脚本或复杂后台，再重新评估 HttpOnly Cookie 代理。
+
+## 档案范围与切换验收
+
+服务端独立验证访问会话和管理员身份。浏览器仅在当前受保护会话内保存完整展示状态。失焦和编辑框输入清空键盘匹配缓冲。关闭完整模式会清空运行缓存、正文解析及媒体句柄，卸载旧视图。会话定期复核，完整模式另外检查完整范围版本；标签页间只同步退出及普通业务版本。
+
+新策略以媒体目录中的授权和摘要为准。带用户邀请码头的 Edge 请求先调用普通角色 RPC，再由服务端读取已获准对象；每个视频 Range 单独复核。浏览器用同源临时句柄向当前标签页索取此次请求所需凭据，worker 不写 Cache Storage。纸本预览使用本地导出的压缩副本，查看和下载原件时再独立授权读取原始字节。其余敏感媒体不启用额外的付费变换。切换前核对 Edge 限额、CDN 不缓存私有响应、撤销后新 Range、历史签名剩余有效期，以及没有旁路 policy 和公开 bucket。
+
+生产目录由维护者在 Supabase SQL Editor 运行 `sql/archive-production-catalog.sql`，将结果保存在受保护审查目录。另在 Dashboard 读取项目签名、Storage、函数环境及部署设置，只提供脱敏配置和授权测试结果。仓库 SQL 与本地模拟无法证明生产现状。

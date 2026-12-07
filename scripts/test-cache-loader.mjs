@@ -114,7 +114,7 @@ try {
   failTransaction = false
   clearRuntimeCache()
   sessionStorage.clear()
-  stored.set('v6:access-second:transient-read', { time: Date.now(), version: '1', data: ['persisted'] })
+  stored.set('v7:access-second:transient-read', { time: Date.now(), version: '1', data: ['persisted'] })
   const regularOpen = indexedDB.open
   let failNextOpen = true
   indexedDB.open = (...args) => {
@@ -132,7 +132,7 @@ try {
   for (const key of ['page-supplements', 'record-page-positions:false']) {
     clearRuntimeCache()
     sessionStorage.clear()
-    const scoped = `v6:access-second:${key}`
+    const scoped = `v7:access-second:${key}`
     const original = { time: Date.now(), version: '1', data: ['existing'] }
     stored.set(scoped, original)
     readFailures.set(scoped, 1)
@@ -161,7 +161,7 @@ try {
   }
   clearRuntimeCache()
   sessionStorage.clear()
-  stored.set('v6:access-second:aborted-read', { time: Date.now(), version: '1', data: ['uncommitted'] })
+  stored.set('v7:access-second:aborted-read', { time: Date.now(), version: '1', data: ['uncommitted'] })
   abortAfterRead = true
   try {
     assert.deepEqual(await loadCached({ key: 'aborted-read', loader: async () => ['fallback after abort'] }), ['fallback after abort'], 'an aborted read transaction must not count as a cache hit')
@@ -185,10 +185,10 @@ try {
   console.log('Transient read errors, aborted transactions, committed fallback writes, reopening and rejected-promise recovery passed.')
   clearRuntimeCache()
   const timestamp = Date.now() - 2000
-  stored.set('v6:access-second:stale', { time: timestamp, version: '1', data: ['offline'] })
+  stored.set('v7:access-second:stale', { time: timestamp, version: '1', data: ['offline'] })
   assert.deepEqual(await loadCached({ key: 'stale', freshTtl: 1000, staleTtl: 5000, loader: () => Promise.reject(new Error('offline')) }), ['offline'])
-  assert.equal(stored.get('v6:access-second:stale').time, timestamp, 'stale fallback cannot renew data freshness')
-  stored.set('v6:access-second:verified-stale', { time: Date.now() - 2 * 24 * 60 * 60 * 1000, version: '1', data: ['still current'] })
+  assert.equal(stored.get('v7:access-second:stale').time, timestamp, 'stale fallback cannot renew data freshness')
+  stored.set('v7:access-second:verified-stale', { time: Date.now() - 2 * 24 * 60 * 60 * 1000, version: '1', data: ['still current'] })
   assert.deepEqual(await loadCached({ key: 'verified-stale', loader: () => assert.fail('verified revision must reuse retained data beyond the soft TTL') }), ['still current'])
   const { acceptDataVersion, getDataVersion } = await vite.ssrLoadModule('/src/services/data-revision.ts')
   const imageLoader = () => loadCached({ key: 'image-dimensions:retained', business: false, loader: async () => { requests++; return { width: 136, height: 127 } } })

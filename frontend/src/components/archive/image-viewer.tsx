@@ -1,5 +1,5 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: The image canvas is a gesture surface with documented zoom and pan keyboard controls; toolbar buttons remain the simpler alternative.
-import { Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react'
+import { Download, Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react'
 import {
   type ReactElement,
   type ReactNode,
@@ -26,6 +26,7 @@ import { useBackgroundScrollLock } from '@/hooks/use-background-scroll-lock'
 import { useBoundedImageRetry } from '@/hooks/use-bounded-image-retry'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { type ImageDimensions, validImageDimensions } from '@/lib/image-metadata'
+import { signAssetUrl } from '@/services/data'
 import { getImageDimensions, rememberImageDimensions } from '@/services/image-metadata'
 
 const MIN_SCALE = 1
@@ -132,14 +133,29 @@ export function ImageViewer({
   trigger,
   initialUrl = '',
   initialDimensions,
+  downloadName,
 }: {
   path: string
   alt: string
   trigger: ReactElement
   initialUrl?: string
   initialDimensions?: ImageDimensions | null
+  downloadName?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [downloadState, setDownloadState] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const downloadOriginal = async () => {
+    if (!downloadName) return
+    setDownloadState('loading')
+    try {
+      const url = await signAssetUrl(path)
+      const { downloadProtectedMedia } = await import('@/services/protected-media')
+      await downloadProtectedMedia(url, downloadName)
+      setDownloadState('idle')
+    } catch {
+      setDownloadState('failed')
+    }
+  }
   const [scrollLockActive, setScrollLockActive] = useState(false)
   const asset = useSignedAsset(open ? path : '')
   const imageFailure = useBoundedImageRetry(open ? path : '', asset.retry)
@@ -368,6 +384,15 @@ export function ImageViewer({
             >
               <RotateCcw />
             </ViewerToolButton>
+            {downloadName && (
+              <ViewerToolButton
+                label="下载原件"
+                disabled={downloadState === 'loading'}
+                onClick={() => void downloadOriginal()}
+              >
+                {downloadState === 'loading' ? <Spinner /> : <Download />}
+              </ViewerToolButton>
+            )}
             <DialogClose
               render={
                 <Button size="icon-sm" variant="ghost" aria-label="关闭大图" title="关闭大图" />
@@ -377,6 +402,11 @@ export function ImageViewer({
             </DialogClose>
           </div>
         </div>
+        {downloadState === 'failed' && (
+          <p className="text-sm text-destructive" role="status">
+            原件下载失败，请重试。
+          </p>
+        )}
         <section
           ref={setViewportElement}
           className={`image-viewer-viewport relative min-h-0 flex-1 touch-none overflow-hidden rounded-xl bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring ${viewTransform.scale > MIN_SCALE ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}

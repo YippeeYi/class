@@ -189,27 +189,11 @@ const [adminSource, adminAccessSource, adminRuntimeSource, dataSource, setupSql,
 
 assert.match(adminRuntimeSource, /publish --confirm-publish/)
 assert.match(adminSource, /Created \$\{reason\} snapshot \(complete\)/)
-assert.match(adminSource, /specification\?\.paths\?\.\['\/rpc\/get_class_record_order'\]/, 'publication must require the current record-stream migration')
-assert.match(
-  adminSource,
-  /generatedIdPrefix = isHidden \? 'H' : 'R'/,
-  'protected records must use a distinct ID namespace without renumbering public records',
-)
-const messageImporter = adminSource.slice(
-  adminSource.indexOf('const importPageMessages'),
-  adminSource.indexOf('const importQuiz'),
-)
-assert.match(
-  messageImporter,
-  /withRecordAnnotation\(raw, raw.hidden === true\)[\s\S]*hidden: raw.hidden === true/,
-  'the publisher must preserve hidden auxiliary records and protect their annotation assets',
-)
-assert.doesNotMatch(messageImporter, /delete recordRaw\.hidden/, 'auxiliary hidden flags must never be discarded')
-assert.match(messageImporter, /sourcePage = fileBaseNameWithoutExt\(file\)/, 'message pages must come from filenames')
-const supplementImporter = adminSource.slice(adminSource.indexOf('const importPageSupplements'), adminSource.indexOf('const importMaterials'))
-assert.match(supplementImporter, /parsePageSupplementFileName\(file\)/)
-assert.match(supplementImporter, /page: parsed\.page/, 'supplement pages must come from filenames')
-assert.doesNotMatch(messageImporter + supplementImporter, /raw\.page/, 'source JSON must not override filename pages')
+assert.match(adminSource, /'get_class_record_order', 'get_class_paper_members', 'apply_class_archive_patch'/, 'publication must require the current record-stream migration')
+const compiler = await fs.readFile(path.join(root, 'scripts/archive-model.mjs'),'utf8')
+assert.match(compiler,/record_id:a\?\.alias \|\| r.id/, 'published legacy identities remain stable for both visibility classes')
+assert.match(compiler,/hidden:r.hidden,author:personKey\(r.author\),content:markup\(r.content,r.hidden\)/, 'auxiliary text follows its source visibility')
+assert.match(compiler,/supplement_index:r.supplement_index/, 'supplement order is explicit')
 const auxiliaryLoaders = dataSource.slice(dataSource.indexOf('export function loadPageMessages'), dataSource.indexOf('export async function loadSupplementalRecords'))
 assert.doesNotMatch(auxiliaryLoaders, /raw\.page/, 'readers must use the filename-derived database page column')
 assert.match(adminSource, /storageIncluded: true/, 'publication snapshots must include binary Storage content')
@@ -219,16 +203,8 @@ assert.match(adminSource, /reason: 'pre-rollback'/, 'rollback must first preserv
 assert.match(adminRuntimeSource, /sessions revoke --id UUID --confirm-revoke/)
 assert.match(adminSource, /createAccessAdmin/, 'the formal admin entry point must compose access operations')
 assert.match(adminAccessSource, /confirm-revoke/, 'session revocation safeguards must live in the access module')
-const storagePruner = adminSource.slice(
-  adminSource.indexOf('const pruneStorage'),
-  adminSource.indexOf('const uploadPrivateFiles'),
-)
-assert.match(storagePruner, /if \(validateOnly\)/)
-const peopleImporter = adminSource.slice(
-  adminSource.indexOf('const importPeople'),
-  adminSource.indexOf('const importPageSupplements'),
-)
-assert.doesNotMatch(peopleImporter, /sort_order/)
+assert.doesNotMatch(adminSource,/deleteStorageObjects|pruneStorage/, 'publication cannot delete retired Storage bytes implicitly')
+assert.match(adminSource,/if \(!confirmPublish\)[\s\S]*return;[\s\S]*await applyPublication/, 'plan-only returns before mutation')
 assert.match(dataSource, /query = query\.eq\('hidden', hidden\)/)
 assert.doesNotMatch(dataSource, /raw->>hidden/)
 

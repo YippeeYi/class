@@ -302,6 +302,68 @@ function parseNodes(source: string, depth = 0, preserveEscapes = false): MarkupN
   return nodes
 }
 
+/** Rewrite only balanced, recognized markers, preserving the spelling of every untouched span. */
+type ArchiveMarkerProjection = {
+  media: (kind: 'illu' | 'video', key: string) => string
+  reference: (
+    kind: 'person' | 'author' | 'record' | 'material' | 'quote',
+    key: string,
+    label: string,
+  ) => string
+}
+export function projectMarkup(
+  source: string,
+  operation: 'unwrap-quotes' | 'omit-hidden' | ArchiveMarkerProjection,
+): string {
+  function rewrite(input: string, depth: number): string {
+    if (depth > 24) return input
+    let result = ''
+    let offset = 0
+    while (offset < input.length) {
+      const start = input.indexOf('[[', offset)
+      if (start < 0) return result + input.slice(offset)
+      result += input.slice(offset, start)
+      const end = escapedAt(input, start) ? -1 : balancedEnd(input, start)
+      if (end < 0) {
+        result += input[start]
+        offset = start + 1
+        continue
+      }
+      const raw = input.slice(start, end)
+      const body = raw.slice(2, -2)
+      const node = parseSquare(body, raw, depth)
+      const colon = body.indexOf(':')
+      const kind = body.slice(0, colon)
+      if (typeof operation === 'object' && (kind === 'illu' || kind === 'video')) {
+        result += operation.media(kind, body.slice(colon + 1))
+      } else if (typeof operation === 'object' && node.type === 'reference') {
+        result += operation.reference(node.kind, node.id, rewrite(node.labelSource, depth + 1))
+      } else if (operation === 'omit-hidden' && node.type === 'style' && node.style === 'hide') {
+        result += ''
+      } else if (
+        operation === 'unwrap-quotes' &&
+        node.type === 'reference' &&
+        node.kind === 'quote'
+      ) {
+        result += rewrite(node.labelSource, depth + 1)
+      } else if (node.type === 'text' || node.type === 'media') {
+        result += raw
+      } else {
+        result += '[[' + rewrite(body, depth + 1) + ']]'
+      }
+      offset = end
+    }
+    return result
+  }
+  return rewrite(source, 0)
+}
+
+export function clearMarkupCaches() {
+  treeCache.clear()
+  quizTreeCache.clear()
+  referenceCache.clear()
+}
+
 export function parseMarkup(value: unknown) {
   const source = String(value ?? '')
   const cached = treeCache.get(source)
@@ -422,7 +484,7 @@ function nodesToText(nodes: MarkupNode[]): string {
 }
 
 export function stripMarkup(value: unknown) {
-  return nodesToText(parseMarkup(value))
+  return nodesToText(parseMarkup(projectMarkup(String(value ?? ''), 'omit-hidden')))
 }
 
 export function extractMarkupReferences(value: unknown) {
@@ -461,7 +523,7 @@ export function extractMarkupReferences(value: unknown) {
       } else if (node.type === 'table') node.rows.flat().forEach(visit)
     }
   }
-  visit(parseMarkup(source))
+  visit(parseMarkup(projectMarkup(source, 'omit-hidden')))
   const result = {
     participantIds: [...participants],
     extraAuthorIds: [...authors],

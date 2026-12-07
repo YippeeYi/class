@@ -26,7 +26,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       import { ScrollArea } from '/src/components/ui/scroll-area.tsx'
       import { Sidebar, SidebarContent, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail, SidebarTrigger } from '/src/components/ui/sidebar.tsx'
       import { Tabs } from '/src/components/ui/tabs.tsx'
-      import { ArchiveProvider } from '/src/features/archive/archive-context.tsx'
+      import { ArchiveProvider as ProtectedArchiveProvider } from '/src/features/archive/archive-context.tsx'
       import { ContentPreferenceProvider } from '/src/features/preferences/content-preferences.tsx'
       import { DocumentTitleProvider } from '/src/hooks/use-document-title.ts'
       import { rememberImageDimensions } from '/src/services/image-metadata.ts'
@@ -57,7 +57,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
 
       const access = { type: 'invite', token: 'layout-test-token', authorizedAt: 'layout-test' }
       localStorage.setItem('classRecord:inviteAccess', JSON.stringify(access))
-      const cachePrefix = 'classRecord:dataCache:v6:v6:access-layout-test:'
+      const cachePrefix = 'classRecord:dataCache:v7:v7:access-layout-test:'
       const cacheEntry = (data) => JSON.stringify({ time: Date.now(), version: '1', data })
       const today = new Date()
       const todayDate = String(today.getFullYear()) + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0')
@@ -383,7 +383,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
                 e(DailyGrid, { id: 'narrow', width: '18rem', columns: 4 }),
                 e(DailyGrid, { id: 'medium', width: '38rem', columns: 7 }),
                 e(DailyGrid, { id: 'wide', width: '52rem', columns: 10 }),
-                e(RecordsRouteFixture),
+                e(ProtectedArchiveProvider, null,e(RecordsRouteFixture)),
                 e('section', { 'data-case': 'backgrounds', style: { width: '68rem', maxWidth: '100%', margin: '24px auto' } }, e(BackgroundsPage)),
                 e('section', { 'data-case': 'quiz-theme', style: { display: 'grid', width: '68rem', maxWidth: '100%', gap: '12px', margin: '24px auto' } },
                   e(QuizThemeFixture, { type: 'choice' }),
@@ -406,7 +406,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
                 e(PrivateImageViewerFixture),
                 e(CancelledImageViewerFixture),
                 e(SecretImageLayoutFixture),
-                e(ArchiveProvider, null,
+                e(ProtectedArchiveProvider, null,
                   e('section', { 'data-case': 'guide', style: { width: '68rem', maxWidth: '100%', margin: '24px auto' } }, e(HomePage)),
                   e('section', { 'data-case': 'people', style: { width: '68rem', maxWidth: '100%', margin: '24px auto' } }, e(PeoplePage)),
                   e('section', { 'data-case': 'quiz-page', style: { width: '68rem', maxWidth: '100%', height: '42rem', margin: '24px auto' } }, e(QuizPage)),

@@ -88,7 +88,7 @@ export async function buildMediaDimensionManifests(root, assets) {
       }
     }
     if (size?.every((number) => Number.isFinite(number) && number > 0))
-      manifests[asset.remotePath.startsWith('hidden/') ? 'hidden' : 'public'][asset.remotePath] = size
+      manifests[asset.remotePath.startsWith('hidden/') || asset.remotePath.startsWith('images/record-pages/') ? 'hidden' : 'public'][asset.remotePath] = size
   }
   return manifests
 }

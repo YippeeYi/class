@@ -116,8 +116,14 @@ export function PersonPage() {
   const [criteria, setCriteria] = useState<RecordCriteria>(EMPTY_RECORD_CRITERIA)
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('descending')
   const resource = useArchive()
-  const supplementalResource = useAsyncData(() => loadSupplementalRecords())
-  const person = resource.data?.people.find((item) => item.id === id)
+  const supplementalResource = useAsyncData(
+    async () => [
+      ...(await loadSupplementalRecords()),
+      ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
+    ],
+    [resource.full],
+  )
+  const person = resource.data?.people.find((item) => item.id === id || item.archiveId === id)
   const personTitleName = person ? stripMarkup(person.name || '').trim() : ''
   usePersonDocumentTitle(personTitleName)
   const relatedSources = useMemo(

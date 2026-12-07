@@ -112,8 +112,15 @@ export function SearchPage() {
     new Set(['record', 'person', 'quote', 'material']),
   )
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('descending')
+  const [chapter, setChapter] = useState('')
   const resource = useArchive()
-  const supplementalResource = useAsyncData(() => loadSupplementalRecords())
+  const supplementalResource = useAsyncData(
+    async () => [
+      ...(await loadSupplementalRecords()),
+      ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
+    ],
+    [resource.full],
+  )
   const materialsResource = useAsyncData(() => loadMaterials())
   const { hideProfanity } = useContentPreferences()
 
@@ -140,15 +147,19 @@ export function SearchPage() {
 
   const index = useMemo<SearchResult[]>(() => {
     if (!resource.data) return []
-    const records = [...resource.data.records, ...(supplementalResource.data || [])]
+    const records = [...resource.data.records, ...(supplementalResource.data || [])].filter(
+      (record) => !chapter || (record.chapter || 'main') === chapter,
+    )
     return buildSearchIndex({
       records,
       people: resource.data.people,
-      quotes: resource.data.quotes,
+      quotes: resource.data.quotes.filter(
+        (quote) => !chapter || records.some((r) => r.fileName === quote.recordFile),
+      ),
       materials: materialsResource.data || [],
       hideProfanity,
     })
-  }, [hideProfanity, materialsResource.data, resource.data, supplementalResource.data])
+  }, [chapter, hideProfanity, materialsResource.data, resource.data, supplementalResource.data])
 
   const grouped = useMemo(() => {
     const matches = index
@@ -243,6 +254,15 @@ export function SearchPage() {
             />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
+            {['', 'main', 'continuation'].map((value, index) => (
+              <FilterToggle
+                key={value}
+                pressed={chapter === value}
+                onPressedChange={() => setChapter(value)}
+              >
+                {['全部篇章', '正篇', '续篇'][index]}
+              </FilterToggle>
+            ))}
             {(['record', 'person', 'quote', 'material'] as const).map((type) => (
               <FilterToggle
                 key={type}

@@ -79,15 +79,15 @@ assert.match(
   /if \(!hidden \|\| view !== 'written'\) return null[\s\S]*loadWrittenRecordData\(\)/,
   'written data must remain unavailable until the administrator unlock is active',
 )
-assert.match(page, /recordsResource = useAsyncData\(\(\) => loadRecordStreamData\(\)\)/, 'the list view must own its complete record stream request')
-assert.doesNotMatch(page, /useArchive/, 'the record list must not wait for unrelated people and quote data')
+assert.match(page, /recordsResource = useAsyncData\(\(\) => loadRecordStreamData\(hidden\), \[hidden\]\)/, 'the list view must own its complete record stream request')
+assert.doesNotMatch(page, /useArchive\(\)/, 'the record list must not wait for unrelated people and quote data')
 assert.match(page, /qibaishihuaxia/, 'admin hidden-record sequence was not preserved')
 assert.match(page, /hasAdminAccess/, 'hidden records must check admin access')
 assert.match(page, /useState<'list' \| 'written'>\('list'\)/, 'every ordinary records-page entry must start in list mode')
 assert.match(page, /const permittedView = hidden \? nextView : 'list'/, 'the URL must not bypass the administrator-only written view')
 assert.match(page, /actions=\{[\s\S]*hidden \? \([\s\S]*<RecordViewControls/, 'mode controls must render only inside the unlocked administrator interface')
-assert.match(page, /loadRecordStreamData\(true\)/, 'the unlocked interface must load the entire authorized stream')
-assert.match(page, /onSourceAction=\{hidden \? navigateToWrittenSource : undefined\}[\s\S]*showSourceAction=\{hidden\}/, 'written-source actions must remain hidden outside the unlocked interface')
+assert.match(page, /loadRecordStreamData\(hidden\)/, 'the unlocked interface must load the entire authorized stream')
+assert.match(page, /onSourceAction=\{hidden \? navigateToWrittenSource : undefined\}[\s\S]*showSourceAction=\{hidden && paperRecords.has\(record\)\}/, 'written-source actions require full mode and an actual paper membership')
 assert.doesNotMatch(page, /decodeURIComponent/, 'record pages must not decode malformed hashes during render')
 assert.match(navigation, /function decodeRecordHash[\s\S]*catch[\s\S]*return ''/, 'record hashes need a non-throwing decoder')
 assert.doesNotMatch(

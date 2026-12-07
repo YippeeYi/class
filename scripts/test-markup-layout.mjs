@@ -90,6 +90,7 @@ try {
   const consoleProblems = []
   const imageRequests = []
   const storageRequests = []
+  const protectedReads = []
   let videoReleased = false
   const videoWaiters = []
   let releaseProgressiveOriginal
@@ -172,15 +173,37 @@ try {
     'access-control-allow-headers': '*',
     'content-type': 'application/json',
   }
+  await page.context().route('**/functions/v1/archive-media?**', (route) => {
+    const request = route.request()
+    const asset = new URL(request.url()).searchParams.get('asset')
+    if (request.method()==='OPTIONS') return route.fulfill({status:204,headers:apiHeaders})
+    assert.equal(request.headers()['x-class-record-access'],'layout-test-token')
+    assert.ok(!request.url().includes('layout-test-token'))
+    protectedReads.push(asset)
+    if (asset?.endsWith('record-media-dimensions.txt')) return route.fulfill({
+      headers:apiHeaders,json:{version:1,dimensions:{}}
+    })
+    return route.fulfill({
+      headers:{...apiHeaders,'content-type':'image/svg+xml','cache-control':'private, no-store'},
+      body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#779999"/></svg>',
+    })
+  })
   const mockVersion = (target) => target.route('**/rest/v1/rpc/get_class_data_version', (route) =>
     route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: apiHeaders, body: '"1"' }),
   )
   await page.context().route('https://api.github.com/repos/YippeeYi/class', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ stargazers_count: 17 }) }))
   await mockVersion(page)
+  await page.route('**/rest/v1/rpc/refresh_invite_access', route => route.fulfill({status:200, headers:apiHeaders,body:'true'}))
+  await page.route('**/rest/v1/rpc/get_class_media_location',route=>route.fulfill({headers:apiHeaders,json:route.request().postDataJSON()?.wanted}))
+  await page.route('**/rest/v1/rpc/get_class_scan_preview', route => {
+    const name=route.request().postDataJSON()?.wanted
+    return route.fulfill({headers:apiHeaders,json:name?.replace('record-pages/','record-pages/previews/') || null})
+  })
+  await page.route('**/rest/v1/rpc/get_class_full_version', route => route.fulfill({status:200,headers:apiHeaders,body:'"1"'}))
   await page.route('**/rest/v1/rpc/has_class_record_admin_access', (route) =>
     route.fulfill({ status: 200, headers: apiHeaders, body: 'true' }),
   )
-  await page.route('**/rest/v1/rpc/get_class_record_order', (route) => route.fulfill({ status: 200, headers: apiHeaders, body: JSON.stringify([{ file_name: 'r1.json', page: '1' }, { file_name: 'r2.json', page: '1' }, { file_name: 'r3.json', page: '2' }]) }))
+  await page.route('**/rest/v1/rpc/get_class_paper_members', (route) => route.fulfill({ status: 200, headers: apiHeaders, body: JSON.stringify([{ file_name: 'r1.json', page: '1' }, { file_name: 'r2.json', page: '1' }, { file_name: 'r3.json', page: '2' }]) }))
   for (const table of ['class_page_messages', 'class_page_supplements']) {
     await page.route(`**/rest/v1/${table}*`, (route) => route.fulfill({ status: 200, headers: apiHeaders, body: '[]' }))
   }
@@ -758,7 +781,18 @@ try {
     sourceJumpBounds.y + sourceJumpBounds.height / 2,
   )
   await recordsFixture.locator('#record-r3').waitFor({ state: 'visible' })
-  await page.locator('[data-record-jump-actions]').waitFor({ state: 'visible' })
+  await page.locator('[data-record-jump-actions]').waitFor({ state: 'visible' }).catch(async error => {
+    const state = await page.evaluate(() => ({
+      route: window.__memoryLocation,
+      hash: window.location.hash,
+      scrollY,
+      active: document.documentElement.dataset.recordJumpActive,
+      history: window.__recordScrollCalls,
+      written: Boolean(document.querySelector('.written-record-content')),
+      target: document.getElementById('record-r3')?.getBoundingClientRect().top,
+    }))
+    throw new Error(JSON.stringify(state), { cause: error })
+  })
   const recordJumpLocation = await page.evaluate(() => window.__memoryLocation)
   assert.equal(
     recordJumpLocation,
@@ -1304,18 +1338,9 @@ try {
   )
   await page.getByRole('button', { name: '关闭大图' }).click()
   await privateViewerDialog.waitFor({ state: 'hidden' })
-  const writtenPreviewSigns = storageRequests.filter(
-    (request) =>
-      request.method === 'POST' &&
-      request.path.endsWith('/classrecord-private/images/record-pages/02.jpeg'),
-  )
-  assert.ok(writtenPreviewSigns.length >= 1, 'the visible written page must request its compressed rendition')
-  assert.ok(
-    writtenPreviewSigns.every(
-      (request) => JSON.parse(request.postData).transform?.width === 1200,
-    ),
-    `written pages must not sign an original outside the large viewer: ${JSON.stringify(writtenPreviewSigns)}`,
-  )
+  assert.ok(protectedReads.includes('images/record-pages/previews/02.jpeg'), 'the visible written page requests its compressed rendition through the authenticated stream')
+  assert.ok(!protectedReads.includes('images/record-pages/02.jpeg'), 'inline rendering leaves the original unread')
+  assert.ok(storageRequests.every(request => !request.path.includes('/images/record-pages/')), 'paper scans must never use signed URLs')
   const tableBalance = await page.evaluate(() => {
     const small = document.querySelector('[data-case="small"]')
     const smallTable = small?.querySelector('table')
@@ -2434,16 +2459,26 @@ try {
     const under = element.querySelector('.record-underline')
     const underFormula = under?.querySelector('.record-latex')
     const blocks = [...element.querySelectorAll('.record-latex--block')]
+    const sample = document.createElement('canvas')
+    sample.width = sample.height = 1
+    const pixel = sample.getContext('2d', { willReadFrequently: true })
+    const color = node => {
+      if (!node) return null
+      pixel.clearRect(0, 0, 1, 1)
+      pixel.fillStyle = getComputedStyle(node).color
+      pixel.fillRect(0, 0, 1, 1)
+      return [...pixel.getImageData(0, 0, 1, 1).data]
+    }
     return {
       formulaMarkup: formulas.slice(0, 4).map(formula => formula.innerHTML),
       formulaFonts: formulas.slice(0, 4).map(formula => getComputedStyle(formula).fontFamily),
       inlineFormulaSizes: formulas.filter(formula => !formula.closest('.record-latex--block')).map(formula => Number.parseFloat(getComputedStyle(formula).fontSize)),
       blockFormulaSizes: formulas.filter(formula => formula.closest('.record-latex--block')).map(formula => Number.parseFloat(getComputedStyle(formula).fontSize)),
       blockMarkup: blocks.map(block => block.querySelector('.katex')?.innerHTML),
-      plainFormulaColor: getComputedStyle(formulas[0]).color,
-      redWrapper: red?.closest('.record-red') && getComputedStyle(red.closest('.record-red')).color,
-      redLink: red && getComputedStyle(red).color,
-      redFormula: red?.querySelector('.katex') && getComputedStyle(red.querySelector('.katex')).color,
+      plainFormulaColor: color(formulas[0]),
+      redWrapper: color(red?.closest('.record-red')),
+      redLink: color(red),
+      redFormula: color(red?.querySelector('.katex')),
       underline: under && getComputedStyle(under).textDecorationLine,
       underlineFormulaBorder: underFormula && getComputedStyle(underFormula).borderBottomStyle,
       linkFormulaBorder: getComputedStyle(element.querySelector('.person-link .record-latex')).borderBottomStyle,
@@ -2457,9 +2492,9 @@ try {
   assert.ok(nestedFormulaState.formulaFonts.every(font => font === nestedFormulaState.formulaFonts[0]), 'nested markers must preserve KaTeX fonts')
   assert.ok(nestedFormulaState.inlineFormulaSizes.every(size => Math.abs(size - nestedFormulaState.inlineFormulaSizes[0]) < 1), 'inline LaTeX follows one surrounding-text size')
   assert.ok(nestedFormulaState.blockFormulaSizes.every(size => Math.abs(size - nestedFormulaState.inlineFormulaSizes[0]) < 1), 'block and inline LaTeX share one base font size')
-  assert.notEqual(nestedFormulaState.redLink, nestedFormulaState.plainFormulaColor, 'red decoration must change the formula color')
-  assert.equal(nestedFormulaState.redLink, nestedFormulaState.redWrapper)
-  assert.equal(nestedFormulaState.redLink, nestedFormulaState.redFormula, 'red and link effects must compose without recoloring KaTeX internally')
+  assert.notDeepEqual(nestedFormulaState.redLink, nestedFormulaState.plainFormulaColor, 'red decoration must change the formula color')
+  assert.deepEqual(nestedFormulaState.redLink, nestedFormulaState.redWrapper)
+  assert.deepEqual(nestedFormulaState.redLink, nestedFormulaState.redFormula, 'red and link effects must compose without recoloring KaTeX internally')
   assert.match(nestedFormulaState.underline, /underline/)
   assert.equal(nestedFormulaState.underlineFormulaBorder, 'solid')
   assert.equal(nestedFormulaState.linkFormulaBorder, 'dotted')
@@ -2828,7 +2863,7 @@ try {
     // reproduces the 281px skeleton-to-content shrink seen in Linux CI.
     let releaseRecordOrder
     const recordOrderReady = new Promise((resolve) => { releaseRecordOrder = resolve })
-    await densityPage.route('**/rest/v1/rpc/get_class_record_order', async (route) => {
+    await densityPage.route('**/rest/v1/rpc/get_class_paper_members', async (route) => {
       if (route.request().method() === 'OPTIONS') {
         await route.fulfill({ status: 204, headers: apiHeaders })
         return

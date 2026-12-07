@@ -2,6 +2,14 @@ export type Attachment = { file: string; name?: string }
 
 export type RecordItem = {
   id: string
+  archiveId?: string
+  chapter?: 'main' | 'continuation'
+  sourceKind?: 'paper' | 'digital'
+  recordKind?: 'entry' | 'date_entry'
+  withinDayOrder?: number
+  title?: string
+  writtenDate?: string
+  sourceNote?: string
   fileName: string
   recordIndex: number
   date: string
@@ -19,6 +27,7 @@ export type RecordItem = {
 }
 
 export type Person = {
+  archiveId?: string
   id: string
   name: string
   alias: string
@@ -39,6 +48,7 @@ export type Quote = {
 }
 
 export type Material = {
+  archiveId?: string
   id: string
   title: string
   content: string
@@ -75,6 +85,7 @@ export type RecordPage = {
 }
 
 export type PageMessage = {
+  archiveId?: string
   hidden?: boolean
   page: string
   content: string
@@ -83,6 +94,7 @@ export type PageMessage = {
 }
 
 export type PageSupplement = {
+  archiveId?: string
   hidden?: boolean
   id: string
   fileName: string

@@ -67,7 +67,10 @@ export function buildSearchIndex({
         {
           type: 'record' as const,
           id: recordStableKey(record),
-          title: [recordDisplayNumber(record), record.recordType && recordTypeLabel(record)]
+          title: [
+            record.title || recordDisplayNumber(record),
+            record.recordType && recordTypeLabel(record),
+          ]
             .filter(Boolean)
             .join(' · '),
           meta,

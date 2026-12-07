@@ -1,3 +1,4 @@
+import { validDate } from './archive-model.mjs'
 import path from 'node:path'
 
 const VOLATILE_COLUMNS = new Set(['updated_at'])
@@ -102,8 +103,9 @@ export function auditPublication({ tables, storageAssets, missingAssets = [] }) 
     recordTargets.add(fileName)
     recordTargets.add(fileName.replace(/\.json$/i, ''))
     recordTargets.add(recordId)
+    if (row.archive_id) recordTargets.add(row.archive_id)
     if (!asText(row.content)) add('error', 'record.content', `记录正文为空：${fileName}`)
-    if (!validCalendarDate(row.record_date)) {
+    if (!(row.archive_id ? validDate(row.record_date) : validCalendarDate(row.record_date))) {
       add('error', 'record.date', `记录日期不是有效日历日期：${fileName} (${row.record_date})`)
     }
     const rawHidden = row.raw?.hidden === true

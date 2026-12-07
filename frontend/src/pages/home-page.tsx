@@ -217,7 +217,7 @@ export function HomePage() {
     const now = new Date()
     const month = String(now.getMonth() + 1).padStart(2, '0')
     const day = String(now.getDate()).padStart(2, '0')
-    const visible = (archiveData?.records || []).filter((record) => !record.hidden)
+    const visible = archiveData?.records || []
     const dated = visible
       .filter((record) => /^\d{4}-\d{2}-\d{2}$/.test(record.date))
       .sort(

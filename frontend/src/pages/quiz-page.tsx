@@ -324,7 +324,9 @@ export function QuizPage() {
     () =>
       resource.data
         ? buildQuestions(
-            resource.data.records.concat(supplementalResource.data || []),
+            resource.data.records
+              .filter((record) => !record.hidden && record.chapter !== 'continuation')
+              .concat(supplementalResource.data || []),
             resource.data.people,
             resource.data.quotes,
           ).concat(secretResource.data || secret)

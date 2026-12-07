@@ -4,6 +4,8 @@
 
 本文件与 `docs/` 专题文档描述当前正式实现。数据库结构与权限以版本化迁移、`sql/setup.sql` 和 `sql/check.sql` 为准。
 
+档案录入、部分日期、纸页顺序和本地审计见[日常维护与续篇录入指南](docs/archive-maintenance.md)。
+
 ## 产品边界与安全模型
 
 - 网站没有注册、账号、密码、个人中心或用户身份表。
@@ -199,7 +201,6 @@
 ├─ docs/                         # 当前功能、安全、内容与运维文档
 ├─ private-assets/               # Git 忽略的本地私密源数据/资源
 ├─ .github/workflows/            # GitHub Pages 发布流程
-└─ vercel.json                   # Vercel 构建、缓存、安全头与 SPA rewrite
 ```
 
 添加页面时至少同步检查 `app.tsx` 的受保护白名单与 Route、`route-preload.ts`、AppShell 导航、文档和静态测试；不能只新增一个页面文件。
@@ -236,7 +237,7 @@ VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-public-anon-key
 ```
 
-anon key 不是 service role 密钥，但新项目仍必须执行同一套 RLS/Storage policy。若部署到 Vercel 且更换 Supabase 域名，还必须同步更新 `vercel.json` 的 CSP `connect-src` 与 `img-src`。
+anon key 不是 service role 密钥，但新项目仍必须执行同一套 RLS/Storage policy。更换 Supabase 域名时同步更新文档 CSP。
 
 ## 检查、测试与构建
 
@@ -257,7 +258,7 @@ npm run check              # doctor + db:check + content:audit + typecheck + lin
 
 `npm test` 覆盖安全边界、私有图片、签名/重试、门禁、三级缓存、插图尺寸、标记 AST、记录身份与跳转、滚动边界、记录视图、答题/统计算法、搜索、尾斜杠路由和静态 UI/部署契约。`test:layout` 和 `test:app` 需要兼容的 Playwright Chromium，CI 会显式安装后执行。`test:app` 使用隔离的测试接口响应，不修改真实档案；可用 `CLASS_RECORD_BROWSER=webkit npm run test:app` 复验 WebKit。`content:audit` 与完整 `check` 需要 Git 忽略的私密源数据，CI 单独执行不依赖私密数据的检查。
 
-构建后可用 `CLASS_RECORD_PREVIEW=1 npm run test:app` 直接验收 `frontend/dist`；该参数也可与 WebKit 组合。
+构建后运行 `npm run test:archive-browser`，在静态产物上验收续篇、双权限、原件与移动视口。验收 `/class/` 时，构建与专项测试均使用相同的 GitHub Pages 环境变量。
 
 可选在线安全检查：
 
@@ -302,40 +303,27 @@ npm run admin -- invites check --code CR-ABCD-EFGH-2345
 
 ```text
 private-assets/
-├─ content/
-│  ├─ record/*.json                 # 普通/hidden 记录
-│  ├─ record/record_pages.json      # 书面页范围与图片映射
-│  ├─ people/*.json                 # 人物
-│  ├─ messages/<页码>.json          # 页箴言
-│  ├─ page-supplements/08-02.json   # 页码-序号补充记录
-│  ├─ materials/*.json              # 资料
-│  ├─ quiz/lamian.json              # 管理员隐藏题
-│  ├─ credits-page.json             # 致谢
-│  └─ attachments/                  # 正文/附件引用的二进制文件
-├─ record-pages/                    # 书面页原图
-├─ quiz/                            # 隐藏题图本地源
-├─ games/manifest.json              # 小游戏私有资源发布清单
-├─ games/<game-key>/<file>           # 清单引用的图片、音频等素材
-└─ meal-map/map.png                 # 地图原图；也兼容单独的 map.PNG
+├─ content/{records,people,materials,paper-pages,page-messages,page-supplements,media,quiz}/
+├─ content/credits-page.json
+├─ media/{scans,attachments}/
+├─ metadata/legacy/
+└─ backups/
 ```
 
-箴言文件名为 `页码.json`，页补充文件名必须是 `页码-编号.json`。两类 JSON 均不填写 `page`；导入器只从文件名解析页码与补充序号，并生成数据库对应列。资料 ID 默认使用文件名去掉 `.json` 的部分，也可在 JSON 中提供业务 `id`；`sortOrder` 控制排序。详细页箴言格式见 [书面记录页箴言](docs/page-messages.md)，地图操作见 [地图部署说明](docs/meal-map-operation.md)。
+记录、人物、资料、纸页、页箴言、页补充和媒体使用一次分配的 UUID v4。已有编号、旧文件名和原 DB 键由私有映射保留。正篇和续篇共用记录目录。纸页的 `members` 数组保存阅读顺序和跨页关系。原始扫描件与其离线压缩预览分开保存。详见[录入指南](docs/archive-maintenance.md)和[页箴言维护](docs/page-messages.md)。
 
-`record/record_pages.json` 只维护一份普通页码到 `start`、`end` 记录文件名的映射，不需要另建 Hxx 页或 `sourceImage` 别名。三类记录是否隐藏由各自 JSON 的 `hidden` 决定；隐藏模式复用同一页序和扫描图，全部扫描图仍仅管理员可读。
-
-### 内容治理、发布与清理
+### 内容治理、发布与回退
 
 ```bash
+npm run archive -- references check
 npm run content:audit
 npm run content:plan
-npm run --silent content:plan -- --json
 npm run content:publish
-npm run admin -- rollback --snapshot <时间戳> --confirm-rollback
+npm run admin -- resume --snapshot '<快照目录>' --confirm-resume
+npm run admin -- rollback --snapshot '<快照目录>' --confirm-rollback
 ```
 
-`content:audit` 只检查本地内容，不需要凭据；它会验证日期、唯一 ID、正文引用、书面页范围、hidden 一致性以及私有资源存在性。`publish` 默认只读取线上 schema、表和 Storage 并显示新增、更新、未变与删除差异。`content:publish` 内置 `--confirm-publish` 参数，创建发布前完整快照并执行同步与清理；无需在命令后追加该参数。
-
-正式发布会把本地完整源作为唯一清单，删除线上陈旧表行和 bucket 对象。发布前快照包含数据库 JSON、Storage 清单及每个旧二进制对象；任一对象下载失败都会在远端写入前终止。回滚命令先验证快照完整性，再为当前线上状态创建第二份安全快照，最后恢复表和 Storage。详细检查和操作边界见 [档案内容治理与发布流程](docs/content-governance-and-publishing.md)。
+`content:audit` 离线运行。`content:plan` 读取配置的目标项目，将审核差异与源及目标状态绑定。`content:publish` 创建完整备份，验证不可变媒体，再在一个数据库事务中应用实际差异。确认删除数据库行时另传 `--confirm-deletions`。中断后以同一快照恢复。回退在比较当前行后应用反向差异，保留后来合法档案。旧 Storage 对象单独审查、单独授权清理。详见[档案内容治理与发布流程](docs/content-governance-and-publishing.md)及[生产切换顺序](docs/archive-cutover.md)。
 
 ### 会话与限流运维
 
@@ -351,7 +339,7 @@ npm run admin -- attempts cleanup --confirm-cleanup
 
 ## 部署
 
-Vercel 与 GitHub Pages 都是正式入口，不区分主站与预览站：它们发布同一 Git 提交、连接同一 Supabase 项目，并遵守同一邀请码和数据权限模型。GitHub Pages 的固定入口为 <https://yippeeyi.github.io/class/>；Vercel 使用项目绑定的正式域名。发布验收必须同时覆盖两个入口，任一入口不得包含私有源文件或绕过授权的数据副本。
+正式入口为 GitHub Pages <https://yippeeyi.github.io/class/>。Supabase 负责数据与资源授权。
 
 ### GitHub Pages
 
@@ -359,18 +347,8 @@ Vercel 与 GitHub Pages 都是正式入口，不区分主站与预览站：它�
 
 首次部署需在仓库 `Settings → Pages → Build and deployment` 选择 GitHub Actions。
 
-GitHub Pages 不允许仓库配置任意 HTTP 响应头，因此 `frontend/index.html` 内置 CSP 与 referrer policy，覆盖脚本、连接、图片、表单、frame、worker、object 和 base URL 等浏览器可由文档策略控制的边界。HSTS、`frame-ancestors`、nosniff、Permissions-Policy、COOP 和 Origin-Agent-Cluster 只能由托管平台作为响应头设置，Pages 入口无法与 Vercel 在这些响应头上完全等价；这项平台差异不能通过客户端脚本补偿。
+GitHub Pages 不允许仓库配置任意 HTTP 响应头，因此 `frontend/index.html` 内置 CSP 与 referrer policy，覆盖脚本、连接、图片、表单、frame、worker、object 和 base URL 等浏览器可由文档策略控制的边界。HSTS、`frame-ancestors`、nosniff、Permissions-Policy、COOP 和 Origin-Agent-Cluster 只能由托管平台作为响应头设置，这些响应头由 GitHub Pages 平台控制；这项平台差异不能通过客户端脚本补偿。
 
-### Vercel
-
-`vercel.json` 使用根命令 `npm run build` 和输出目录 `frontend/dist`，提供：
-
-- `/assets/*` 一年 immutable 缓存；非 hash 字体、背景、Logo 独立 30 天缓存。
-- CSP、HSTS、Referrer-Policy、nosniff、Permissions-Policy、frame protection 等安全头。
-- `/data/*`、书面页、题图、私有图等敏感公开路径返回 404。
-- 其余路径 rewrite 到 `index.html`，由 React Router 处理。
-
-Vercel 的响应头 CSP 与 HTML CSP 保持同一资源白名单；更换 Supabase 项目时必须同时更新两处，避免某个正式入口出现策略漂移。
 
 ## 维护约定
 
@@ -380,7 +358,7 @@ Vercel 的响应头 CSP 与 HTML CSP 保持同一资源白名单；更换 Supaba
 - 新增异步操作必须同时处理 loading、disabled/aria-busy、empty、error 和可重试状态；图片失败必须有界。
 - 生产数据行为以 `services/data.ts`、`features/quiz/quiz-engine.ts`、`lib/markup.ts`、SQL 与管理脚本为准；修改规则时同步更新测试和本文档。
 - `.env`、`private-assets/`、邀请码、service role key、访问 token 和管理命令输出不得提交到 Git。
-- 发布前至少执行 `npm run check`、`npm run test:layout` 和 `npm run test:app`；CI 会为 PR 安装 Chromium，执行无需私密源数据的检查及两套浏览器回归。正式发布还需检查 Vercel 与 GitHub Pages 两个公开入口，并完成普通/管理员合法 token 的完整人工回归。
+- 发布前至少执行 `npm run check`、`npm run test:layout` 和 `npm run test:app`；CI 会为 PR 安装 Chromium，执行无需私密源数据的检查及两套浏览器回归。正式发布还需检查 GitHub Pages 正式入口，并完成普通/管理员合法 token 的完整人工回归。
 
 ### URL 彩蛋 `/qb`
 

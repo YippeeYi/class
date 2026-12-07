@@ -3,7 +3,6 @@ import {
   BrainCircuit,
   ChartNoAxesCombined,
   FileText,
-  Gamepad2,
   Image,
   LogOut,
   Map as MapIcon,
@@ -72,14 +71,11 @@ const navigation = [
   { to: '/timeline', label: NAVIGATION_PAGE_NAMES['/timeline'], icon: ChartNoAxesCombined },
   { to: '/search', label: NAVIGATION_PAGE_NAMES['/search'], icon: Search },
   { to: '/quiz', label: NAVIGATION_PAGE_NAMES['/quiz'], icon: BrainCircuit },
-  { to: '/games', label: NAVIGATION_PAGE_NAMES['/games'], icon: Gamepad2 },
   { to: '/materials', label: NAVIGATION_PAGE_NAMES['/materials'], icon: FileText },
   { to: '/map', label: NAVIGATION_PAGE_NAMES['/map'], icon: MapIcon },
   { to: '/backgrounds', label: NAVIGATION_PAGE_NAMES['/backgrounds'], icon: Image },
   { to: '/credits', label: NAVIGATION_PAGE_NAMES['/credits'], icon: Sparkles },
 ]
-
-const sidebarNavigation = navigation.filter(({ to }) => to !== '/games')
 
 const FULLSCREEN_STORAGE_KEY = 'classRecord:keepFullscreen'
 const viewportLockedPaths = new Set(['/materials', '/quiz', '/map', '/qb'])
@@ -151,15 +147,10 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
   const location = useLocation()
   const activePath = navigationPath(location.pathname)
   const [clearing, setClearing] = useState(false)
-  const activeIndex = sidebarNavigation.findIndex(({ to }) => isNavigationActive(activePath, to))
-  const navigationMotion = useSelectionMotion<HTMLUListElement>(
-    activeIndex,
-    sidebarNavigation.length,
-    {
-      targetSelector:
-        ':scope > [data-slot="sidebar-menu-item"] > [data-slot="sidebar-menu-button"]',
-    },
-  )
+  const activeIndex = navigation.findIndex(({ to }) => isNavigationActive(activePath, to))
+  const navigationMotion = useSelectionMotion<HTMLUListElement>(activeIndex, navigation.length, {
+    targetSelector: ':scope > [data-slot="sidebar-menu-item"] > [data-slot="sidebar-menu-button"]',
+  })
 
   const clearAccess = async () => {
     if (clearing) return
@@ -205,7 +196,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
               data-no-active={activeIndex < 0 ? 'true' : undefined}
             >
               <SelectionMotionLayer listItem />
-              {sidebarNavigation.map(({ to, label, icon: Icon }) => {
+              {navigation.map(({ to, label, icon: Icon }) => {
                 const isActive = isNavigationActive(activePath, to)
                 const destination =
                   normalizeAppPathname(location.pathname) === to
@@ -285,7 +276,6 @@ export function AppShell() {
   const pathname = normalizeAppPathname(location.pathname)
   const isViewportLocked = viewportLockedPaths.has(pathname)
   const isWideContent = wideContentPaths.has(pathname)
-  const isMobileGamePage = pathname === '/games/merge-qb'
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
   const [fullscreenPending, setFullscreenPending] = useState(false)
   const [registeredTitle, setRegisteredTitle] = useState<{
@@ -403,13 +393,11 @@ export function AppShell() {
             className={cn(
               'app-main-surface min-w-0 max-w-full',
               isViewportLocked && 'h-svh min-h-0 overflow-hidden',
-              isMobileGamePage && 'max-md:h-dvh max-md:min-h-0 max-md:overflow-hidden',
             )}
           >
             <header
               className={cn(
                 'app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-border/70 px-3 sm:px-4',
-                isMobileGamePage && 'max-md:hidden',
               )}
             >
               <SidebarTrigger />
@@ -460,7 +448,7 @@ export function AppShell() {
               />
               {document.fullscreenEnabled && (
                 <Button
-                  className={cn('shrink-0', isMobileGamePage && 'max-md:hidden')}
+                  className="shrink-0"
                   data-fullscreen-toggle
                   variant="ghost"
                   size="icon-sm"
@@ -484,8 +472,6 @@ export function AppShell() {
                   ? 'h-[calc(100dvh-4rem)] min-h-0 max-w-[96rem] overflow-hidden py-4 sm:py-5 lg:py-6'
                   : 'min-h-[calc(100svh-4rem)] py-6 pb-12 sm:py-7 sm:pb-16 lg:py-8',
                 !isViewportLocked && (isWideContent ? 'max-w-[90rem]' : 'max-w-6xl'),
-                isMobileGamePage &&
-                  'max-md:h-dvh max-md:min-h-0 max-md:overflow-hidden max-md:px-0 max-md:py-0',
               )}
             >
               <Suspense

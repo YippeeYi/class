@@ -22,7 +22,7 @@ npm run db:push
 
 若现有生产项目已经完整执行过 `sql/setup.sql`，不要再次推送基线。先运行 `sql/check.sql` 确认结构无漂移，再执行 `supabase migration repair 20260823000000 --status applied` 将当前结构登记为基线；随后用 `supabase migration list` 确认本地与远端历史一致。
 
-已经应用的迁移文件不可修改或重命名；修复只能新增后续迁移。若必须回退，先执行对应 `.down.sql` 并验证，再运行 `supabase migration repair <timestamp> --status reverted`。`migration repair` 只修复历史状态，不代替实际回滚 SQL。
+已经应用的迁移文件不可修改或重命名；修复只能新增后续迁移。历史结构迁移需按其 `.down.sql` 的实际行为验证。档案身份迁移的保护性回退会保留 UUID、会话隔离和回执，按 [生产切换顺序](../docs/archive-cutover.md) 回退内容。只有确实彻底撤销的结构迁移才应修复迁移历史。`migration repair` 只修复历史状态，不代替实际回滚 SQL。
 
 ## 当前前端要求
 

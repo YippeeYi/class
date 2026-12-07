@@ -25,7 +25,17 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
     try {
       const url = await signAssetUrl(attachment.file)
       if (!url) throw new Error('附件地址不可用')
-      window.open(url, '_blank', 'noopener,noreferrer')
+      const { downloadProtectedMedia, isProtectedMediaUrl } = await import(
+        '@/services/protected-media'
+      )
+      if (isProtectedMediaUrl(url)) {
+        await downloadProtectedMedia(
+          url,
+          attachment.name || attachment.file.split('/').pop() || '附件',
+        )
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
     } catch {
       setError('附件打开失败，请重试。')
     } finally {
@@ -78,17 +88,27 @@ export const RecordCard = memo(function RecordCard({
         className="record-surface group/record scroll-mt-24 gap-0 py-0"
       >
         <CardHeader className="border-b border-border/60 pt-3 !pb-3">
+          {record.title && <h3 className="font-semibold">{record.title}</h3>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-meta leading-5 text-muted-foreground">
-            <Badge variant={record.importance === 'important' ? 'default' : 'outline'}>
-              {recordDisplayNumber(record)}
-            </Badge>
+            {(!record.archiveId || record.id !== record.archiveId) && (
+              <Badge variant={record.importance === 'important' ? 'default' : 'outline'}>
+                {recordDisplayNumber(record)}
+              </Badge>
+            )}
+            {record.hidden && <Badge variant="outline">私藏</Badge>}
             {typeLabel && <Badge variant="secondary">{typeLabel}</Badge>}
             {record.date && (
               <span className="inline-flex items-center gap-1.5">
                 <CalendarDays className="size-3.5" />
                 {record.date}
+                {record.date.length === 4
+                  ? ' · 月日待考'
+                  : record.date.length === 7
+                    ? ' · 日期待考'
+                    : ''}
               </span>
             )}
+            {!record.date && record.archiveId && !record.recordType && <span>日期待考</span>}
             {record.time && (
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="size-3.5" />
@@ -148,6 +168,12 @@ export const RecordCard = memo(function RecordCard({
         </CardHeader>
         <CardContent className="py-3">
           <MarkupContent content={record.content} onRecordReference={onRecordReference} />
+          {(record.writtenDate || record.sourceNote) && (
+            <div className="mt-3 border-t pt-2 text-sm text-muted-foreground">
+              {record.writtenDate && <p>编写于 {record.writtenDate}</p>}
+              {record.sourceNote && <p>{record.sourceNote}</p>}
+            </div>
+          )}
           <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden opacity-100 transition-[height,opacity] duration-(--interaction-duration-slow) ease-(--interaction-ease-standard) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0">
             <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
               {record.attachments.map((attachment) => (

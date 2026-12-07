@@ -165,13 +165,7 @@ storage_policy as (
                   (select oid from pg_roles where rolname = 'authenticated')
               ]::oid[]
               and pg_get_expr(p.polqual, p.polrelid) ilike '%classrecord-private%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%has_class_record_access%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%has_class_record_admin_access%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%hidden/%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%data/attachments/%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%images/record-pages/%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%images/quiz/%'
-              and pg_get_expr(p.polqual, p.polrelid) like '%images/games/[a-z0-9]+%'
+              and pg_get_expr(p.polqual, p.polrelid) ilike '%class_media_readable%false%'
               and pg_get_expr(p.polqual, p.polrelid) ilike '%images/private/meal-map.png%'
               and pg_get_expr(p.polqual, p.polrelid) not ilike '%H[0-9]%'
         ) as storage_only_allowed_policy_ok,
@@ -302,7 +296,7 @@ union all
 select
     'storage.select_policy_access_check',
     case when storage_select_policy_count = 1 and storage_only_allowed_policy_ok then 'PASS' else 'FAIL' end,
-    'storage.objects must have exactly one SELECT policy: classrecord_private_read with invite and hidden-prefix admin checks'
+    'storage.objects must have exactly one SELECT policy: classrecord_private_read using the invite-scoped media catalog'
 from storage_policy
 
 union all
@@ -655,7 +649,7 @@ select 'business_version.private_table' as check_name,
           and not has_table_privilege('anon', 'public.class_data_version', 'update')
          then 'PASS' else 'FAIL' end as status;
 select 'business_version.triggers' as check_name,
-    case when count(*) = 9 then 'PASS' else 'FAIL' end as status
+    case when count(*) = 10 then 'PASS' else 'FAIL' end as status
 from pg_trigger
 where tgname = 'business_data_changed' and not tgisinternal and tgenabled = 'O'
   and tgrelid in (
@@ -663,5 +657,29 @@ where tgname = 'business_data_changed' and not tgisinternal and tgenabled = 'O'
     'public.class_record_pages'::regclass, 'public.class_page_messages'::regclass,
     'public.class_page_supplements'::regclass, 'public.class_materials'::regclass,
     'public.class_quiz_questions'::regclass, 'public.class_credits_page'::regclass,
-    'public.class_private_assets'::regclass
+    'public.class_private_assets'::regclass,'public.class_archive_media'::regclass
   );
+
+-- Inspect the new archive surfaces alongside the historical access checks.
+select
+    'archive.private_catalog_and_journal' as check_item,
+    case when to_regclass('public.class_archive_media') is not null
+          and to_regclass('class_archive_internal.patch_receipts') is not null
+          and not has_table_privilege('anon','public.class_archive_media','select')
+          and not has_table_privilege('authenticated','public.class_archive_media','select')
+          and not has_schema_privilege('anon','class_archive_internal','usage')
+          and not has_schema_privilege('authenticated','class_archive_internal','usage')
+         then 'PASS' else 'FAIL' end as result
+union all
+select 'archive.service_only_patch',
+    case when has_function_privilege('service_role',to_regprocedure('public.apply_class_archive_patch(uuid,jsonb)'),'execute')
+          and not has_function_privilege('anon',to_regprocedure('public.apply_class_archive_patch(uuid,jsonb)'),'execute')
+          and not has_function_privilege('authenticated',to_regprocedure('public.apply_class_archive_patch(uuid,jsonb)'),'execute')
+         then 'PASS' else 'FAIL' end
+union all
+select 'archive.reader_cannot_query_raw',
+    case when not exists (
+        select 1 from unnest(array['class_records','class_page_messages','class_page_supplements','class_people','class_materials','class_credits_page']) as t(name)
+        where has_column_privilege('anon','public.' || t.name,'raw','select')
+           or has_column_privilege('authenticated','public.' || t.name,'raw','select')
+    ) then 'PASS' else 'FAIL' end;

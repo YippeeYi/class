@@ -17,15 +17,6 @@ npm run content:publish
 
 根目录 `.env` 中配置 `SUPABASE_URL` 和 `SUPABASE_SERVICE_ROLE_KEY`；普通内容上传不需要 `INVITE_CODE_PEPPER`。本地内容必须是完整的 `private-assets/`，目录结构见根 README。不要把 `.env` 或私密源文件提交到 Git。
 
-小游戏素材在被 Git 忽略的 `private-assets/games/manifest.json` 中逐项声明，例如
-`[{"type":"game","gameKey":"merge-qb","file":"impact.ogg"}]`，本地文件放在
-`private-assets/games/merge-qb/impact.ogg`，发布到同一私有 bucket 的
-`images/games/merge-qb/impact.ogg`。`gameKey` 仅允许小写字母、数字和中间连字符；
-`file` 仅允许安全文件名及现有上传器支持的扩展名。现有 12 张 QB 图片由发布器继续
-纳入清单，无需重复声明。先应用 `20261001130000_private_game_assets.sql`，然后使用
-上述完整发布流程；资源签名仍要求现有邀请码会话，上传仍使用本地管理员凭据。
-后续完整发布也必须保留所有仍需使用的小游戏清单项，否则现有清理流程会将其列为待删除对象。
-
 `npm warn Unknown cli config "--confirm-publish"` 来自 npm 参数解析，不是 Supabase 上传错误。
 `npm run admin publish --confirm-publish` 缺少参数分隔符，确认参数可能被 npm 消耗，脚本只显示发布计划。
 推荐直接使用上面的固定命令。手动调用的正确等价写法为：
@@ -51,7 +42,7 @@ npm --silent run admin -- audit --json
 - 记录文件名、ID、真实日历日期、正文和重复项；
 - 人物、资料的必填字段和重复 ID；
 - 记录、资料、人物、名言标记的引用关系；
-- 书面页起止记录、页补充映射和 `hidden` 规范列一致性；
+- 纸页成员顺序、跨页关系和 `hidden` 规范列一致性；
 - 所有被引用私有资源是否存在、路径是否越界或超出白名单；
 - 本次完整发布的表、记录、人物、页、资料、名言和资源数量。
 
@@ -65,49 +56,30 @@ npm run content:plan
 npm run --silent content:plan -- --json
 ```
 
-该命令会先通过本地审计和线上 schema 校验，再比较本地发布清单与线上数据库、
-Storage 清单。输出分别列出数据库的 add/update/unchanged/remove，以及 Storage 的
-add/upload-existing/remove。预览不会写表、上传对象或删除内容。
+该命令比较本地发布清单与目标数据库、Storage 清单。计划摘要区分新增、修改、未变和逐行移除。Storage 同名对象须通过字节验证，可复用的对象保持原样。计划输出中的退休对象供后续清理审核。
 
-`upload-existing` 表示正式发布时会重新上传已经存在且仍被引用的对象；它不是内容差异判断。
-正式发布前必须逐项确认新增、更新和删除数量符合预期。出现意外删除时停止，不要使用确认参数。
+计划与审核时的源行、配置目标和目标对象清单绑定。出现意外移除、远端身份不符或计划在审核后发生变化时，先核对差异，重新生成计划。
 
 ## 3. 正式发布
 
-发布前先完成以下事项：
-
-1. 确认 `private-exports/` 所在磁盘有足够空间保存线上所有受管 Storage 对象；额外的异地备份仍然建议保留。
-2. 在生产项目执行 `sql/check.sql`，确认所有结果为 `PASS`。
-3. 保存只读差异预览，并由维护者确认其中的 add/update/remove。
-4. 执行项目检查：`npm run check`。
-
-确认后执行：
+审核时运行 `npm run check`，用 `sql/check.sql` 核对目标权限，并保留足以存放数据库、旧 Storage 和待上传文件的空间。取得本次目标环境的写入批准后，执行：
 
 ```bash
 npm run content:publish
 ```
 
-脚本会再次审计和读取线上状态，先在
-`private-exports/publish-snapshots/<时间>/` 创建发布前快照，再上传资源、写入表行，最后删除清单外的旧表行和旧对象。
-快照目录受 Git 忽略，格式版本为 2，包含线上数据库 JSON、Storage 路径清单、本次差异以及 `storage/` 下的全部线上二进制对象。只有完整下载成功后脚本才开始上传或写表；任何快照对象缺失都会阻止自动回滚。
+本次确实包含已批准的数据库行移除时，再追加 `-- --confirm-deletions`。脚本先在 `private-exports/publish-snapshots/` 建立按目标绑定的完整备份，保存每个旧对象的 SHA-256。随后在同一快照暂存二进制与待执行差异，上传缺少的不可变资源并回读校验。最后由服务角色调用 RPC，逐行比较审核时的状态，一次事务应用差异和写入回执。退休 Storage 对象留到独立的清理窗口。
 
-## 4. 发布后验证与回退
+## 4. 恢复和回退
 
-发布后至少验证普通和管理员两类会话：记录列表、书面页、图片/附件、资料、地图和隐藏内容权限。
-随后重新运行 `npm run content:plan`，数据库应全部为 unchanged，Storage 不应出现 add/remove。
-
-发现问题时立即停止继续发布，选择发布前快照的时间戳执行：
+若已经生成 `pending-patch.json`，使用快照名称恢复同一次发布。数据库已提交而回执响应丢失时，相同操作 ID 返回已保存的结果。暂存前中断时，重新审查目标状态并生成发布计划。
 
 ```bash
-npm run admin -- rollback --snapshot <时间戳> --confirm-rollback
+npm run admin -- resume --snapshot '<快照目录>' --confirm-resume
+npm run admin -- rollback --snapshot '<快照目录>' --confirm-rollback
 ```
 
-回滚在任何远端变更前完整校验目标快照，并先为当前线上状态创建一份新的 `pre-rollback` 安全快照。随后恢复全部受管表和 Storage，删除目标快照清单之外的对象。旧格式快照因缺少二进制文件会被明确拒绝，不能自动回滚。
-
-回滚后：
-
-- 恢复后重新执行本地审计、`sql/check.sql` 和只读差异预览；
-- 若怀疑访问凭证泄露，使用会话撤销命令，不要把 token 或 hash 写入工单。
+回退先核对二进制备份摘要，再保存当时目标状态。反向事务只恢复本次修改且仍与回执一致的行，冲突整批停止。新文件和后来合法新增的行仍保留。第一轮身份切换的恢复边界见[生产切换顺序](archive-cutover.md)。恢复后重新验证普通会话、管理员完整模式、纸页与地图。
 
 ## 5. 会话与限流运维
 

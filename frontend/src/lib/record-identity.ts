@@ -31,6 +31,8 @@ export function recordStableKey(record: Partial<RecordItem>) {
 
 export function recordDisplayNumber(record: Partial<RecordItem>) {
   const type = record.recordType || 'record'
+  if (record.archiveId && record.archiveId === record.id)
+    return record.title || record.date || '日期待考'
   if (type === 'message') return `#箴-${numberSegment(record.page)}`
   if (type === 'supplement') {
     return `#补-${numberSegment(record.page)}-${numberSegment(record.supplementIndex ?? record.recordIndex, 2)}`
@@ -53,12 +55,13 @@ export function recordAnchorId(record: Partial<RecordItem>) {
 }
 
 export function recordHref(record: Partial<RecordItem>) {
-  return `/records#${recordAnchorId(record)}`
+  return `/records#${record.archiveId ? 'record-' + record.archiveId : recordAnchorId(record)}`
 }
 
 export function buildSupplementalRecords(messages: PageMessage[], supplements: PageSupplement[]) {
   const messageRecords: RecordItem[] = messages.map((item, index) => ({
     id: `message-${item.page || index + 1}`,
+    archiveId: item.archiveId,
     fileName: '',
     recordIndex: index + 1,
     date: '',
@@ -74,6 +77,7 @@ export function buildSupplementalRecords(messages: PageMessage[], supplements: P
   }))
   const supplementRecords: RecordItem[] = supplements.map((item) => ({
     id: `supplement-${item.page}-${item.supplementIndex}`,
+    archiveId: item.archiveId,
     fileName: '',
     recordIndex: item.supplementIndex,
     date: item.date,

@@ -372,9 +372,11 @@ export function buildQuestions(records: RecordItem[], people: Person[], quotes: 
   const eligible = records.filter(
     (record) =>
       record.content &&
-      !String(record.fileName || record.id)
-        .replace(/\.json$/i, '')
-        .endsWith('-00'),
+      !record.hidden &&
+      record.chapter !== 'continuation' &&
+      !(record.recordKind
+        ? record.recordKind === 'date_entry'
+        : /-00(?:\.json)?$/.test(record.fileName || record.id)),
   )
   const ordinary = eligible.filter((record) => !record.recordType || record.recordType === 'record')
   const authors = normalizedUnique(ordinary.map((record) => record.author).filter(Boolean))

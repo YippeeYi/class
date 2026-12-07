@@ -1,5 +1,5 @@
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
-import { extractQuoteMarkers } from '@/lib/markup'
+import { clearMarkupCaches, extractQuoteMarkers } from '@/lib/markup'
 import { buildSupplementalRecords } from '@/lib/record-identity'
 import { type RecordPagePosition, recordAnnotation } from '@/lib/record-stream'
 import { clearRuntimeCache, loadCached } from '@/services/cache'
@@ -19,6 +19,7 @@ import type {
 
 type Row = Record<string, unknown>
 type SignedUrlEntry = { promise: Promise<string>; refreshAt: number; value: string }
+let scopeRequests = new AbortController()
 const signedUrls = new Map<string, SignedUrlEntry>()
 const warmedRecordSets = new WeakSet<object>()
 const runSignatureRequest = createRequestQueue(4)
@@ -41,17 +42,22 @@ function warmRecordMedia<T extends { content: string; annotation?: string | null
   rows: Promise<T[]>,
   hidden = false,
 ) {
+  const signal = scopeRequests.signal
   const metadata = import('@/services/image-metadata')
-  void metadata.then(({ preloadMediaManifest }) => preloadMediaManifest(hidden)).catch(() => {})
+  void metadata
+    .then(({ preloadMediaManifest }) => (signal.aborted ? undefined : preloadMediaManifest(hidden)))
+    .catch(() => {})
   void rows
     .then((items) => {
-      if (warmedRecordSets.has(items)) return
+      if (signal.aborted || warmedRecordSets.has(items)) return
       warmedRecordSets.add(items)
       return metadata.then(({ preloadRecordMediaDimensions }) =>
-        preloadRecordMediaDimensions(
-          items.flatMap((item) => [item.content, item.annotation || '']),
-          hidden,
-        ),
+        signal.aborted
+          ? undefined
+          : preloadRecordMediaDimensions(
+              items.flatMap((item) => [item.content, item.annotation || '']),
+              hidden,
+            ),
       )
     })
     .catch(() => {})
@@ -90,7 +96,10 @@ function currentClient() {
 }
 
 export function clearDataCache() {
+  scopeRequests.abort()
+  scopeRequests = new AbortController()
   signedUrls.clear()
+  clearMarkupCaches()
   clearRuntimeCache()
 }
 
@@ -109,19 +118,34 @@ export function loadRecords({ hidden = false, force = false } = {}) {
         let query = currentClient()
           .from(supabaseConfig.tables.records)
           .select(
-            'record_id,file_name,record_index,record_date,record_time,author,content,importance,hidden,attachments,image_path,annotation:raw->annotation',
+            'record_id,file_name,record_index,record_date,record_time,author,content,importance,hidden,attachments,image_path,archive_id,chapter,source_kind,record_kind,within_day_order,title,written_date,source_note,annotation',
           )
           .order('record_index', { ascending: true })
+          .order('file_name')
         query = query.eq('hidden', hidden)
-        const { data, error } = await query
-        if (error) throw error
-        return ((data || []) as Row[])
+        const signal = scopeRequests.signal
+        const rows: Row[] = []
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await query.range(offset, offset + 499).abortSignal(signal)
+          if (error) throw error
+          rows.push(...((data || []) as Row[]))
+          if (!data || data.length < 500) break
+        }
+        return rows
           .map((row, index) => {
             const fileName = text(row.file_name || `record-${index + 1}`)
             const attachments = Array.isArray(row.attachments) ? row.attachments : []
             return {
               id: text(row.record_id || fileName),
               fileName,
+              archiveId: text(row.archive_id),
+              chapter: row.chapter === 'continuation' ? 'continuation' : 'main',
+              sourceKind: row.source_kind === 'digital' ? 'digital' : 'paper',
+              recordKind: row.record_kind === 'date_entry' ? 'date_entry' : 'entry',
+              withinDayOrder: Number(row.within_day_order || 0),
+              title: text(row.title),
+              writtenDate: text(row.written_date),
+              sourceNote: text(row.source_note),
               recordIndex: Number(row.record_index ?? index + 1),
               date: text(row.record_date),
               time: text(row.record_time),
@@ -149,10 +173,11 @@ export function loadPeople(force = false) {
     async () => {
       const { data, error } = await currentClient()
         .from(supabaseConfig.tables.people)
-        .select('id,name,aliases,alias,role,subject,main,bio,avatar_url')
+        .select('id,archive_id,name,aliases,alias,role,subject,main,bio,avatar_url')
         .order('id', { ascending: true })
       if (error) throw error
       return ((data || []) as Row[]).map((row, index) => ({
+        archiveId: text(row.archive_id),
         id: text(row.id || `person-${index + 1}`),
         name: text(row.name),
         aliases: stringList(row.aliases),
@@ -173,6 +198,7 @@ export async function loadQuotes(records?: RecordItem[]) {
   const source = records || (await loadRecords())
   const map = new Map<string, Quote>()
   for (const record of source) {
+    if (record.hidden) continue
     for (const marker of extractQuoteMarkers(record.content)) {
       if (!marker.id || map.has(marker.id)) continue
       map.set(marker.id, {
@@ -196,13 +222,14 @@ export function loadMaterials(force = false) {
       async () => {
         const { data, error } = await currentClient()
           .from(supabaseConfig.tables.materials)
-          .select('material_id,title,content')
+          .select('material_id,archive_id,title,content')
           .order('sort_order', { ascending: true })
         if (error) throw error
         return ((data || []) as Row[])
           .map(
             (row, index) =>
               ({
+                archiveId: text(row.archive_id),
                 id: text(row.material_id || `material-${index + 1}`),
                 title: text(row.title),
                 content: text(row.content),
@@ -228,6 +255,7 @@ export function loadQuizQuestions(force = false) {
           'id,content_key,question_group,question_type,prompt,choices,answer,explanation,image_path,raw',
         )
         .order('sort_order', { ascending: true })
+        .abortSignal(scopeRequests.signal)
       if (error) throw error
       return ((data || []) as Row[]).map((row, index) => {
         const raw = objectValue(row.raw)
@@ -267,6 +295,7 @@ export function loadRecordPages() {
         .from(supabaseConfig.tables.recordPages)
         .select('page,start_file,end_file,image_path,hidden')
         .order('sort_order', { ascending: true })
+        .abortSignal(scopeRequests.signal)
       if (error) throw error
       return ((data || []) as Row[]).map((row, index) => {
         return {
@@ -291,15 +320,17 @@ export function loadPageMessages({ force = false, hidden = false } = {}) {
       loader: async () => {
         const { data, error } = await currentClient()
           .from(supabaseConfig.tables.pageMessages)
-          .select('page,hidden,content,author,annotation:raw->annotation')
+          .select('page,archive_id,hidden,content,author,annotation')
           .eq('hidden', hidden)
           .order('page', { ascending: true })
+          .abortSignal(scopeRequests.signal)
         if (error) throw error
         return ((data || []) as Row[])
           .map(
             (row) =>
               ({
                 page: text(row.page),
+                archiveId: text(row.archive_id),
                 hidden: bool(row.hidden),
                 content: text(row.content),
                 author: text(row.author),
@@ -323,27 +354,30 @@ export function loadPageSupplements({ force = false, hidden = false } = {}) {
       loader: async () => {
         const { data, error } = await currentClient()
           .from(supabaseConfig.tables.pageSupplements)
-          .select('file_name,page,supplement_index,author,content,hidden,raw')
+          .select(
+            'file_name,archive_id,page,supplement_index,author,content,hidden,annotation,event_date,event_time,importance',
+          )
           .eq('hidden', hidden)
           .order('sort_order', { ascending: true })
+          .abortSignal(scopeRequests.signal)
         if (error) throw error
         return ((data || []) as Row[])
           .map((row, index) => {
-            const raw = objectValue(row.raw)
             const page = text(row.page)
-            const supplementIndex = Number(row.supplement_index ?? raw.supplementIndex ?? index + 1)
+            const supplementIndex = Number(row.supplement_index ?? index + 1)
             return {
-              id: text(row.file_name || raw.id || `supplement-${page}-${supplementIndex}`),
-              fileName: text(row.file_name || raw.fileName),
+              id: text(row.file_name || `supplement-${page}-${supplementIndex}`),
+              fileName: text(row.file_name),
               page,
               supplementIndex,
+              archiveId: text(row.archive_id),
               hidden: bool(row.hidden),
-              annotation: recordAnnotation(raw.annotation),
-              author: text(row.author || raw.author || raw.recorder),
-              content: text(row.content || raw.content || raw.text),
-              importance: text(raw.importance || 'normal'),
-              date: text(raw.date),
-              time: text(raw.time),
+              annotation: recordAnnotation(row.annotation),
+              author: text(row.author),
+              content: text(row.content),
+              importance: text(row.importance || 'normal'),
+              date: text(row.event_date),
+              time: text(row.event_time),
             } as PageSupplement
           })
           .filter((item) => item.page && item.content)
@@ -367,12 +401,15 @@ export function loadRecordPagePositions(includeHidden = false) {
     persistent: !includeHidden,
     sessionTtl: includeHidden ? 0 : undefined,
     loader: async () => {
-      const { data, error } = await currentClient().rpc('get_class_record_order', {
-        include_hidden: includeHidden,
-      })
+      const { data, error } = await currentClient()
+        .rpc('get_class_paper_members', { include_hidden: includeHidden })
+        .abortSignal(scopeRequests.signal)
       if (error) throw error
       return ((data || []) as Row[]).map((row) => ({
         fileName: text(row.file_name),
+        entityId: text(row.entity_id),
+        role: text(row.role),
+        position: Number(row.position),
         page: text(row.page),
       }))
     },
@@ -402,25 +439,47 @@ function normalizeTextItems(value: unknown) {
     .filter(Boolean)
 }
 
+export async function loadScopedCredits(full: boolean) {
+  const credits = await loadCredits()
+  if (!credits || !full) return credits
+  const { data, error } = await currentClient()
+    .rpc('get_class_credit_attachments')
+    .abortSignal(scopeRequests.signal)
+  if (error) throw error
+  const scans = ((data || []) as Row[]).map((row) => text(row.object_name))
+  const content = scans
+    .filter((s) => s.startsWith('hidden/data/attachments/'))
+    .map((s) => '[[illu:hidden/' + s.split('/').pop() + ']]')
+    .join('')
+  return content
+    ? {
+        ...credits,
+        originalImages: [
+          ...credits.originalImages,
+          { id: 'scans', title: '原始扫描附件', content },
+        ],
+      }
+    : credits
+}
+
 export function loadCredits(force = false) {
   return cached<CreditsPage | null>(
     'credits',
     async () => {
       const { data, error } = await currentClient()
         .from(supabaseConfig.tables.creditsPage)
-        .select('id,title,sections,thanks,original_images,updated_at,raw')
+        .select('id,title,sections,thanks,original_images,updated_at')
         .eq('id', 'main')
         .limit(1)
         .maybeSingle()
       if (error) throw error
       if (!data) return null
       const row = data as Row
-      const raw = objectValue(row.raw)
-      const sectionsSource = row.sections ?? raw.sections
-      const imagesSource = row.original_images ?? raw.originalImages ?? raw.original_images
+      const sectionsSource = row.sections
+      const imagesSource = row.original_images
       return {
-        id: text(row.id || raw.id || 'main'),
-        title: text(row.title ?? raw.title),
+        id: text(row.id || 'main'),
+        title: text(row.title),
         sections: (Array.isArray(sectionsSource) ? sectionsSource : []).map((value, index) => {
           const item = objectValue(value)
           return {
@@ -429,7 +488,7 @@ export function loadCredits(force = false) {
             members: normalizeTextItems(item.members || item.items || item.content || item.text),
           }
         }),
-        thanks: normalizeTextItems(row.thanks ?? raw.thanks),
+        thanks: normalizeTextItems(row.thanks),
         originalImages: (Array.isArray(imagesSource) ? imagesSource : []).map((value, index) => {
           const item = objectValue(value)
           return {
@@ -438,7 +497,7 @@ export function loadCredits(force = false) {
             content: text(item.content || item.text || item.description),
           }
         }),
-        updatedAt: text(row.updated_at || raw.updatedAt || raw.updated_at),
+        updatedAt: text(row.updated_at),
       }
     },
     force,
@@ -466,7 +525,6 @@ export function normalizePrivatePath(value: unknown, requiredPrefix = '') {
 function isSensitivePath(path: string) {
   return (
     path === 'images/private/meal-map.png' ||
-    path.startsWith('images/games/') ||
     path.startsWith('hidden/') ||
     path.startsWith('images/record-pages/') ||
     path.startsWith('images/quiz/')
@@ -517,14 +575,44 @@ export async function signAssetUrl(path: string, options: number | AssetSignOpti
   }
   const accessToken = getStoredAccessToken()
   const client = currentClient()
+  const signal = scopeRequests.signal
   entry.promise = runSignatureRequest(async () => {
+    signal.throwIfAborted()
     if (accessToken !== getStoredAccessToken()) throw new Error('访问范围已改变，请重新加载。')
+    const logical = [
+      'data/attachments/qb.jpg',
+      'images/private/meal-map.png',
+      'data/attachments/record-media-dimensions.txt',
+      'hidden/data/attachments/record-media-dimensions.txt',
+    ].includes(safePath)
+    let objectPath = safePath
+    if (logical) {
+      const { data, error } = await client
+        .rpc('get_class_media_location', { wanted: safePath })
+        .abortSignal(signal)
+      if (error || typeof data !== 'string' || !normalizePrivatePath(data))
+        throw new Error('媒体不可用。')
+      objectPath = data
+    }
+    if (variant === 'preview' && safePath.startsWith('images/record-pages/')) {
+      const { data, error } = await client
+        .rpc('get_class_scan_preview', { wanted: objectPath })
+        .abortSignal(signal)
+      if (error) throw error
+      if (typeof data === 'string' && normalizePrivatePath(data, 'images/record-pages/previews/'))
+        objectPath = data
+    }
+    signal.throwIfAborted()
+    if (isSensitivePath(safePath)) {
+      const { protectedMediaUrl } = await import('@/services/protected-media')
+      return protectedMediaUrl(objectPath)
+    }
     // Storage transformations keep the original object path and RLS policy while
     // producing a separately cached, modern-format rendition for inline display.
     const { data, error } = await client.storage
       .from(supabaseConfig.bucket)
       .createSignedUrl(
-        safePath,
+        objectPath,
         Math.min(900, Math.max(30, expiresIn)),
         variant === 'preview' ? { transform: { width, quality, resize: 'contain' } } : undefined,
       )
@@ -532,6 +620,7 @@ export async function signAssetUrl(path: string, options: number | AssetSignOpti
     return data.signedUrl
   })
     .then((url) => {
+      signal.throwIfAborted()
       entry.value = url
       return url
     })

@@ -54,6 +54,9 @@ jobs:
       - name: Verify GitHub Pages route artifacts
         run: npm run test:pages
 
+      - name: Verify archive scope on the Pages build
+        run: npm run test:archive-browser
+
       - name: Check bundle budget
         run: npm run budget
 

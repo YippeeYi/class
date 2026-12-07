@@ -14,7 +14,8 @@ import { loadMaterials } from '@/services/data'
 export function MaterialsPage() {
   const [params, setParams] = useSearchParams()
   const resource = useAsyncData(() => loadMaterials())
-  const requestedId = params.get('id') || ''
+  const target = params.get('id') || ''
+  const requestedId = resource.data?.find((item) => item.archiveId === target)?.id || target
   const invalidRequestedId = Boolean(
     requestedId && resource.data && !resource.data.some((item) => item.id === requestedId),
   )

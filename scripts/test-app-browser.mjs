@@ -5,7 +5,6 @@ import { chromium, webkit } from 'playwright'
 import { createServer, preview } from 'vite'
 import { frontend } from './test-react-helpers.mjs'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
-import { gameAssetPaths } from './admin-runtime.mjs'
 import qbAsset from '../frontend/src/lib/qb-asset.json' with { type: 'json' }
 
 const qbContent = (page) => qbAsset.ready
@@ -26,7 +25,7 @@ const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '
 const tables = {
   class_people: people,
   class_page_messages: [{ page: '01', hidden: false, content: '箴言正文', author: 'p1', annotation: '箴言注解 [[red:[[under:嵌套文字]]]]' }],
-  class_page_supplements: [{ page: '01', hidden: false, file_name: '01-01.json', supplement_index: 1, content: '补充正文', author: 'p1', raw: { annotation: `补充注解 ${'长注解。'.repeat(800)}` } }],
+  class_page_supplements: [{ page: '01', hidden: false, file_name: '01-01.json', supplement_index: 1, content: '补充正文', author: 'p1', annotation: `补充注解 ${'长注解。'.repeat(800)}` }],
   class_materials: [{ id: 'm1', material_id: 'm1', title: '测试资料', content: '资料正文 [[record:r1|来源记录]]', raw: {} }],
   class_record_pages: [{ page: '01', start_file: 'r1.json', end_file: 'r3.json', image_path: 'images/record-pages/01.jpeg', hidden: false, sort_order: 0, raw: {} }],
   class_quiz_questions: [{ id: 'secret', answer: 'a', prompt: '隐藏题', image_path: 'images/quiz/test.png', raw: {} }],
@@ -34,7 +33,7 @@ const tables = {
   class_private_assets: { width: 800, height: 600 },
 }
 tables.class_page_messages.push({ page: '02', hidden: true, content: '隐藏箴言', author: 'p1', annotation: '隐藏箴言注解' })
-tables.class_page_supplements.push({ page: '02', hidden: true, file_name: '02-01.json', supplement_index: 1, content: '隐藏补充', author: 'p1', raw: { annotation: '隐藏补充注解' } })
+tables.class_page_supplements.push({ page: '02', hidden: true, file_name: '02-01.json', supplement_index: 1, content: '隐藏补充', author: 'p1', annotation: '隐藏补充注解' })
 const config = { configFile: path.join(frontend, 'vite.config.ts'), root: frontend, server: { port: 0, host: '127.0.0.1' }, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' }
 const vite = process.env.CLASS_RECORD_PREVIEW ? await preview(config) : await createServer(config)
 if ('listen' in vite) await vite.listen()
@@ -78,19 +77,21 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
       return respond(validAccess)
     }
     if (url.pathname.includes('/rpc/verify_invite_code')) return respond({ ok: true, accessToken: admin ? 'fixture-admin' : 'fixture-normal' })
+    if (url.pathname.includes('/rpc/get_class_media_location')) return respond(request.postDataJSON().wanted)
+    if (url.pathname.includes('/rpc/get_class_scan_preview')) return respond(null)
+    if (url.pathname.includes('/rpc/get_class_full_version')) return respond(admin && validAccess ? businessVersion : null)
+    if (url.pathname.includes('/rpc/get_class_credit_attachments')) return respond([])
+    if (url.pathname.includes('/functions/v1/archive-media')) {
+      if (!validAccess || !request.headers()['x-class-record-access']) return route.fulfill({status:404})
+      if (url.searchParams.get('asset')?.endsWith('record-media-dimensions.txt')) {
+        return respond({ version: 1, dimensions: {} })
+      }
+      return route.fulfill({status:200,headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>'})
+    }
     if (url.pathname.includes('/rpc/has_class_record_admin_access')) return respond(admin)
-    if (url.pathname.includes('/rpc/get_class_record_order')) return respond(records.filter((r) => !r.hidden || (admin && request.postDataJSON()?.include_hidden)).map((r) => ({ file_name: r.file_name, page: '01' })))
+    if (url.pathname.includes('/rpc/get_class_paper_members')) return respond(records.filter((r) => !r.hidden || (admin && request.postDataJSON()?.include_hidden)).map((r) => ({ file_name: r.file_name, page: '01' })))
     if (url.pathname.includes('/storage/v1/object/sign/')) {
       if (request.method() === 'POST') return respond({ signedURL: url.pathname.replace('/storage/v1', '') + '?token=test' })
-      if (url.pathname.includes('/images/games/merge-qb/')) {
-        try {
-          const { localPath } = gameAssetPaths({ type: 'game', gameKey: 'merge-qb', file: path.basename(url.pathname) })
-          const image = await readFile(path.join(frontend, '..', localPath))
-          return route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'image/png' }, body: image })
-        } catch {
-          // Public CI has no ignored private originals; use the SVG fixture below.
-        }
-      }
       if (url.pathname.endsWith('record-media-dimensions.txt'))
         return respond({ version: 1, dimensions: { 'data/attachments/offscreen-proof.jpg': [300, 600] } })
       if (url.pathname.includes('/images/record-pages/'))
@@ -119,220 +120,11 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
   })
   return context
 }
-async function checkQbColliders(page) {
-  const originals = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
-    const file = `${String(index + 1).padStart(2, '0')}.png`
-    try {
-      const { localPath } = gameAssetPaths({ type: 'game', gameKey: 'merge-qb', file })
-      return (await readFile(path.join(frontend, '..', localPath))).toString('base64')
-    } catch (error) {
-      if (error.code === 'ENOENT') return null
-      throw error
-    }
-  }))
-  if (originals.every((image) => !image)) return // Private originals are absent in public CI.
-  assert.ok(originals.every(Boolean), 'alpha verification requires the complete private image set')
-  const measurements = await page.evaluate(async ({ originals, base }) => {
-    const { QB_LEVELS } = await import(base + 'src/features/games/merge-qb/levels.ts')
-    function distanceField(mask, width, height) {
-      const distances = new Float32Array(mask.length).fill(1e6)
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const i = y * width + x
-        if (mask[i]) distances[i] = 0
-        else {
-          if (x) distances[i] = Math.min(distances[i], distances[i - 1] + 1)
-          if (y) distances[i] = Math.min(distances[i], distances[i - width] + 1)
-          if (x && y) distances[i] = Math.min(distances[i], distances[i - width - 1] + Math.SQRT2)
-          if (x < width - 1 && y) distances[i] = Math.min(distances[i], distances[i - width + 1] + Math.SQRT2)
-        }
-      }
-      for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
-        const i = y * width + x
-        if (x < width - 1) distances[i] = Math.min(distances[i], distances[i + 1] + 1)
-        if (y < height - 1) distances[i] = Math.min(distances[i], distances[i + width] + 1)
-        if (x < width - 1 && y < height - 1) distances[i] = Math.min(distances[i], distances[i + width + 1] + Math.SQRT2)
-        if (x && y < height - 1) distances[i] = Math.min(distances[i], distances[i + width - 1] + Math.SQRT2)
-      }
-      return distances
-    }
-    const results = []
-    for (const [index, level] of QB_LEVELS.entries()) {
-      const image = new Image()
-      image.src = `data:image/png;base64,${originals[index]}`
-      await image.decode()
-      const width = Math.ceil(level.visualSize.width * 3)
-      const height = Math.ceil(level.visualSize.height * 3)
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const context = canvas.getContext('2d', { willReadFrequently: true })
-      context.drawImage(image, 0, 0, width, height)
-      const pixels = context.getImageData(0, 0, width, height).data
-      const alpha = new Uint8Array(width * height)
-      for (let i = 0; i < alpha.length; i++) alpha[i] = pixels[i * 4 + 3] >= 64 ? 1 : 0
-      // Only exterior transparency represents a contact gap; glasses/clothing holes are not cavities.
-      const outside = new Uint8Array(alpha.length)
-      const queue = []
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const i = y * width + x
-        if ((x === 0 || y === 0 || x === width - 1 || y === height - 1) && !alpha[i]) {
-          outside[i] = 1
-          queue.push(i)
-        }
-      }
-      for (let i = 0; i < queue.length; i++) {
-        const at = queue[i], x = at % width, y = Math.floor(at / width)
-        for (const next of [x ? at - 1 : -1, x < width - 1 ? at + 1 : -1, y ? at - width : -1, y < height - 1 ? at + width : -1]) {
-          if (next >= 0 && !alpha[next] && !outside[next]) {
-            outside[next] = 1
-            queue.push(next)
-          }
-        }
-      }
-      context.clearRect(0, 0, width, height)
-      context.scale(width, height)
-      context.fillStyle = '#000'
-      for (const shape of level.collider.shapes) {
-        context.beginPath()
-        if (shape.type === 'polygon') {
-          shape.vertices.forEach((point, i) => i ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y))
-          context.closePath()
-        } else if (shape.type === 'rectangle') context.rect(shape.x - shape.width / 2, shape.y - shape.height / 2, shape.width, shape.height)
-        else {
-          const radius = shape.radius * Math.min(level.physicsSize.width, level.physicsSize.height)
-          context.ellipse(shape.x, shape.y, radius / level.physicsSize.width, radius / level.physicsSize.height, 0, 0, Math.PI * 2)
-        }
-        context.fill()
-      }
-      const colliderPixels = context.getImageData(0, 0, width, height).data
-      const collider = new Uint8Array(alpha.length)
-      for (let i = 0; i < alpha.length; i++) collider[i] = colliderPixels[i * 4 + 3] >= 128 ? 1 : 0
-      const toSilhouette = distanceField(outside.map((value) => 1 - value), width, height)
-      const toCollider = distanceField(collider, width, height)
-      let extra = 0, missing = 0
-      for (let i = 0; i < alpha.length; i++) {
-        if (collider[i] && outside[i]) extra = Math.max(extra, toSilhouette[i] / 3)
-        if (alpha[i] && !collider[i]) missing = Math.max(missing, toCollider[i] / 3)
-      }
-      results.push({ id: level.id, extra, missing, size: [image.naturalWidth, image.naturalHeight], configuredSize: [level.sourceSize.width, level.sourceSize.height] })
-    }
-    return results
-  }, { originals, base: origin })
-  for (const measurement of measurements) {
-    assert.deepEqual(measurement.size, measurement.configuredSize, `level ${measurement.id} matches its private original`)
-    assert.ok(measurement.extra <= (measurement.id === '11' ? 3.75 : 3), `level ${measurement.id} avoids premature contact in exterior transparency: ${measurement.extra}`)
-    assert.ok(measurement.missing <= 1.6, `level ${measurement.id} covers the visible silhouette: ${measurement.missing}`)
-  }
-  console.log('All 12 QB alpha silhouettes match their calibrated colliders.')
-}
-
-async function checkQbPresentation(page) {
-  const checks = await page.evaluate(async (base) => {
-    const { makeOutlinedSprite, QB_OUTLINE_OFFSETS } = await import(base + 'src/features/games/merge-qb/render.ts')
-    const { QB_LEVELS, QB_OUTLINE } = await import(base + 'src/features/games/merge-qb/levels.ts')
-    const { themePresets } = await import(base + 'src/components/layout/background-root.tsx')
-    const root = document.documentElement
-    const originalPreset = root.dataset.themePreset
-    const originalClass = root.className
-    const source = document.createElement('canvas')
-    source.width = source.height = 10
-    const sourceContext = source.getContext('2d')
-    sourceContext.fillStyle = '#ffffff'
-    sourceContext.fillRect(2, 2, 6, 6)
-    const image = new Image()
-    image.src = source.toDataURL()
-    await image.decode()
-    const swatch = document.createElement('canvas')
-    swatch.width = swatch.height = 1
-    const swatchContext = swatch.getContext('2d', { willReadFrequently: true })
-    const rgb = color => {
-      swatchContext.clearRect(0, 0, 1, 1)
-      swatchContext.fillStyle = color
-      swatchContext.fillRect(0, 0, 1, 1)
-      return [...swatchContext.getImageData(0, 0, 1, 1).data].slice(0, 3)
-    }
-    const luminance = color => color.map(channel => {
-      const value = channel / 255
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
-    const contrast = (first, second) => (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
-    const results = []
-    try {
-      for (const preset of themePresets) {
-        root.dataset.themePreset = preset.id
-        root.classList.toggle('dark', preset.mode === 'dark')
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-        const stage = document.querySelector('.merge-qb-stage')
-        await new Promise((resolve, reject) => {
-          const deadline = performance.now() + 1000
-          const ready = () => {
-            const expected = rgb(getComputedStyle(stage).getPropertyValue('--qb-outline-color'))
-            const actual = rgb(getComputedStyle(document.querySelector('#merge-qb-image-outline feFlood')).floodColor)
-            if (actual.every((channel, index) => channel === expected[index])) return resolve()
-            if (performance.now() >= deadline) return reject(new Error(`QB outline did not follow theme ${preset.id}`))
-            requestAnimationFrame(ready)
-          }
-          ready()
-        })
-        const styles = getComputedStyle(stage)
-        const outline = rgb(styles.getPropertyValue('--qb-outline-color'))
-        const palette = ['rust', 'ochre', 'teal', 'blue', 'purple'].map(color => rgb(styles.getPropertyValue(`--qb-pop-${color}`)))
-        const surface = luminance(rgb(getComputedStyle(document.querySelector('.merge-qb-toolbar')).backgroundColor === 'rgba(0, 0, 0, 0)'
-          ? getComputedStyle(root).getPropertyValue('--background') : getComputedStyle(document.querySelector('.merge-qb-toolbar')).backgroundColor))
-        const sprites = [1, 2].map(dpr => {
-          const sprite = makeOutlinedSprite({ ...QB_LEVELS[0], visualSize: { width: 10, height: 10 } }, image, 1, dpr, styles.getPropertyValue('--qb-outline-color'))
-          const context = sprite.canvas.getContext('2d')
-          const pixels = context.getImageData(0, 0, sprite.canvas.width, sprite.canvas.height).data
-          const edge = ((sprite.padding + 5 * dpr) * sprite.canvas.width + sprite.padding + dpr) * 4
-          return { edge: [...pixels.slice(edge, edge + 4)], outer: [...pixels.slice(0, 4)] }
-        })
-        const images = [...document.querySelectorAll('.merge-qb-next img, .merge-qb-level-icon[data-ready="true"] img')]
-        results.push({
-          preset: preset.id, dark: preset.mode === 'dark', outline, palette, sprites,
-          outlineCss: styles.getPropertyValue('--qb-outline-color'), floodCss: getComputedStyle(document.querySelector('#merge-qb-image-outline feFlood')).floodColor,
-          contrast: palette.map(color => contrast(luminance(color), surface)),
-          flood: rgb(getComputedStyle(document.querySelector('#merge-qb-image-outline feFlood')).floodColor),
-          filters: images.map(image => getComputedStyle(image).filter),
-          dimensions: images.map(image => { const rect = image.getBoundingClientRect(); return [rect.width, rect.height] }),
-          offsets: [...document.querySelectorAll('#merge-qb-image-outline feOffset')].map(node => [Number(node.getAttribute('dx')), Number(node.getAttribute('dy'))]),
-          expectedOffsets: QB_OUTLINE_OFFSETS.map(offset => [offset.x, offset.y]),
-          width: QB_OUTLINE.widthCssPx,
-          arena: document.querySelector('.merge-qb-arena canvas').toDataURL(),
-        })
-      }
-    } finally {
-      if (originalPreset === undefined) delete root.dataset.themePreset
-      else root.dataset.themePreset = originalPreset
-      root.className = originalClass
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    }
-    return results
-  }, origin)
-  for (const check of checks) {
-    assert.equal(new Set(check.palette.map(color => color.join(','))).size, 5, `${check.preset} uses five distinct designed hint colors`)
-    assert.ok(check.contrast.every(value => value >= 4.5), `${check.preset} score hints remain readable: ${JSON.stringify(check.contrast)}`)
-    assert.deepEqual(check.flood, check.outline, `DOM images and canvas sprites resolve the same theme outline color at ${check.preset}: ${check.outlineCss} / ${check.floodCss}`)
-    assert.ok(check.filters.length >= 2 && check.filters.every(filter => filter === check.filters[0] && filter.includes('#merge-qb-image-outline')), 'Next and all visible sequence images share the same alpha outline filter')
-    assert.deepEqual(check.offsets, check.expectedOffsets, 'DOM and canvas use the same edge offsets')
-    assert.ok(check.offsets.every(([x, y]) => Math.abs(Math.hypot(x, y) - check.width) < 1e-6))
-    assert.deepEqual(check.dimensions, checks[0].dimensions, 'theme outlines never change the image layout boxes')
-    for (const sprite of check.sprites) {
-      assert.ok(sprite.edge[3] > 128 && sprite.edge.slice(0, 3).every((channel, index) => Math.abs(channel - check.outline[index]) <= 3), 'both DPRs render the actual themed outline pixels')
-      assert.equal(sprite.outer[3], 0, 'crisp outlines do not add a blurred outer halo')
-    }
-  }
-  const light = checks.find(check => check.preset === 'paper')
-  const dark = checks.find(check => check.preset === 'ink')
-  assert.notDeepEqual(light.outline, dark.outline)
-  assert.notEqual(light.arena, dark.arena, 'switching themes rebuilds the live arena outline, not only the DOM previews')
-  console.log('QB themed outlines and five-color hint contrast passed across all presets and both DPRs.')
-}
-
 const waitCards = async (page, count) => {
   try {
     await page.waitForFunction((count) => document.querySelectorAll('main .record-surface').length === count, count)
   } catch (error) {
-    console.error(await page.locator('body').innerText(), problems)
+    console.error(error.stack, await page.locator('body').innerText(), problems)
     throw error
   }
 }
@@ -347,11 +139,11 @@ const assertWrittenPageStart = async (page) => {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const geometry = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON()
-    return { content: rect('.written-record-content'), sticky: rect('.written-record-sticky'), controls: rect('.written-record-controls'), image: rect('.written-record-image'), text: rect('.written-record-text'), first: rect('.written-record-text .record-surface'), topbar: rect('.app-topbar'), scrollY }
+    return { content: rect('.written-record-content'), sticky: rect('.written-record-sticky'), controls: rect('.written-record-controls'), image: document.querySelector('.written-record-image') ? rect('.written-record-image') : null, text: rect('.written-record-text'), first: rect('.written-record-text .record-surface'), topbar: rect('.app-topbar'), scrollY }
   })
   assert.ok(geometry.scrollY > 0 && Math.abs(geometry.content.top - geometry.topbar.bottom) < 1, 'pagination resets to the real sticky threshold, not the document top or the old depth')
   assert.ok(Math.abs(geometry.first.top - geometry.text.top) < 1, 'the new page starts at its first record')
-  const headerBottom = page.viewportSize().width >= 1024 ? geometry.controls.bottom : geometry.image.bottom
+  const headerBottom = page.viewportSize().width >= 1024 ? geometry.controls.bottom : (geometry.image?.bottom ?? geometry.controls.bottom)
   assert.ok(geometry.text.top >= headerBottom, 'the first record starts beneath the sticky header in the existing responsive layout')
   assert.ok(geometry.first.top < page.viewportSize().height, 'the new page visibly starts with its first record beneath the sticky region')
   return geometry.scrollY
@@ -384,15 +176,15 @@ const assertWrittenSticky = async (page) => {
         const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON()
         const sticky = document.querySelector('.written-record-sticky')
         return {
-          topbar: rect('.app-topbar'), sticky: rect('.written-record-sticky'), controls: rect('.written-record-controls'), image: rect('.written-record-image'), text: rect('.written-record-text'), scrollWidth: document.documentElement.scrollWidth,
+          topbar: rect('.app-topbar'), sticky: rect('.written-record-sticky'), controls: rect('.written-record-controls'), image: document.querySelector('.written-record-image') ? rect('.written-record-image') : null, text: rect('.written-record-text'), scrollWidth: document.documentElement.scrollWidth,
           nestedSticky: [...sticky.querySelectorAll('*')].some(element => element.offsetWidth > 1 && element.offsetHeight > 1 && ['sticky', 'fixed'].includes(getComputedStyle(element).position))
         }
       })
       assert.ok(Math.abs(geometry.sticky.top - geometry.topbar.bottom) < 1, 'the whole written frame top sticks below the existing site navigation')
-      assert.ok(geometry.controls.bottom <= geometry.image.top + 1 && geometry.image.bottom <= height, 'page controls and the image keep their order and fit within the viewport')
+      assert.ok(geometry.controls.bottom <= geometry.image.top + 1 && (geometry.image?.bottom ?? geometry.controls.bottom) <= height, 'page controls and the image keep their order and fit within the viewport')
       if (width < 1024) {
         const lineHeight = await page.locator('.written-record-text').evaluate(text => parseFloat(getComputedStyle(text).lineHeight))
-        assert.ok(height - geometry.image.bottom >= lineHeight * 3, 'single-column written mode leaves readable text below the sticky scan')
+        assert.ok(height - (geometry.image?.bottom ?? geometry.controls.bottom) >= lineHeight * 3, 'single-column written mode leaves readable text below the sticky scan')
       }
       assert.ok(geometry.scrollWidth <= width && !geometry.nestedSticky, `the written frame has no overflow or competing sticky children: ${width} ${JSON.stringify(geometry)}`)
       const tops = [geometry.controls.top, geometry.image.top]
@@ -420,7 +212,7 @@ const assertWrittenSticky = async (page) => {
       body.textContent = '新页的长记录正文，必须从第一条开始显示。'.repeat(800)
       card.append(body)
     })
-    await page.locator('.written-record-image').evaluate(image => {
+    await page.locator('.written-record-text').evaluate(image => {
       const media = document.createElement('img')
       media.dataset.writtenAsyncMedia = ''
       media.width = 240
@@ -481,7 +273,7 @@ const assertWrittenSticky = async (page) => {
   await page.getByRole('combobox', { name: '跳转书面页' }).click({ delay: 100 })
   await page.getByRole('option', { name: '第 2 页', exact: true }).click()
   await waitCards(page, 2)
-  await page.getByText('暂无对应扫描页', { exact: true }).waitFor()
+  assert.equal(await page.locator('.written-record-image').count(), 0, 'a page without an original has no scan column')
   await assertWrittenPageStart(page)
   await page.getByRole('listbox').waitFor({ state: 'detached' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -756,9 +548,9 @@ try {
     let dimensionRequestStarted
     const dimensionRequest = new Promise((resolve) => { dimensionRequestStarted = resolve })
     let rangeReads = 0
-    await quizContext.route('**/storage/v1/object/sign/**', async (route) => {
+    await quizContext.route('**/functions/v1/archive-media?**', async (route) => {
       const request = route.request()
-      if (request.method() !== 'GET' || !request.url().includes('images/quiz/test.png') || !request.headers().range) {
+      if (request.method() !== 'GET' || new URL(request.url()).searchParams.get('asset') !== 'images/quiz/test.png' || !request.headers().range) {
         await route.fallback()
         return
       }
@@ -777,7 +569,12 @@ try {
     await adminCheck
     await quiz.locator('.quiz-question-card').waitFor()
     await quiz.keyboard.type('lamian')
-    await dimensionRequest
+    let dimensionTimeout
+    try {
+      await Promise.race([dimensionRequest, new Promise((_, reject) => {
+        dimensionTimeout = setTimeout(() => reject(Error('Protected quiz image did not request dimensions through archive-media')), 15000)
+      })])
+    } finally { clearTimeout(dimensionTimeout) }
     await quiz.getByText('正在准备隐藏题库与图片尺寸').waitFor()
     const secretFilter = quiz.getByRole('button', { name: '???', exact: true })
     assert.equal(await secretFilter.isDisabled(), true, 'hidden questions stay unavailable while dimensions load')
@@ -935,894 +732,13 @@ try {
   await touch.locator('#record-r1').focus()
   await touch.keyboard.type('qibaishihuaxia')
   assert.equal(await touch.locator('#record-r3').count(), 0, 'normal session cannot unlock hidden records')
-  for (const route of ['', 'qb', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'games/', 'games/merge-qb/', 'materials/', 'map/', 'credits', 'search?q=正文', 'missing']) {
+  for (const route of ['', 'qb', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', 'missing']) {
     await touch.goto(origin + route)
     await touch.locator('main').waitFor()
     await touch.waitForFunction(() => !document.body.innerText.includes('正在打开档案') && !document.body.innerText.includes('正在准备页面插图') && !document.body.innerText.includes('正在验证访问权限'))
     assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `mobile ${route}`)
   }
   assert.notEqual(await touch.locator('main').evaluate((main) => getComputedStyle(main).userSelect), 'none', 'other pages retain text selection')
-  await touch.goto(origin + 'games')
-  await touch.getByRole('link', { name: '合成大QB' }).tap()
-  await touch.waitForURL(/games\/merge-qb\/?$/)
-  const touchBoard = touch.getByRole('button', { name: /合成大QB游戏区域/ })
-  await touchBoard.waitFor()
-  await touch.locator('.merge-qb-next img').waitFor()
-  const fitsMobileGame = async (size) => {
-    // Viewport emulation updates container/viewport units across resize frames.
-    await touch.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    const geometry = await touch.evaluate(() => {
-      const arena = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-      const toolbarElement = document.querySelector('.merge-qb-toolbar')
-      const toolbar = toolbarElement.getBoundingClientRect()
-      const main = document.querySelector('main')
-      const title = toolbarElement.querySelector('.merge-qb-title').getBoundingClientRect()
-      const restart = toolbarElement.querySelector('.merge-qb-actions button[aria-label="重新开始"]')?.getBoundingClientRect()
-      const score = toolbarElement.querySelector('.merge-qb-score').getBoundingClientRect()
-      const next = toolbarElement.querySelector('.merge-qb-next').getBoundingClientRect()
-      return { arena: [arena.top, arena.bottom, arena.width, arena.height, arena.left, arena.right], toolbar: [toolbar.top, toolbar.bottom], viewport: [innerWidth, innerHeight], scroll: [document.documentElement.scrollWidth, document.documentElement.scrollHeight], overflow: getComputedStyle(main).overflowY, controls: [title.right, restart?.left, restart?.right, score.left, score.right, next.left] }
-    })
-    assert.ok(geometry.toolbar[1] < geometry.arena[0] && geometry.arena[1] <= geometry.viewport[1] + 1 && geometry.scroll[1] <= geometry.viewport[1] + 1 && geometry.scroll[0] <= geometry.viewport[0] + 1 && geometry.overflow === 'hidden' && Math.abs(geometry.arena[2] / geometry.arena[3] - 360 / 560) < 0.01, `mobile game fits without scrolling at ${size}: ${JSON.stringify(geometry)}`)
-    assert.ok(geometry.arena[4] >= 8 && geometry.viewport[0] - geometry.arena[5] >= 8 && Math.abs(geometry.arena[4] - (geometry.viewport[0] - geometry.arena[5])) < 2, `mobile arena has symmetric side space at ${size}: ${JSON.stringify(geometry)}`)
-    assert.ok(geometry.controls[0] <= geometry.controls[1] && geometry.controls[2] <= geometry.controls[3] && geometry.controls[5] > geometry.controls[4], `mobile title, restart, score and next remain separated at ${size}: ${JSON.stringify(geometry)}`)
-  }
-  await fitsMobileGame('390×844')
-  for (const width of [320, 375, 390, 430]) {
-    for (const height of [568, 844]) {
-      await touch.setViewportSize({ width, height })
-      await touch.waitForTimeout(100)
-      await fitsMobileGame(`${width}×${height}`)
-      assert.ok(await touch.locator('.merge-qb-toolbar').evaluate((toolbar) => {
-        const style = getComputedStyle(toolbar)
-        const elements = [...toolbar.querySelectorAll('a, button, h1, .merge-qb-score > span, .merge-qb-next > span, .merge-qb-next-preview')]
-          .filter((element) => element.getBoundingClientRect().width > 0)
-        const centre = (rect) => (rect.top + rect.bottom) / 2
-        const bar = toolbar.getBoundingClientRect()
-        return style.flexWrap === 'nowrap' && elements.every((element) => {
-          const rect = element.getBoundingClientRect()
-          return Math.abs(centre(rect) - centre(bar)) < 2 && getComputedStyle(element).whiteSpace === 'nowrap' && rect.left >= bar.left && rect.right <= bar.right
-        }) && parseFloat(style.paddingTop) === 12 && parseFloat(style.paddingBottom) === 12
-      }), 'mobile toolbar controls and both label/value pairs remain centred on one line')
-      assert.equal(await touch.locator('.merge-qb-title').evaluate((node) => {
-        const style = getComputedStyle(node)
-        return style.userSelect || style.getPropertyValue('-webkit-user-select')
-      }), 'none')
-      assert.ok(await touch.locator('.merge-qb-stage img').evaluateAll((images) => images.every((image) => !image.draggable)))
-      assert.ok(await touch.locator('.merge-qb-mobile-restart').evaluate((button) =>
-        button.getBoundingClientRect().width >= 40 && button.getBoundingClientRect().height === 32),
-        'responsive restart preserves a usable button area and its existing height')
-    }
-  }
-  await touch.setViewportSize({ width: 390, height: 844 })
-  await touch.waitForTimeout(100)
-  assert.equal(await touch.locator('.app-topbar').isVisible(), false, 'mobile game uses only its own top bar')
-  assert.ok(await touch.locator('.merge-qb-toolbar').evaluate((toolbar) => toolbar.getBoundingClientRect().top < 1), 'mobile game toolbar starts at the top of the viewport')
-  assert.equal(await touch.getByRole('button', { name: '重新开始' }).isVisible(), true)
-  assert.equal(await touch.getByRole('button', { name: '全屏游玩' }).count(), 0, 'mobile game hides its fullscreen button')
-  assert.equal(await touch.getByRole('button', { name: '进入全屏' }).count(), 0, 'mobile game hides the shell fullscreen button')
-  assert.ok(await touch.evaluate(() => document.querySelector('.merge-qb-score').getBoundingClientRect().right <= document.querySelector('.merge-qb-next').getBoundingClientRect().left), 'mobile score precedes the next preview in one row')
-  assert.equal(await touch.locator('.merge-qb-sequence').isVisible(), false, 'mobile size sequence takes no space')
-  await touch.screenshot({ path: '/tmp/class-merge-qb-mobile.png', fullPage: true })
-  assert.equal(await touch.getByRole('button', { name: '放下当前 QB' }).count(), 0)
-  await touchBoard.tap()
-  await touch.waitForTimeout(600)
-  await touchBoard.tap()
-  await touch.waitForFunction(() => document.querySelector('.merge-qb-score strong')?.textContent === '3')
-  await touch.getByRole('button', { name: '重新开始' }).tap()
-  await touch.getByRole('alertdialog').waitFor()
-  assert.equal(await touch.locator('.merge-qb-score strong').innerText(), '3', 'opening restart confirmation preserves the score')
-  await touch.getByRole('button', { name: '取消' }).tap()
-  assert.equal(await touch.locator('.merge-qb-score strong').innerText(), '3', 'canceling restart preserves the game')
-  await touch.getByRole('button', { name: '重新开始' }).tap()
-  await touch.getByRole('alertdialog').getByRole('button', { name: '重新开始' }).tap()
-  assert.equal(await touch.locator('.merge-qb-score strong').innerText(), '0', 'mobile restart uses the existing reset path')
-  await touch.setViewportSize({ width: 320, height: 844 })
-  assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'game fits a narrow phone')
-  await fitsMobileGame('320×844')
-  await touch.evaluate(async (base) => {
-    const { MergeQbGame } = await import(base + 'src/features/games/merge-qb/game.ts')
-    const step = MergeQbGame.prototype.step
-    MergeQbGame.prototype.step = function () {
-      window.__mobileMergeGame = this
-      step.call(this)
-    }
-  }, origin)
-  await touch.waitForFunction(() => window.__mobileMergeGame)
-  await touch.evaluate(() => document.fonts.ready)
-  const inputBurst = await touch.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
-    const canvas = document.querySelector('.merge-qb-arena canvas')
-    const bounds = canvas.getBoundingClientRect()
-    const readBounds = canvas.getBoundingClientRect.bind(canvas)
-    let reads = 0, publishes = 0
-    canvas.getBoundingClientRect = () => { reads++; return readBounds() }
-    const game = window.__mobileMergeGame
-    const onChange = game.onChange
-    game.onChange = snapshot => { publishes++; onChange(snapshot) }
-    const count = [...game.objects].length
-    const capture = canvas.setPointerCapture
-    canvas.setPointerCapture = () => { }
-    try {
-      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 71, pointerType: 'touch', clientX: bounds.left + bounds.width / 2 }))
-      for (let index = 0; index < 100; index++)
-        canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 71, pointerType: 'touch', clientX: bounds.left + bounds.width * (index + 1) * 0.8 / 100 }))
-      const aim = game.targetX
-      const updatesDuringDrag = publishes
-      canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 71, pointerType: 'touch', clientX: bounds.left + bounds.width / 2 }))
-      resolve({ reads, updatesDuringDrag, aim, drops: [...game.objects].length - count })
-    } finally {
-      delete canvas.getBoundingClientRect
-      canvas.setPointerCapture = capture
-      game.onChange = onChange
-    }
-  })))
-  assert.ok(inputBurst.reads <= 1, 'a touch event burst reads canvas layout only once per frame')
-  assert.equal(inputBurst.updatesDuringDrag, 0, 'touch dragging publishes no React UI updates')
-  assert.ok(Math.abs(inputBurst.aim - 288) < 1e-9, 'the last move takes effect immediately without losing events')
-  assert.equal(inputBurst.drops, 1, 'touch release drops exactly once')
-  for (const width of [280, 320, 375, 390, 430]) {
-    await touch.setViewportSize({ width, height: 844 })
-    await touch.waitForTimeout(100)
-    let arenaLayout
-    let toolbarLayout
-    for (const score of [0, 1, 12, 123, 1234, 12345]) {
-      await touch.evaluate((score) => { window.__mobileMergeGame.score = score; window.__mobileMergeGame.publish() }, score)
-      await touch.waitForFunction((score) => document.querySelector('.merge-qb-score strong')?.textContent === String(score), score)
-      await fitsMobileGame(`${width}×844 score ${score}`)
-      assert.ok(await touch.locator('.merge-qb-score-anchor').evaluate(value => {
-        const anchor = value.getBoundingClientRect()
-        const digits = value.querySelector('strong').getBoundingClientRect()
-        return Math.abs(digits.left - anchor.left) < 0.1 && Math.abs(digits.right - anchor.right) < 0.1
-      }), 'the score anchor always fits the actual digits')
-      const toolbar = await touch.evaluate(() => ['.merge-qb-mobile-restart', '.merge-qb-score-value', '.merge-qb-next'].map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()))
-      if (toolbarLayout) assert.deepEqual(toolbar, toolbarLayout, 'restart, the five-digit slot and Next stay in place as the score grows')
-      toolbarLayout = toolbar
-      const arena = await touch.locator('.merge-qb-arena').boundingBox()
-      if (arenaLayout) assert.deepEqual(arena, arenaLayout, 'score growth does not resize the arena')
-      arenaLayout = arena
-    }
-    const mobileShift = await touch.evaluate(async () => {
-      const toolbar = document.querySelector('.merge-qb-toolbar')
-      const bounds = () => ['.merge-qb-mobile-restart', '.merge-qb-score', '.merge-qb-next', '.merge-qb-arena'].map(selector => document.querySelector(selector).getBoundingClientRect().toJSON())
-      const shifted = bounds()
-      toolbar.style.setProperty('--toolbar-control-shift', '0px')
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      const unshifted = bounds()
-      toolbar.style.removeProperty('--toolbar-control-shift')
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      return { shifted, unshifted }
-    })
-    assert.ok(mobileShift.shifted[0].left > mobileShift.unshifted[0].left && mobileShift.shifted[1].left > mobileShift.unshifted[1].left, `restart and the whole score area move right together at ${width}: ${JSON.stringify(mobileShift)}`)
-    assert.ok(Math.abs(mobileShift.shifted[2].left - mobileShift.unshifted[2].left) < 0.1 && Math.abs(mobileShift.shifted[2].width - mobileShift.unshifted[2].width) < 0.1, 'the spacing change keeps Next in place')
-    assert.deepEqual(mobileShift.shifted[3], mobileShift.unshifted[3], 'the spacing change preserves the arena size')
-    for (let index = 0; index < 5; index++) {
-      await touch.evaluate(async ({ index, base }) => {
-        const { QB_LEVELS } = await import(base + 'src/features/games/merge-qb/levels.ts')
-        window.__mobileMergeGame.next = QB_LEVELS[index]
-        window.__mobileMergeGame.publish()
-      }, { index, base: origin })
-      await touch.waitForFunction((index) => {
-        const image = document.querySelector('.merge-qb-next img')
-        return image?.alt === ['一级 QB', '二级 QB', '三级 QB', '四级 QB', '五级 QB'][index] && image.complete && image.naturalWidth > 0
-      }, index)
-      assert.ok(await touch.locator('.merge-qb-next img').evaluate((image) => {
-        const rect = image.getBoundingClientRect()
-        return Math.abs(rect.width / rect.height - image.naturalWidth / image.naturalHeight) < 0.01
-      }), 'each mobile Next image preserves the source aspect ratio')
-      await fitsMobileGame(`${width}×844 next level ${index + 1}`)
-    }
-    await touch.evaluate(() => { window.__mobileMergeGame.danger = 'game-over'; window.__mobileMergeGame.publish() })
-    await touch.locator('.merge-qb-game-over-label').waitFor()
-    await fitsMobileGame(`${width}×844 game over with seven digits`)
-    await touch.evaluate(() => { window.__mobileMergeGame.danger = 'normal'; window.__mobileMergeGame.publish() })
-  }
-  await touch.setViewportSize({ width: 320, height: 844 })
-  await touch.evaluate(() => {
-    window.__mobileMergeGame.score = 99999
-    window.__mobileMergeGame.publish()
-  })
-  await fitsMobileGame('320×844 with long score')
-  await touch.getByRole('button', { name: '重新开始' }).tap()
-  await touch.getByRole('alertdialog').getByRole('button', { name: '重新开始' }).tap()
-  assert.ok(Number(await touch.locator('.merge-qb-toolbar strong[aria-live="polite"]').innerText()) >= 0)
-  await touch.setViewportSize({ width: 320, height: 568 })
-  await touch.waitForTimeout(100)
-  await fitsMobileGame('320×568')
-  await touch.setViewportSize({ width: 390, height: 568 })
-  await touch.waitForTimeout(100)
-  await fitsMobileGame('390×568')
-  await touch.screenshot({ path: '/tmp/class-merge-qb-mobile-short.png' })
-  await touch.evaluate(() => {
-    window.__mobileMergeGame.danger = 'game-over'
-    window.__mobileMergeGame.publish()
-  })
-  const mobileGameOver = touch.locator('.merge-qb-game-over-label')
-  await mobileGameOver.waitFor()
-  await fitsMobileGame('390×568 game over')
-  assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'mobile game over title does not overflow')
-  assert.ok(await touch.evaluate(() => {
-    const title = document.querySelector('.merge-qb-game-over-label').getBoundingClientRect()
-    const share = document.querySelector('.merge-qb-share-mobile').getBoundingClientRect()
-    return share.left >= title.right && Math.abs((share.top + share.bottom - title.top - title.bottom) / 2) < 2
-  }), 'mobile share icon sits beside the game-over title')
-  await touch.screenshot({ path: '/tmp/class-merge-qb-game-over-mobile.png' })
-  await touch.getByRole('button', { name: '分享游戏结果' }).tap()
-  await touch.getByRole('dialog', { name: '分享本局结果' }).waitFor()
-  await touch.locator('.merge-qb-share-preview').waitFor()
-  await touch.waitForFunction(() => document.querySelector('.merge-qb-share-preview')?.naturalWidth > 0)
-  assert.deepEqual(await touch.locator('.merge-qb-share-preview').evaluate((img) => [img.naturalWidth, img.naturalHeight]), [1080, 1900], 'share preview is a separate high-resolution game image')
-  await touch.getByRole('dialog', { name: '分享本局结果' }).getByRole('button', { name: '取消' }).tap()
-  await mobileGameOver.tap()
-  await touch.getByRole('alertdialog').waitFor()
-  assert.equal(await touch.locator('.merge-qb-arena').isDisabled(), true, 'replay confirmation does not restart prematurely')
-  await touch.getByRole('alertdialog').getByRole('button', { name: '再来一局' }).tap()
-  assert.equal(await touchBoard.isDisabled(), false, 'mobile game over restart restores play')
-  await touch.getByRole('button', { name: '返回游戏库' }).tap()
-  await touch.getByRole('alertdialog').getByRole('button', { name: '取消' }).tap()
-  assert.match(touch.url(), /games\/merge-qb\/?$/, 'canceling exit stays in the game')
-  await touch.getByRole('button', { name: '返回游戏库' }).tap()
-  await touch.getByRole('alertdialog').getByRole('button', { name: '退出游戏' }).tap()
-  await touch.waitForURL(/games\/?$/)
-  await mobile.close()
-  {
-    const gameContext = await contextFor()
-    await gameContext.addInitScript(() => { Math.random = () => 0 })
-    const gamePage = await gameContext.newPage()
-    await gamePage.goto(origin + 'records')
-    await waitCards(gamePage, 4)
-    assert.equal(
-      await gamePage.locator('.app-sidebar-navigation a[href$="/games"]').count(),
-      0,
-      'games must stay hidden from sidebar navigation',
-    )
-    await gamePage.goto(origin + 'games')
-    await gamePage.waitForURL(/games\/?$/)
-    const gameCard = gamePage.getByRole('link', { name: '合成大QB', exact: true })
-    assert.equal(await gameCard.locator('[data-slot="card-title"]').innerText(), '合成大QB')
-    assert.equal(await gameCard.locator('[data-slot="card-description"], [data-slot="card-content"]').count(), 0)
-    assert.equal(await gamePage.getByText('选一个小游戏，随时开始。').count(), 0)
-    assert.ok(await gameCard.evaluate((link) => {
-      const icon = link.querySelector('[data-slot="card-header"] svg').getBoundingClientRect()
-      const title = link.querySelector('[data-slot="card-title"]').getBoundingClientRect()
-      const bounds = link.getBoundingClientRect()
-      return title.left > icon.right && title.right <= bounds.right && bounds.width >= 150 && bounds.width < 200
-    }), 'compact game entry places its name beside the icon')
-    const idleCardColor = await gameCard.locator('[data-slot="card"]').evaluate((card) => getComputedStyle(card).backgroundColor)
-    await gameCard.hover()
-    if (await gamePage.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches))
-      await gamePage.waitForFunction((idle) => {
-        const card = document.querySelector('a.app-interactive-card [data-slot="card"]')
-        return card && getComputedStyle(card).backgroundColor !== idle
-      }, idleCardColor)
-    await gamePage.keyboard.press('Tab')
-    await gameCard.focus()
-    await gamePage.waitForFunction(() => {
-      const link = document.querySelector('a.app-interactive-card')
-      return link && getComputedStyle(link).boxShadow !== 'none'
-    })
-    await gamePage.screenshot({ path: '/tmp/class-merge-qb-game-list.png' })
-    const firstImageRoute = '**/storage/v1/object/sign/**/images/games/merge-qb/01.png*'
-    let releaseFirstImage
-    const firstImageGate = new Promise(resolve => { releaseFirstImage = resolve })
-    await gameContext.route(firstImageRoute, async route => {
-      if (route.request().method() !== 'GET') return route.fallback()
-      await firstImageGate
-      return route.fallback()
-    })
-    await gamePage.keyboard.press('Enter')
-    await gamePage.waitForURL(/games\/merge-qb\/?$/)
-    const gameLevels = (await vite.ssrLoadModule('/src/features/games/merge-qb/levels.ts')).QB_LEVELS
-    const board = gamePage.getByRole('button', { name: /合成大QB游戏区域/ })
-    await board.waitFor()
-    const firstIcon = gamePage.locator('.merge-qb-level[data-level-id="01"] .merge-qb-level-icon')
-    await firstIcon.waitFor()
-    await gamePage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    assert.ok(await firstIcon.locator('.merge-qb-locked').evaluate(placeholder => {
-      const style = getComputedStyle(placeholder)
-      const bounds = placeholder.getBoundingClientRect()
-      return placeholder.textContent.trim() === '?' && style.borderTopStyle === 'dashed' &&
-        style.borderRadius === '50%' && bounds.width === 36 && bounds.height === 36 &&
-        style.visibility === 'visible' && style.opacity === '1'
-    }), 'even the known first QB keeps the dashed question mark until its image loads')
-    assert.equal(await firstIcon.locator('img').count(), 0, 'pending private images never render a blank or broken img')
-    assert.match(await gamePage.locator('.merge-qb-level[data-level-id="01"]').getAttribute('aria-label'), /一级 QB/)
-    const firstIconBeforeLoad = await firstIcon.boundingBox()
-    releaseFirstImage()
-    await gamePage.waitForFunction(() => document.querySelector('.merge-qb-level:first-child .merge-qb-level-icon')?.dataset.ready === 'true')
-    await firstIcon.locator('.merge-qb-locked').waitFor({ state: 'hidden' })
-    assert.deepEqual(await firstIcon.boundingBox(), firstIconBeforeLoad, 'loading the first QB preserves its complete slot geometry')
-    await gameContext.unroute(firstImageRoute)
-    assert.equal(await gamePage.locator('.merge-qb-level img').count(), 1, 'only level one is revealed at the start')
-    assert.equal(await gamePage.locator('.merge-qb-sequence .merge-qb-level-icon:not([data-ready="true"]) .merge-qb-locked').count(), 10)
-    assert.equal(await gamePage.locator('.merge-qb-sequence .merge-qb-level-icon:not([data-ready="true"]) .merge-qb-locked').first().innerText(), '?')
-    assert.match(await gamePage.locator('.merge-qb-next img').getAttribute('src'), /^blob:/)
-    if (!process.env.CLASS_RECORD_PREVIEW) {
-      await checkQbColliders(gamePage)
-      await checkQbPresentation(gamePage)
-    }
-    await gamePage.emulateMedia({ reducedMotion: 'no-preference' })
-    const warningLine = board.locator('.merge-qb-warning-line')
-    assert.equal(await warningLine.count(), 1, 'one warning line is always present')
-    const normalLineColor = await warningLine.evaluate((line) => getComputedStyle(line).borderTopColor)
-    await board.evaluate((arena) => { arena.dataset.danger = 'near' })
-    assert.notEqual(await warningLine.evaluate((line) => getComputedStyle(line).borderTopColor), normalLineColor, 'the original line turns red near danger')
-    assert.notEqual(await warningLine.evaluate((line) => getComputedStyle(line).animationName), 'none', 'near danger animates the line')
-    await board.evaluate((arena) => { arena.dataset.danger = 'pending' })
-    assert.notEqual(await warningLine.evaluate((line) => getComputedStyle(line).animationName), 'none', 'the pending period keeps warning on the original line')
-    assert.equal(await board.evaluate((arena) => getComputedStyle(arena).animationName), 'none', 'the arena does not flash before the countdown')
-    await board.evaluate((arena) => { arena.dataset.danger = 'countdown' })
-    assert.notEqual(await board.evaluate((arena) => getComputedStyle(arena).animationName), 'none', 'countdown animates the arena')
-    assert.equal(await warningLine.evaluate((line) => getComputedStyle(line).animationName), 'none', 'countdown does not add a second line animation')
-    await board.evaluate((arena) => { arena.dataset.danger = 'normal' })
-    assert.equal(await board.evaluate((arena) => getComputedStyle(arena).animationName), 'none', 'danger animation clears when safe')
-    assert.equal(await warningLine.evaluate((line) => getComputedStyle(line).borderTopColor), normalLineColor)
-    await gamePage.emulateMedia({ reducedMotion: 'reduce' })
-    const score = gamePage.locator('.merge-qb-toolbar strong[aria-live="polite"]')
-    const fitGame = async (height) => {
-      await gamePage.waitForFunction(
-        (viewport) => innerWidth === viewport.width && innerHeight === viewport.height,
-        gamePage.viewportSize(),
-      )
-      await gamePage.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-      await gamePage.waitForFunction(
-        (height) => document.querySelector('.merge-qb-arena')?.getBoundingClientRect().bottom <= height + 1,
-        height,
-      )
-      await gamePage.waitForFunction((expected) => {
-        const canvas = document.querySelector('.merge-qb-arena canvas')
-        const preview = document.querySelector('.merge-qb-next img')
-        return canvas && preview && Math.abs(preview.getBoundingClientRect().width - canvas.getBoundingClientRect().width * expected / 360) < 1
-      }, gameLevels[0].visualSize.width)
-      const geometry = await gamePage.evaluate((firstVisualWidth) => {
-        const arena = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-        const canvas = document.querySelector('.merge-qb-arena canvas').getBoundingClientRect()
-        const sequence = document.querySelector('.merge-qb-sequence').getBoundingClientRect()
-        const sidebar = document.querySelector('.merge-qb-toolbar').getBoundingClientRect()
-        const actions = document.querySelector('.merge-qb-actions').getBoundingClientRect()
-        const nextBox = document.querySelector('.merge-qb-next').getBoundingClientRect()
-        const scoreBox = document.querySelector('.merge-qb-score').getBoundingClientRect()
-        const main = document.querySelector('main').getBoundingClientRect()
-        const scoreLabel = document.querySelector('.merge-qb-score span').getBoundingClientRect()
-        const nextLabel = document.querySelector('.merge-qb-next span').getBoundingClientRect()
-        const scoreValue = document.querySelector('.merge-qb-score strong').getBoundingClientRect()
-        const nextPreview = document.querySelector('.merge-qb-next img').getBoundingClientRect()
-        const levels = [...document.querySelectorAll('.merge-qb-level')].map((node) => node.getBoundingClientRect())
-        const controls = ['返回游戏库', '重新开始', '全屏游玩'].map((name) => [...document.querySelectorAll(`[aria-label="${name}"]`)].map((node) => node.getBoundingClientRect()).find((rect) => rect.width > 0)).filter(Boolean)
-        return {
-          bottom: Math.max(arena.bottom, sequence.bottom),
-          ratio: arena.width / arena.height,
-          sidebarRightOfArena: sidebar.left >= arena.right,
-          overflow: document.documentElement.scrollWidth > innerWidth + 1,
-          groupCenterOffset: Math.abs((arena.left + sidebar.right - main.left - main.right) / 2),
-          gap: sidebar.left - arena.right,
-          topOffset: Math.abs(sidebar.top - arena.top),
-          bottomOffset: Math.abs(sidebar.bottom - arena.bottom),
-          sectionOrder: actions.bottom < nextBox.top && nextBox.bottom < scoreBox.top && scoreBox.bottom < sequence.top,
-          centerOffsets: [scoreLabel, nextLabel, scoreValue, nextPreview, sequence].map((rect) => Math.abs((rect.left + rect.right - sidebar.left - sidebar.right) / 2)),
-          nextSizeError: Math.abs(nextPreview.width - canvas.width * firstVisualWidth / 360),
-          nodeSizes: levels.map((rect) => [rect.width, rect.height]),
-          controlSizes: controls.map((rect) => rect && [rect.width, rect.height]),
-        }
-      }, gameLevels[0].visualSize.width)
-      assert.ok(geometry.bottom <= height + 1, `game is fully visible at ${height}px viewport height: ${JSON.stringify(geometry)}`)
-      assert.ok(Math.abs(geometry.ratio - 360 / 560) < 0.01, 'render scale keeps the physics aspect ratio')
-      assert.equal(geometry.sidebarRightOfArena, true, 'desktop status stays beside the game arena')
-      assert.equal(geometry.overflow, false)
-      assert.ok(geometry.groupCenterOffset < 2, `the arena and sidebar center together: ${JSON.stringify(geometry)}`)
-      assert.ok(geometry.gap >= 10 && geometry.gap <= 16, 'desktop arena and controls stay closely grouped')
-      assert.ok(geometry.topOffset < 1 && geometry.bottomOffset < 1, `desktop controls fill the arena height: ${JSON.stringify(geometry)}`)
-      assert.ok(geometry.sectionOrder, 'controls, next preview, score and sequence appear in that order')
-      assert.ok(geometry.centerOffsets.every((offset) => offset < 2), 'the three information areas share the sidebar center')
-      assert.ok(geometry.nextSizeError < 1, `next preview matches the level one game diameter: ${JSON.stringify(geometry)}`)
-      assert.ok(geometry.nodeSizes.every(([width, height]) => width === geometry.nodeSizes[0][0] && height === geometry.nodeSizes[0][1]), 'all sequence nodes keep the same slot size')
-      assert.ok(geometry.controlSizes.every(([width, height]) => width === geometry.controlSizes[0][0] && height === geometry.controlSizes[0][1]), 'toolbar icon buttons share one hit target size')
-    }
-    await fitGame(900)
-    assert.equal(await gamePage.locator('.merge-qb-toolbar').evaluate((toolbar) => getComputedStyle(toolbar).borderTopStyle), 'dashed', 'the right game controls have a dashed separating border')
-    assert.ok(await gamePage.locator('.merge-qb-next, .merge-qb-score, .merge-qb-sequence').evaluateAll((sections) => sections.every((section) => getComputedStyle(section).borderTopStyle === 'dashed')), 'all four sidebar areas have dashed separators')
-    assert.equal(await gamePage.locator('.merge-qb-sequence').getByText('QB大小顺序').count(), 0, 'the gallery has no visible title')
-    assert.ok(await gamePage.locator('.merge-qb-level[data-level-id]').last().locator('.merge-qb-level-icon').evaluate((icon) => icon.getBoundingClientRect().width >= 36), 'the level gallery icons are legible')
-    assert.ok(await gamePage.locator('.merge-qb-sequence').evaluate((sequence) => {
-      const rows = [...sequence.querySelectorAll('.merge-qb-sequence-row')]
-      const turns = [...sequence.querySelectorAll('.merge-qb-sequence-turn')]
-      if (turns.length !== rows.length - 1) return false
-      const firstTwo = [...rows[0].querySelectorAll('.merge-qb-level[data-level-id]')].slice(0, 2).map((level) => level.getBoundingClientRect())
-      const columnGap = Math.abs((firstTwo[1].left + firstTwo[1].right - firstTwo[0].left - firstTwo[0].right) / 2)
-      return rows.every((row, index) => {
-        const levels = [...row.querySelectorAll('.merge-qb-level[data-level-id]')]
-        const arrows = [...row.querySelectorAll('.merge-qb-sequence-arrow')].filter((arrow) => arrow.querySelector('svg'))
-        const centers = levels.map((level) => { const rect = level.getBoundingClientRect(); return (rect.left + rect.right) / 2 })
-        const direction = index % 2 === 0 ? 1 : -1
-        if (!centers.slice(1).every((center, position) => (center - centers[position]) * direction > 0)) return false
-        if (!centers.slice(1).every((center, position) => Math.abs(Math.abs(center - centers[position]) - columnGap) < 1)) return false
-        if (arrows.length !== levels.length - 1 || !arrows.every((arrow) => arrow.querySelector(direction === 1 ? '.lucide-arrow-right' : '.lucide-arrow-left'))) return false
-        if (index === rows.length - 1) return true
-        const turn = turns[index].querySelector('svg').getBoundingClientRect()
-        const next = rows[index + 1].querySelector('.merge-qb-level[data-level-id]').getBoundingClientRect()
-        return Math.abs((turn.left + turn.right - 2 * centers.at(-1)) / 2) < 1 && Math.abs((next.left + next.right - 2 * centers.at(-1)) / 2) < 1
-      })
-    }), 'every row and turn arrow follows the continuous snake path')
-    const levelTwoBefore = await gamePage.locator('.merge-qb-level[data-level-id]').nth(1).boundingBox()
-    await gamePage.setViewportSize({ width: 1366, height: 768 })
-    await fitGame(768)
-    await gamePage.setViewportSize({ width: 960, height: 900 })
-    await fitGame(900)
-    await gamePage.setViewportSize({ width: 820, height: 900 })
-    assert.ok(await gamePage.evaluate(() => {
-      const arena = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-      const sidebar = document.querySelector('.merge-qb-toolbar').getBoundingClientRect()
-      return sidebar.top >= arena.bottom && document.documentElement.scrollWidth <= innerWidth + 1
-    }), 'narrow layouts stack without horizontal overflow')
-    await gamePage.setViewportSize({ width: 1280, height: 900 })
-    await fitGame(900)
-    if (!process.env.CLASS_RECORD_PREVIEW) {
-      assert.deepEqual(
-        await gamePage.locator('.merge-qb-level[data-level-id]').evaluateAll((items) => items.map((item) => item.dataset.levelId)),
-        gameLevels.slice(0, -1).map((level) => level.id),
-        'the secret level has no initial sequence entry',
-      )
-    }
-    await gamePage.screenshot({ path: '/tmp/class-merge-qb-desktop.png', fullPage: true })
-    const boardBox = await board.boundingBox()
-    await gamePage.mouse.move(boardBox.x + boardBox.width / 2, boardBox.y + boardBox.height / 2)
-    await gamePage.mouse.down()
-    await gamePage.waitForTimeout(150)
-    const pressedBox = await board.evaluate((arena) => {
-      const box = arena.getBoundingClientRect()
-      return { x: box.x, y: box.y, width: box.width, height: box.height }
-    })
-    for (const dimension of ['x', 'y', 'width', 'height'])
-      assert.ok(Math.abs(pressedBox[dimension] - boardBox[dimension]) < 0.5, `pressing the board keeps ${dimension} stable`)
-    await gamePage.mouse.up()
-    await gamePage.getByRole('button', { name: '重新开始' }).click()
-    await gamePage.getByRole('alertdialog').getByRole('button', { name: '重新开始' }).click()
-    await board.click()
-    await gamePage.waitForTimeout(600)
-    await board.click()
-    await gamePage.waitForFunction(() => document.querySelector('.merge-qb-toolbar strong')?.textContent === '3')
-    await gamePage.waitForFunction(() => document.querySelector('.merge-qb-level[data-level-id="02"] .merge-qb-level-icon')?.dataset.ready === 'true')
-    assert.equal(await gamePage.locator('.merge-qb-level img').count(), 2, 'merging level one reveals level two')
-    assert.equal(await gamePage.locator('.merge-qb-sequence .merge-qb-level-icon:not([data-ready="true"]) .merge-qb-locked').count(), 9)
-    const levelTwoAfter = await gamePage.locator('.merge-qb-level[data-level-id]').nth(1).boundingBox()
-    assert.deepEqual(levelTwoAfter, levelTwoBefore, 'unlocking a level does not move its gallery slot')
-    // Chromium rejects window-bound changes while its window is fullscreen.
-    await gamePage.setViewportSize({ width: 1024, height: 768 })
-    await fitGame(768)
-    assert.equal(await score.innerText(), '3', 'viewport resize retains the game state')
-    if (await gamePage.evaluate(() => document.fullscreenEnabled)) {
-      const nextBeforeFullscreen = await gamePage.locator('.merge-qb-next img').getAttribute('src')
-      await gamePage.evaluate(() => { window.__mergeCanvas = document.querySelector('.merge-qb-arena canvas') })
-      await gamePage.getByRole('button', { name: '全屏游玩' }).click()
-      await gamePage.waitForFunction(() => document.fullscreenElement?.classList.contains('merge-qb-stage'))
-      await gamePage.waitForFunction(() => {
-        const arena = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-        const sidebar = document.querySelector('.merge-qb-toolbar').getBoundingClientRect()
-        return Math.abs((arena.left + sidebar.right - innerWidth) / 2) < 2
-      })
-      assert.equal(await gamePage.locator('.merge-qb-stage').getByRole('button', { name: '返回游戏库' }).isVisible(), true)
-      assert.equal(await gamePage.locator('.merge-qb-stage').getByRole('heading', { name: '合成大QB' }).isVisible(), true)
-      assert.equal(await gamePage.evaluate(() => {
-        const arena = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-        const sidebar = document.querySelector('.merge-qb-toolbar').getBoundingClientRect()
-        const actions = document.querySelector('.merge-qb-actions').getBoundingClientRect()
-        const next = document.querySelector('.merge-qb-next').getBoundingClientRect()
-        const score = document.querySelector('.merge-qb-score').getBoundingClientRect()
-        const sequence = document.querySelector('.merge-qb-sequence').getBoundingClientRect()
-        return sidebar.left >= arena.right && Math.abs(sidebar.top - arena.top) < 1 && Math.abs(sidebar.bottom - arena.bottom) < 1 && actions.bottom < next.top && next.bottom < score.top && score.bottom < sequence.top
-      }), true, 'fullscreen keeps all game controls distributed beside the arena')
-      const fullscreenCenter = await gamePage.evaluate(() => {
-        const arena = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-        const sidebar = document.querySelector('.merge-qb-toolbar').getBoundingClientRect()
-        return { arenaLeft: arena.left, arenaRight: arena.right, sidebarLeft: sidebar.left, sidebarRight: sidebar.right, viewportWidth: innerWidth }
-      })
-      assert.ok(Math.abs((fullscreenCenter.arenaLeft + fullscreenCenter.sidebarRight - fullscreenCenter.viewportWidth) / 2) < 2, `fullscreen centers the arena and controls together: ${JSON.stringify(fullscreenCenter)}`)
-      assert.equal(await score.innerText(), '3', 'entering fullscreen retains the score')
-      assert.equal(await gamePage.locator('.merge-qb-next img').getAttribute('src'), nextBeforeFullscreen)
-      assert.equal(await gamePage.evaluate(() => document.querySelector('.merge-qb-arena canvas') === window.__mergeCanvas), true, 'fullscreen keeps the same canvas')
-      assert.equal(await gamePage.evaluate(() => document.fullscreenElement.querySelector('.app-sidebar, .app-topbar')), null)
-      await gamePage.screenshot({ path: '/tmp/class-merge-qb-fullscreen.png' })
-      assert.ok(await gamePage.evaluate(() => {
-        const rect = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-        return Math.abs(rect.width / rect.height - 360 / 560) < 0.01
-      }), 'fullscreen keeps canvas proportions')
-      await gamePage.keyboard.press('Escape')
-      await gamePage.waitForFunction(() => document.fullscreenElement === null)
-      assert.equal(await score.innerText(), '3', 'Esc retains the game state')
-      await gamePage.getByRole('button', { name: '全屏游玩' }).click()
-      await gamePage.waitForFunction(() => document.fullscreenElement?.classList.contains('merge-qb-stage'))
-      await gamePage.waitForFunction(() => {
-        const rect = document.querySelector('.merge-qb-arena').getBoundingClientRect()
-        return Math.abs(rect.width / rect.height - 360 / 560) < 0.01
-      })
-      assert.equal(await score.innerText(), '3', 'resized fullscreen retains the game state')
-      await gamePage.locator('.merge-qb-stage').getByRole('button', { name: '退出全屏' }).click()
-      await gamePage.waitForFunction(() => document.fullscreenElement === null)
-      assert.equal(await score.innerText(), '3', 'the exit control retains the game state')
-      assert.equal(await gamePage.evaluate(() => document.querySelector('.merge-qb-arena canvas') === window.__mergeCanvas), true)
-    }
-    await gamePage.getByRole('button', { name: '重新开始' }).click()
-    await gamePage.getByRole('alertdialog').getByRole('button', { name: '重新开始' }).click()
-    assert.equal(await score.innerText(), '0')
-    assert.equal(await gamePage.locator('.merge-qb-level img').count(), 1, 'restart resets this game’s discoveries')
-    assert.equal(await gamePage.locator('.merge-qb-sequence .merge-qb-level-icon:not([data-ready="true"]) .merge-qb-locked').count(), 10)
-    assert.equal(await gamePage.locator('.merge-qb-next img').getAttribute('alt'), '一级 QB')
-    await gamePage.reload()
-    await board.waitFor()
-    assert.equal(
-      await gamePage.locator('.app-sidebar-navigation a[href$="/games"]').count(),
-      0,
-      'games must stay hidden from sidebar navigation',
-    )
-    await gamePage.getByRole('button', { name: '返回游戏库' }).click()
-    await gamePage.getByRole('alertdialog').getByRole('button', { name: '退出游戏' }).click()
-    await gamePage.getByRole('link', { name: '合成大QB', exact: true }).click()
-    await board.waitFor()
-    assert.equal(await score.innerText(), '0')
-    if (!process.env.CLASS_RECORD_PREVIEW) {
-      await gamePage.evaluate(async (origin) => {
-        const { MergeQbGame } = await import(origin + 'src/features/games/merge-qb/game.ts')
-        const step = MergeQbGame.prototype.step
-        window.__mergeQbTestGame = undefined
-        window.__mergeQbFrameCounts = { steps: 0, draws: 0 }
-        MergeQbGame.prototype.step = function () {
-          window.__mergeQbTestGame = this
-          window.__mergeQbFrameCounts.steps++
-          step.call(this)
-        }
-        const clearRect = CanvasRenderingContext2D.prototype.clearRect
-        CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-          if (this.canvas.matches('.merge-qb-arena canvas')) window.__mergeQbFrameCounts.draws++
-          return clearRect.apply(this, args)
-        }
-      }, origin)
-      await gamePage.waitForFunction(() => window.__mergeQbTestGame)
-      const shareChecks = await gamePage.evaluate(async (base) => {
-        const { createShareImage, SHARE_CAPTION_POOLS } = await import(base + 'src/features/games/merge-qb/share.ts')
-        const { QB_LEVELS } = await import(base + 'src/features/games/merge-qb/levels.ts')
-        const frozen = document.querySelector('.merge-qb-arena canvas')
-        const fillText = CanvasRenderingContext2D.prototype.fillText
-        const drawImage = CanvasRenderingContext2D.prototype.drawImage
-        const random = Math.random
-        let texts = [], draws = []
-        CanvasRenderingContext2D.prototype.fillText = function (...args) {
-          if (this.canvas.width === 1080 && this.canvas.height === 1900) texts.push(args)
-          return fillText.apply(this, args)
-        }
-        CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
-          if (this.canvas.width === 1080 && this.canvas.height === 1900) draws.push([source === frozen, ...args])
-          return drawImage.call(this, source, ...args)
-        }
-        const checks = []
-        try {
-          for (const [category, level] of [null, QB_LEVELS[7], QB_LEVELS[8], QB_LEVELS[9], QB_LEVELS[10], QB_LEVELS[11]].entries()) {
-            const snapshot = { ...window.__mergeQbTestGame.snapshot, score: 12345, highestMergedLevel: level }
-            const variants = []
-            for (const choice of [0, 0.999999]) {
-              Math.random = () => choice
-              texts = []; draws = []
-              const blob = await createShareImage(frozen, snapshot)
-              const image = await createImageBitmap(blob)
-              variants.push({ texts, draws, size: [image.width, image.height] })
-              image.close()
-            }
-            checks.push({ category, variants, captions: [...SHARE_CAPTION_POOLS[category].captions], highest: level?.name ?? '尚未合成' })
-          }
-        } finally {
-          Math.random = random
-          CanvasRenderingContext2D.prototype.fillText = fillText
-          CanvasRenderingContext2D.prototype.drawImage = drawImage
-        }
-        return checks
-      }, origin)
-      for (const check of shareChecks) {
-        assert.deepEqual(check.variants[0].texts.slice(0, 3), check.variants[1].texts.slice(0, 3), 'caption randomness preserves score, highest level and layout')
-        assert.deepEqual(check.variants[0].texts.slice(0, 3).map(([text]) => text), ['合成大QB', '12345 分', `最高合成：${check.highest}`])
-        assert.notEqual(check.variants[0].texts[3][0], check.variants[1].texts[3][0], 'repeated shares can draw different captions')
-        for (const variant of check.variants) {
-          assert.deepEqual(variant.size, [1080, 1900])
-          assert.ok(check.captions.includes(variant.texts[3][0]), 'share image caption belongs to the achieved-level category')
-          assert.deepEqual(variant.draws, [[true, 60, 60, 960, 960 * 14 / 9]], 'share preserves the frozen arena and its placement')
-        }
-      }
-
-      const previewBefore = await gamePage.locator('.merge-qb-next').boundingBox()
-      const scoreBefore = await gamePage.locator('.merge-qb-score').boundingBox()
-      await gamePage.evaluate(async (origin) => {
-        const { QB_LEVELS } = await import(origin + 'src/features/games/merge-qb/levels.ts')
-        window.__mergeQbTestGame.next = QB_LEVELS[4]
-        window.__mergeQbTestGame.publish()
-      }, origin)
-      await gamePage.waitForFunction(() => document.querySelector('.merge-qb-next img')?.getAttribute('alt') === '五级 QB')
-      await gamePage.waitForFunction((width) => {
-        const canvas = document.querySelector('.merge-qb-arena canvas').getBoundingClientRect()
-        const preview = document.querySelector('.merge-qb-next img').getBoundingClientRect()
-        return Math.abs(preview.width - canvas.width * width / 360) < 1
-      }, gameLevels[4].visualSize.width)
-      const previewDimensions = await gamePage.evaluate(() => {
-        const canvas = document.querySelector('.merge-qb-arena canvas').getBoundingClientRect()
-        const preview = document.querySelector('.merge-qb-next img').getBoundingClientRect()
-        return { canvas: [canvas.width, canvas.height], preview: [preview.width, preview.height] }
-      })
-      assert.ok(Math.abs(previewDimensions.preview[0] - previewDimensions.canvas[0] * gameLevels[4].visualSize.width / 360) < 1 && Math.abs(previewDimensions.preview[1] - previewDimensions.canvas[1] * gameLevels[4].visualSize.height / 560) < 1, `level five next preview matches its rendered game size: ${JSON.stringify(previewDimensions)}`)
-      assert.deepEqual(await gamePage.locator('.merge-qb-next').boundingBox(), previewBefore, 'a larger preview does not move its area')
-      assert.deepEqual(await gamePage.locator('.merge-qb-score').boundingBox(), scoreBefore, 'a larger preview does not move the score')
-      await gamePage.evaluate(async (origin) => {
-        const { QB_LEVELS } = await import(origin + 'src/features/games/merge-qb/levels.ts')
-        window.__mergeQbTestGame.next = QB_LEVELS[0]
-        window.__mergeQbTestGame.publish()
-      }, origin)
-      await gamePage.waitForFunction(() => document.querySelector('.merge-qb-next img')?.getAttribute('alt') === '一级 QB')
-      await gamePage.evaluate(() => {
-        window.__mergeQbTestGame.score = 12345
-        window.__mergeQbTestGame.publish()
-      })
-      await gamePage.waitForFunction(() => document.querySelector('.merge-qb-score strong')?.textContent === '12345')
-      assert.deepEqual(await gamePage.locator('.merge-qb-score').boundingBox(), scoreBefore, 'score growth does not resize its area')
-      await gamePage.evaluate(() => {
-        window.__mergeQbTestGame.score = 0
-        window.__mergeQbTestGame.publish()
-      })
-      await gamePage.emulateMedia({ reducedMotion: 'no-preference' })
-      assert.equal(await gamePage.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), false)
-      const triggerMerge = (levelIndex) => gamePage.evaluate(async ([origin, index]) => {
-        const { makePiece } = await import(origin + 'src/features/games/merge-qb/game.ts')
-        const { QB_LEVELS } = await import(origin + 'src/features/games/merge-qb/levels.ts')
-        const game = window.__mergeQbTestGame
-        const level = QB_LEVELS[index]
-        const first = makePiece(level, 140, 300)
-        const second = makePiece(level, 180, 300)
-        game.pieces.set(first.body.id, first)
-        game.pieces.set(second.body.id, second)
-        game.pendingPairs.set(`${first.body.id}:${second.body.id}`, [first.body.id, second.body.id])
-        game.mergePending()
-      }, [origin, levelIndex])
-      assert.equal(await gamePage.locator('.merge-qb-level[data-level-id="12"]').count(), 0, 'level 12 has no initial placeholder')
-      await triggerMerge(9)
-      await gamePage.waitForFunction(() => document.querySelector('.merge-qb-score strong')?.textContent === '66')
-      assert.equal(await gamePage.evaluate(() => window.__mergeQbTestGame.snapshot.highestMergedLevel.id), '11')
-      assert.equal(await gamePage.locator('.merge-qb-score-pop').last().innerText(), '+66', 'score hint uses the actual merge delta')
-      assert.equal(await gamePage.locator('.merge-qb-level[data-level-id="12"]').count(), 0, 'first level-11 merge does not reveal the egg')
-      await triggerMerge(0)
-      await gamePage.waitForFunction(() => document.querySelectorAll('.merge-qb-score-pop').length === 2)
-      assert.ok(await gamePage.locator('.merge-qb-score-pop').evaluateAll((pops) => {
-        const score = document.querySelector('.merge-qb-score-anchor').getBoundingClientRect()
-        return pops.every((pop) => {
-          const style = getComputedStyle(pop)
-          const offsetX = parseFloat(pop.style.getPropertyValue('--pop-offset-x'))
-          const offsetY = parseFloat(pop.style.getPropertyValue('--pop-offset-y'))
-          const rise = parseFloat(pop.style.getPropertyValue('--pop-rise'))
-          const duration = parseFloat(pop.style.animationDuration)
-          return style.position === 'absolute' &&
-            Math.abs(offsetX) <= 2.5 && Math.abs(offsetY) <= 2 &&
-            rise >= 16 && rise <= 25 && duration >= 720 && duration <= 900 &&
-            pop.getBoundingClientRect().left >= score.right - 4 &&
-            pop.getBoundingClientRect().left <= score.right + 10
-        }) && Math.abs(parseFloat(getComputedStyle(pops[0]).top) - parseFloat(getComputedStyle(pops[1]).top)) <= 4
-      }), 'consecutive score hints share one anchor with bounded jitter and independent animation')
-      const hintColors = await gamePage.locator('.merge-qb-score-pop').evaluateAll(pops => pops.map(pop => getComputedStyle(pop).color))
-      assert.notEqual(hintColors[0], hintColors[1], 'consecutive hints draw distinct colors from the designed pool')
-      await gamePage.screenshot({ path: '/tmp/class-merge-qb-celebration.png' })
-      await gamePage.locator('.merge-qb-score-pop').last().waitFor({ state: 'detached', timeout: 5000 })
-      await gamePage.setViewportSize({ width: 390, height: 844 })
-      const mobileScoreBeforePop = await gamePage.locator('.merge-qb-score').boundingBox()
-      const mobileNextBeforePop = await gamePage.locator('.merge-qb-next').boundingBox()
-      await triggerMerge(1)
-      await gamePage.locator('.merge-qb-score-pop').last().waitFor()
-      assert.equal(await gamePage.locator('.merge-qb-score-pop').last().innerText(), '+6')
-      const mobileHintGeometry = await gamePage.locator('.merge-qb-score-pop').last().evaluate((pop) => {
-        const hint = pop.getBoundingClientRect()
-        const score = document.querySelector('.merge-qb-score-anchor').getBoundingClientRect()
-        const restart = document.querySelector('.merge-qb-mobile-restart').getBoundingClientRect()
-        const next = document.querySelector('.merge-qb-next').getBoundingClientRect()
-        return { hint: hint.toJSON(), score: score.toJSON(), restart: restart.toJSON(), next: next.toJSON(), viewportWidth: innerWidth }
-      })
-      assert.ok(mobileHintGeometry.hint.left >= mobileHintGeometry.score.right - 4 &&
-        mobileHintGeometry.hint.right < mobileHintGeometry.next.left &&
-        mobileHintGeometry.hint.right <= mobileHintGeometry.viewportWidth &&
-        (mobileHintGeometry.hint.right <= mobileHintGeometry.restart.left ||
-          mobileHintGeometry.hint.left >= mobileHintGeometry.restart.right ||
-          mobileHintGeometry.hint.bottom <= mobileHintGeometry.restart.top ||
-          mobileHintGeometry.hint.top >= mobileHintGeometry.restart.bottom),
-        `mobile score hint stays beside the score, on screen and away from restart: ${JSON.stringify(mobileHintGeometry)}`)
-      assert.deepEqual(await gamePage.locator('.merge-qb-score').boundingBox(), mobileScoreBeforePop)
-      assert.deepEqual(await gamePage.locator('.merge-qb-next').boundingBox(), mobileNextBeforePop)
-      const anchorScore = await gamePage.evaluate(() => window.__mergeQbTestGame.score)
-      const hint = gamePage.locator('.merge-qb-score-pop').last()
-      await hint.evaluate(pop => pop.getAnimations().forEach(animation => { animation.pause(); animation.currentTime = 300 }))
-      for (const width of [280, 320, 375, 390, 430]) {
-        await gamePage.setViewportSize({ width, height: 844 })
-        await gamePage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-        let hintGap
-        for (const value of [1, 12, 123, 1234, 12345]) {
-          await gamePage.evaluate(value => { window.__mergeQbTestGame.score = value; window.__mergeQbTestGame.publish() }, value)
-          await gamePage.waitForFunction(value => document.querySelector('.merge-qb-score strong')?.textContent === String(value), value)
-          const anchor = await hint.evaluate(pop => {
-            const value = document.querySelector('.merge-qb-score-anchor').getBoundingClientRect()
-            const digits = document.querySelector('.merge-qb-score strong').getBoundingClientRect()
-            const next = document.querySelector('.merge-qb-next').getBoundingClientRect()
-            const rect = pop.getBoundingClientRect()
-            return { slotLeft: value.left, slotWidth: value.width, digitsLeft: digits.left, digitsRight: digits.right, hintLeft: rect.left, hintRight: rect.right, nextLeft: next.left }
-          })
-          assert.ok(Math.abs(anchor.digitsLeft - anchor.slotLeft) < 0.1 && anchor.hintRight < anchor.nextLeft)
-          const gap = anchor.hintLeft - anchor.digitsRight
-          assert.ok(gap > 0, 'the active hint never covers a digit')
-          if (hintGap !== undefined) assert.ok(Math.abs(gap - hintGap) < 0.1, 'the hint keeps the same gap after one through five actual digits')
-          hintGap = gap
-        }
-      }
-      await gamePage.evaluate(value => { window.__mergeQbTestGame.score = value; window.__mergeQbTestGame.publish() }, anchorScore)
-      await hint.evaluate(pop => pop.getAnimations().forEach(animation => animation.play()))
-      await gamePage.setViewportSize({ width: 1280, height: 900 })
-      await triggerMerge(10)
-      await gamePage.locator('.merge-qb-level[data-level-id="12"] img').waitFor()
-      assert.equal(await gamePage.evaluate(() => window.__mergeQbTestGame.snapshot.highestMergedLevel.id), '12')
-      assert.equal(await gamePage.evaluate(() => window.__mergeQbTestGame.snapshot.maxMergeCount), 1)
-      assert.equal(await gamePage.locator('.merge-qb-score-pop').last().innerText(), '+78')
-      assert.equal(await gamePage.locator('.merge-qb-next img').getAttribute('alt'), '一级 QB', 'the egg never enters Next')
-      await gamePage.screenshot({ path: '/tmp/class-merge-qb-easter-unlock.png' })
-      await gamePage.evaluate(() => { Math.random = () => 1 - Number.EPSILON })
-      for (const width of [280, 320, 375, 390, 430]) {
-        for (const height of [568, 844]) {
-          await gamePage.setViewportSize({ width, height })
-          await gamePage.waitForTimeout(100)
-          await gamePage.getByRole('button', { name: '重新开始' }).click()
-          await gamePage.getByRole('alertdialog').getByRole('button', { name: '重新开始' }).click()
-          await gamePage.evaluate(width => {
-            window.__mergeQbTestGame.score = width === 280 ? 99000 : 12345
-            window.__mergeQbTestGame.publish()
-          }, width)
-          await triggerMerge(10)
-          await triggerMerge(0)
-          await gamePage.waitForFunction(() => document.querySelectorAll('.merge-qb-score-pop').length === 2)
-          const geometry = await gamePage.evaluate(() => {
-            const score = document.querySelector('.merge-qb-score-anchor').getBoundingClientRect()
-            const next = document.querySelector('.merge-qb-next').getBoundingClientRect()
-            const restart = document.querySelector('.merge-qb-mobile-restart').getBoundingClientRect()
-            const pops = [...document.querySelectorAll('.merge-qb-score-pop')]
-            return {
-              score: score.toJSON(), next: next.toJSON(), restart: restart.toJSON(),
-              hints: pops.map((pop) => ({ rect: pop.getBoundingClientRect().toJSON(), top: parseFloat(getComputedStyle(pop).top) })),
-              scrollWidth: document.documentElement.scrollWidth,
-            }
-          })
-          assert.ok(geometry.scrollWidth <= width && geometry.hints.every(({ rect }) =>
-            rect.right < geometry.next.left && rect.left >= geometry.score.right - 4),
-            `score hints leave Next a safe gap with a long score at ${width}×${height}: ${JSON.stringify(geometry)}`)
-          assert.ok(Math.abs(geometry.hints[0].top - geometry.hints[1].top) <= 4, 'rapid hints never stack into lower slots')
-          await gamePage.getByRole('alertdialog').waitFor({ state: 'detached' })
-          await gamePage.screenshot({ path: `/tmp/class-merge-qb-mobile-${width}-${height}.png` })
-        }
-      }
-      await gamePage.evaluate(() => { Math.random = () => 0 })
-      await gamePage.setViewportSize({ width: 1280, height: 900 })
-      await gamePage.getByRole('button', { name: '全屏游玩' }).click()
-      await gamePage.waitForFunction(() => document.fullscreenElement?.classList.contains('merge-qb-stage'))
-      await gamePage.evaluate(() => {
-        window.__mergeQbTestGame.danger = 'game-over'
-        window.__mergeQbTestGame.publish()
-      })
-      const gameOverLabel = gamePage.locator('.merge-qb-game-over-label')
-      await gameOverLabel.waitFor()
-      assert.equal(await gamePage.locator('.merge-qb-next img').count(), 0)
-      assert.equal(await board.isDisabled(), true)
-      await gamePage.screenshot({ path: '/tmp/class-merge-qb-game-over-fullscreen.png' })
-      await gamePage.getByRole('button', { name: '分享', exact: true }).click()
-      await gamePage.getByRole('dialog', { name: '分享本局结果' }).waitFor()
-      await gamePage.locator('.merge-qb-share-preview').waitFor()
-      assert.equal(await gamePage.evaluate(() => document.fullscreenElement), null, 'the share dialog remains visible after leaving fullscreen')
-      await gamePage.waitForFunction(() => document.querySelector('.merge-qb-share-preview')?.naturalWidth > 0)
-      assert.deepEqual(await gamePage.locator('.merge-qb-share-preview').evaluate((img) => [img.naturalWidth, img.naturalHeight]), [1080, 1900])
-      const download = gamePage.waitForEvent('download')
-      await gamePage.getByRole('dialog', { name: '分享本局结果' }).getByRole('button', { name: '保存图片' }).click()
-      const savedImage = await download
-      assert.match(savedImage.suggestedFilename(), /^merge-qb-\d+\.png$/)
-      await savedImage.saveAs('/tmp/class-merge-qb-share.png')
-      await gamePage.getByRole('dialog', { name: '分享本局结果' }).getByRole('button', { name: '取消' }).click()
-      assert.equal(await gamePage.locator('.merge-qb-arena').isDisabled(), true, 'closing share retains the final game')
-      await gameOverLabel.click()
-      await gamePage.getByRole('alertdialog').waitFor()
-      await gamePage.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
-      assert.equal(await gamePage.locator('.merge-qb-arena').isDisabled(), true, 'canceling replay preserves the final game')
-      await gameOverLabel.click()
-      await gamePage.getByRole('alertdialog').getByRole('button', { name: '再来一局' }).click()
-      await gameOverLabel.waitFor({ state: 'hidden' })
-      assert.equal(await gamePage.locator('.merge-qb-level[data-level-id="12"]').count(), 0, 'a new game hides the egg again')
-      assert.equal(await gamePage.evaluate(() => window.__mergeQbTestGame.snapshot.highestMergedLevel), null)
-      const sampleFrames = async () => {
-        await gamePage.evaluate(() => { window.__mergeQbFrameCounts = { steps: 0, draws: 0 } })
-        await gamePage.waitForTimeout(200)
-        return gamePage.evaluate(() => window.__mergeQbFrameCounts)
-      }
-      const gameImageRequests = () => requests.filter((request) => request.includes('/images/games/merge-qb/')).length
-      const imageRequestsBefore = gameImageRequests()
-      for (let round = 0; round < 4; round++) {
-        const running = await sampleFrames()
-        assert.ok(running.steps > 0 && running.draws > 0, 'replay resumes the existing animation loop')
-        await gamePage.evaluate(() => {
-          window.__mergeQbTestGame.danger = 'game-over'
-          window.__mergeQbTestGame.publish()
-        })
-        await gamePage.waitForTimeout(100)
-        assert.deepEqual(await sampleFrames(), { steps: 0, draws: 0 }, 'finished boards stop all physics and canvas frames')
-        await gamePage.getByRole('button', { name: '再来一局' }).click()
-        await gamePage.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
-        await gamePage.waitForFunction(() => document.fullscreenElement?.classList.contains('merge-qb-stage'))
-        await gamePage.waitForTimeout(100)
-        assert.deepEqual(await sampleFrames(), { steps: 0, draws: 0 }, 'canceling replay does not restart a finished loop')
-        await gamePage.getByRole('button', { name: '再来一局' }).click()
-        await gamePage.getByRole('alertdialog').getByRole('button', { name: '再来一局' }).click()
-      }
-      assert.equal(gameImageRequests(), imageRequestsBefore, 'multiple replays reuse the decoded private assets without network requests')
-
-    }
-    await gameContext.close()
-    const retryContext = await contextFor({ mobile: true })
-    const retryPage = await retryContext.newPage()
-    let corruptGameImage = true
-    await retryContext.route('**/storage/v1/object/sign/**/images/games/merge-qb/01.png*', async (route) => {
-      if (route.request().method() !== 'GET' || !corruptGameImage) return route.fallback()
-      corruptGameImage = false
-      return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: 'invalid image fixture' })
-    })
-    await retryPage.setViewportSize({ width: 320, height: 568 })
-    await retryPage.goto(origin + 'games/merge-qb/')
-    await retryPage.getByRole('button', { name: '重试', exact: true }).waitFor()
-    assert.equal(await retryPage.locator('.merge-qb-arena').isDisabled(), true, 'image failure keeps the arena disabled')
-    const failedIcon = retryPage.locator('.merge-qb-level[data-level-id="01"] .merge-qb-level-icon')
-    assert.equal(await failedIcon.locator('img').count(), 0, 'failed decoding does not expose a broken first QB image')
-    assert.equal((await failedIcon.locator('.merge-qb-locked').textContent()).trim(), '?')
-    assert.ok(await retryPage.locator('.merge-qb-toolbar').evaluate((toolbar) =>
-      [...toolbar.querySelectorAll('button, h1, .merge-qb-score, .merge-qb-next')]
-        .filter((node) => node.getBoundingClientRect().width)
-        .every((node) => node.getBoundingClientRect().right <= toolbar.getBoundingClientRect().right)),
-      'mobile retry fits alongside the existing controls')
-    await retryPage.setViewportSize({ width: 1280, height: 900 })
-    await retryPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await failedIcon.locator('.merge-qb-locked').waitFor()
-    assert.ok(await failedIcon.locator('.merge-qb-locked').evaluate(node => getComputedStyle(node).borderTopStyle === 'dashed'))
-    // Retry removes existing error controls; verify image geometry within its gallery slot.
-    const slotGeometry = node => {
-      const icon = node.getBoundingClientRect()
-      const slot = node.closest('.merge-qb-level').getBoundingClientRect()
-      return { left: icon.left - slot.left, top: icon.top - slot.top, width: icon.width, height: icon.height }
-    }
-    const failedSlot = await failedIcon.evaluate(slotGeometry)
-    await retryPage.getByRole('button', { name: '重试', exact: true }).click()
-    await retryPage.locator('.merge-qb-next img').waitFor()
-    await retryPage.waitForFunction(() => !document.querySelector('.merge-qb-arena').disabled)
-    await retryPage.waitForFunction(() => document.querySelector('.merge-qb-level[data-level-id="01"] .merge-qb-level-icon')?.dataset.ready === 'true')
-    assert.deepEqual(await failedIcon.evaluate(slotGeometry), failedSlot, 'retry replaces the placeholder without resizing or moving it within its slot')
-    await retryContext.close()
-    const loadingContext = await contextFor({ mobile: true })
-    await loadingContext.addInitScript(() => {
-      window.__qbLoadAborts = 0
-      window.__qbLoadPending = false
-      const fetch = window.fetch
-      window.fetch = function (input, options) {
-        const signal = options?.signal
-        if (String(input).includes('/images/games/merge-qb/') && signal) {
-          window.__qbLoadPending = true
-          return new Promise((_, reject) => {
-            signal.addEventListener('abort', () => {
-              window.__qbLoadAborts++
-              reject(new DOMException('Loading cancelled', 'AbortError'))
-            }, { once: true })
-          })
-        }
-        return fetch.call(this, input, options)
-      }
-    })
-    const loadingPage = await loadingContext.newPage()
-    await loadingPage.goto(origin + 'games/merge-qb/')
-    await loadingPage.waitForFunction(() => window.__qbLoadPending)
-    await loadingPage.getByText('正在加载 QB 图片…').waitFor()
-    await loadingPage.evaluate(() => { window.__qbLoadAborts = 0 })
-    await loadingPage.getByRole('button', { name: '返回游戏库' }).click()
-    await loadingPage.getByRole('alertdialog').getByRole('button', { name: '退出游戏' }).click()
-    await loadingPage.waitForURL(/games\/?$/)
-    await loadingPage.waitForFunction(() => window.__qbLoadAborts > 0)
-    assert.equal(await loadingPage.locator('.merge-qb-stage').count(), 0, 'leaving during loading aborts pending private fetches and removes the board')
-    await loadingContext.close()
-  }
   const anonymous = await contextFor({ authenticated: false })
   const auth = await anonymous.newPage()
   await auth.goto(origin + 'records')
@@ -2351,7 +1267,7 @@ try {
     await cachedPage.goto(origin + 'records')
     await waitCards(cachedPage, 4)
     const cold = networkEvents.slice(since)
-    const business = (events) => events.filter((e) => /\/class_|get_class_record_order/.test(e.path))
+    const business = (events) => events.filter((e) => /\/class_|get_class_paper_members/.test(e.path))
     const versions = (events) => events.filter((e) => e.path.endsWith('get_class_data_version'))
     assert.equal(versions(cold).length, 1, 'cold concurrent readers share one initial version check')
     assert.equal(cold.some((e) => e.path.includes('offscreen-proof')), false, 'known dimensions must avoid offscreen image downloads')
@@ -2366,11 +1282,11 @@ try {
     assert.equal(business(warm).length, 0, 'unchanged reload uses cached business data exclusively')
     // Persistence writes are asynchronous; verify they have landed before simulating a reopened tab.
     await cachedPage.waitForFunction(async () => {
-      const prefix = 'classRecord:dataCache:v6:'
+      const prefix = 'classRecord:dataCache:v7:'
       const keys = Object.keys(sessionStorage).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length))
       if (!keys.length) return false
       const access = JSON.parse(localStorage.getItem('classRecord:inviteAccess'))
-      const scope = `v6:access-${access.authorizedAt}:`
+      const scope = `v7:access-${access.authorizedAt}:`
       const required = ['records:false', 'page-messages', 'page-supplements', 'record-page-positions:false'].map((key) => scope + key)
       const database = await new Promise((resolve) => {
         const request = indexedDB.open('classRecord-data-cache-v2', 1)
@@ -2393,7 +1309,7 @@ try {
     const reopenWithoutSession = async () => {
       const reopenedPage = await cacheContext.newPage()
       await reopenedPage.addInitScript(() => {
-        window.__initialCacheKeys = Object.keys(sessionStorage).filter((key) => key.startsWith('classRecord:dataCache:v6:'))
+        window.__initialCacheKeys = Object.keys(sessionStorage).filter((key) => key.startsWith('classRecord:dataCache:v7:'))
       })
       const reopenedStart = networkEvents.length
       await reopenedPage.goto(origin + 'records')
@@ -2430,7 +1346,7 @@ try {
       await waitCards(faultPage, 4)
       assert.equal(await faultPage.evaluate(() => window.__cacheReadFailures), failures * 2, 'the fixture aborts the actual supplement and order reads')
       const fallbackBusiness = business(networkEvents.slice(faultStart))
-      assert.deepEqual(fallbackBusiness.map((event) => event.path).sort(), failures === 1 ? [] : ['/rest/v1/class_page_supplements', '/rest/v1/rpc/get_class_record_order'], 'a single read failure retries cached data; exhausted reads fetch each affected resource once')
+      assert.deepEqual(fallbackBusiness.map((event) => event.path).sort(), failures === 1 ? [] : ['/rest/v1/class_page_supplements', '/rest/v1/rpc/get_class_paper_members'], 'a single read failure retries cached data; exhausted reads fetch each affected resource once')
       if (failures === 2) {
         assert.equal(await faultPage.evaluate(async () => {
           const request = indexedDB.open('classRecord-data-cache-v2', 1)
@@ -2438,7 +1354,7 @@ try {
           try {
             const read = database.transaction('entries', 'readonly').objectStore('entries').getAll()
             const entries = await new Promise((resolve) => { read.onsuccess = () => resolve(read.result) })
-            const prefix = 'classRecord:dataCache:v6:'
+            const prefix = 'classRecord:dataCache:v7:'
             return ['page-supplements', 'record-page-positions:false'].every((resource) => {
               const entry = entries.find((entry) => entry.key.endsWith(`:${resource}`))
               const session = entry && JSON.parse(sessionStorage.getItem(prefix + entry.key) || 'null')
@@ -2501,7 +1417,7 @@ try {
       await preloadMediaManifest()
     }, origin)
     const imageSignCount = () => requests.filter((path) => path.includes('/storage/v1/object/sign/') && !path.endsWith('record-media-dimensions.txt')).length
-    const businessCount = () => requests.filter((path) => /\/class_|get_class_record_order/.test(path)).length
+    const businessCount = () => requests.filter((path) => /\/class_|get_class_paper_members/.test(path)).length
     const authCount = () => requests.filter((path) => path.endsWith('refresh_invite_access')).length
     const initialReads = businessCount()
     const initialAuth = authCount()

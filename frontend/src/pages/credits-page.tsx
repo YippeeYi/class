@@ -4,11 +4,13 @@ import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async
 import { MarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useArchiveSnapshot } from '@/features/archive/archive-context'
 import { useAsyncData } from '@/hooks/use-async-data'
-import { loadCredits } from '@/services/data'
+import { loadScopedCredits } from '@/services/data'
 
 export function CreditsPage() {
-  const resource = useAsyncData(() => loadCredits())
+  const { full } = useArchiveSnapshot()
+  const resource = useAsyncData(() => loadScopedCredits(full), [full])
   const hasContent = Boolean(
     resource.data &&
       (resource.data.sections.length ||
