@@ -44,12 +44,13 @@ const vite = await createServer({
   appType: 'custom',
   logLevel: 'silent',
 })
+const base = vite.config.base
 
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url || '/', 'http://127.0.0.1')
-  if (url.pathname === '/' && !url.searchParams.has('html-proxy')) {
+  if (url.pathname === base && !url.searchParams.has('html-proxy')) {
     try {
-      const html = await vite.transformIndexHtml('/', markupLayoutHarness)
+      const html = await vite.transformIndexHtml(url.pathname, markupLayoutHarness)
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       response.end(html)
     } catch (error) {
@@ -67,9 +68,10 @@ const server = http.createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const address = server.address()
 assert.ok(address && typeof address === 'object')
-const origin = `http://127.0.0.1:${address.port}`
+// The fixture document must be inside the same scope as the deployed media worker.
+const harnessUrl = `http://127.0.0.1:${address.port}${base}`
 if (process.env.CLASS_RECORD_LAYOUT_SERVER_ONLY === '1') {
-  console.log(`CLASS_RECORD_LAYOUT_ORIGIN=${origin}`)
+  console.log(`CLASS_RECORD_LAYOUT_ORIGIN=${harnessUrl}`)
   await new Promise((resolve) => {
     process.once('SIGINT', resolve)
     process.once('SIGTERM', resolve)
@@ -237,7 +239,7 @@ try {
     if (message.type() === 'error' || message.type() === 'warning')
       consoleProblems.push(`${message.type()}: ${message.text()}`)
   })
-  await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  await page.goto(harnessUrl, { waitUntil: 'domcontentloaded' })
   await waitForMarkupLayoutReady(page, { pageErrors, consoleProblems })
   assert.deepEqual(pageErrors, [], `browser page errors during initial render: ${pageErrors.join('; ')}`)
   await assertIllustrationLoading(page)
@@ -816,9 +818,13 @@ try {
     'a source jump must switch to the written page that actually contains the record',
   )
   // Page selection and anchor positioning do not wait for the worker to decode the scan.
+  const workerUrl = new URL('archive-media-worker.js', harnessUrl).href
+  await page.waitForFunction((url) => navigator.serviceWorker.controller?.scriptURL === url, workerUrl)
   const inlinePreview = recordsFixture.locator('.written-record-image img')
   await inlinePreview.waitFor({state:'visible'})
   await inlinePreview.evaluate(image => image.decode())
+  assert.ok((await inlinePreview.getAttribute('src'))?.startsWith(new URL('_archive_media/', harnessUrl).href),
+    'the inline scan must be loaded through an opaque handle in the deployed worker scope')
   assert.ok(protectedReads.includes('images/record-pages/previews/02.jpeg'), 'the visible written page requests its compressed rendition through the authenticated stream')
   assert.ok(!protectedReads.includes('images/record-pages/02.jpeg'), 'inline rendering leaves the original unread')
   const writtenPageSelector = recordsFixture.getByLabel('跳转书面页')
@@ -2840,7 +2846,7 @@ try {
   await mockVersion(touchPage)
   const touchErrors = []
   touchPage.on('pageerror', (error) => touchErrors.push(error.message))
-  await touchPage.goto(origin, { waitUntil: 'domcontentloaded' })
+  await touchPage.goto(harnessUrl, { waitUntil: 'domcontentloaded' })
   await waitForMarkupLayoutReady(touchPage, { pageErrors: touchErrors })
   const touchLongTrigger = touchPage.getByRole('button', { name: '长注触发' })
   await touchLongTrigger.scrollIntoViewIfNeeded()
@@ -2892,7 +2898,7 @@ try {
         entity_id: record.archive_id, page: index < 2 ? '1' : '2', role: 'whole', position: index + 1,
       })) })
     })
-    await densityPage.goto(origin, { waitUntil: 'domcontentloaded' })
+    await densityPage.goto(harnessUrl, { waitUntil: 'domcontentloaded' })
     await waitForMarkupLayoutReady(densityPage)
     const densityQuizEdges = await densityPage
       .locator('[data-quiz-theme-fixture]')
