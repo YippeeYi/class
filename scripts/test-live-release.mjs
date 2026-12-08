@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -27,7 +25,9 @@ const url = process.env.SUPABASE_URL?.replace(/\/$/, '')
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 const pepper = process.env.INVITE_CODE_PEPPER
 const anonKey = process.env.VITE_SUPABASE_ANON_KEY
+const mediaFixture = process.env.CLASS_ARCHIVE_ADMIN_MEDIA_FIXTURE
 assert.ok(url && serviceRoleKey && pepper && anonKey, 'Missing hosted isolation configuration')
+assert.ok(mediaFixture, 'Set CLASS_ARCHIVE_ADMIN_MEDIA_FIXTURE to the registered synthetic Admin object path')
 assert.equal(process.env.VITE_SUPABASE_URL?.replace(/\/$/, ''), url, 'Test API and frontend must use the same project')
 const config = await readFile('frontend/src/services/supabase.ts', 'utf8')
 const production = config.match(/FALLBACK_URL\s*=\s*'([^']+)'/)[1]
@@ -45,6 +45,22 @@ const rpc = async (name, token, body = {}) => {
   const response = await fetch(`${url}/rest/v1/rpc/${name}`, { method: 'POST', headers: { ...json, apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'x-class-record-access': token }, body: JSON.stringify(body) })
   assert.equal(response.status, 200, `RPC ${name} status`)
   return response.json()
+}
+const mediaRequest = (asset, token, { method = 'GET', range, route = 'edge' } = {}) => {
+  const encoded = asset.split('/').map(encodeURIComponent).join('/')
+  const target = route === 'edge' ? `/functions/v1/archive-media?asset=${encodeURIComponent(asset)}`
+    : `/storage/v1/object/${route}/classrecord-private/${encoded}`
+  const headers = { apikey: anonKey, Authorization: `Bearer ${anonKey}`,
+    ...(token ? { 'x-class-record-access': token } : {}), ...(range ? { Range: range } : {}) }
+  return fetch(url + target, { method, headers: route === 'sign' ? { ...headers, ...json } : headers,
+    ...(route === 'sign' ? { body: JSON.stringify({ expiresIn: 30 }) } : {}),
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000) })
+}
+const readBytes = async response => Buffer.from(await response.arrayBuffer())
+const rejectBytes = async (response, reference) => {
+  assert.equal(response.ok, false, 'protected media request unexpectedly allowed')
+  const body = await readBytes(response)
+  assert.ok(body.length === 0 || !reference?.length || !body.includes(reference), 'denial returned protected bytes')
 }
 const server = await preview({ base: '/class/', configFile: path.resolve('frontend/vite.config.ts'), root: path.resolve('frontend'), logLevel: 'error' })
 const browser = await chromium.launch({ headless: true, executablePath: await findSystemChromium() })
@@ -97,8 +113,41 @@ try {
     tokenHashes.add(tokenHash)
     assert.equal(await rpc('has_class_record_admin_access', token), level === 'admin')
     assert.match(await rpc('get_class_data_version', token), /^\d+$/)
-    const security = await promisify(execFile)(process.execPath, ['scripts/verify-live-security.mjs', `--asset=${qbAsset.ready ? qbAsset.path : 'images/private/meal-map.png'}`], { env: { ...process.env, CLASS_RECORD_ACCESS_TOKEN: token } })
-    console.log(security.stdout.trim())
+    const map = await rpc('get_class_media_location', token, { wanted: 'images/private/meal-map.png' })
+    assert.ok(map?.startsWith('images/private/'), 'Publish a synthetic map in this isolated project first')
+    const media = await mediaRequest(map, token)
+    assert.equal(media.status, 200)
+    assert.equal(media.headers.get('cache-control'), 'private, no-store')
+    const bytes = await readBytes(media)
+    assert.ok(bytes.length > 128)
+    const sample = bytes.subarray(64, 96)
+    const head = await mediaRequest(map, token, { method: 'HEAD' })
+    assert.equal(head.status, 200)
+    assert.equal(Number(head.headers.get('content-length')), bytes.length)
+    assert.equal((await readBytes(head)).length, 0)
+    const range = await mediaRequest(map, token, { range: 'bytes=64-95' })
+    assert.equal(range.status, 206)
+    assert.equal(range.headers.get('content-range'), `bytes 64-95/${bytes.length}`)
+    assert.deepEqual(await readBytes(range), sample)
+    const invalid = await mediaRequest(map, token, { range: `bytes=${bytes.length}-` })
+    assert.equal(invalid.status, 416)
+    assert.equal(invalid.headers.get('content-range'), `bytes */${bytes.length}`)
+    assert.equal((await readBytes(invalid)).length, 0)
+    await rejectBytes(await mediaRequest(map, null, { range: 'bytes=64-95' }), sample)
+    for (const name of [map, mediaFixture]) {
+      await rejectBytes(await mediaRequest(name, token, { route: 'authenticated', range: 'bytes=64-95' }), sample)
+      await rejectBytes(await mediaRequest(name, token, { route: 'sign', method: 'POST' }))
+    }
+    const adminMedia = await mediaRequest(mediaFixture, token)
+    if (level === 'admin') {
+      assert.equal(adminMedia.status, 200)
+      assert.equal(adminMedia.headers.get('cache-control'), 'private, no-store')
+      const adminBytes = await readBytes(adminMedia)
+      assert.ok(adminBytes.length > 128)
+      await rejectBytes(await mediaRequest(mediaFixture, null, { range: 'bytes=64-95' }), adminBytes.subarray(64, 96))
+    } else {
+      await rejectBytes(adminMedia)
+    }
     await page.reload()
     await waitQbContent(page)
     for (const route of ['records', 'people', 'quotes', 'timeline', 'quiz', 'materials', 'map', 'backgrounds', 'credits', 'search?q=记录']) {
@@ -114,6 +163,7 @@ try {
     const expiry = level === 'normal' ? { expires_at: new Date(Date.now() - 1000).toISOString() } : { revoked_at: new Date().toISOString() }
     await request(`/rest/v1/invite_access_sessions?token_hash=eq.${tokenHash}`, { method: 'PATCH', headers: json, body: JSON.stringify(expiry) })
     assert.equal(await rpc('refresh_invite_access', token, { input_token: token }), false)
+    await rejectBytes(await mediaRequest(map, token, { range: 'bytes=64-95' }), sample)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await page.getByLabel('邀请码', { exact: true }).waitFor()
     assert.equal(await qbContent(page).count(), 0)

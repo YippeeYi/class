@@ -63,7 +63,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
     const request = route.request()
     const url = new URL(request.url())
     requests.push(url.pathname)
-    if (request.method() !== 'OPTIONS') networkEvents.push({ path: url.pathname, method: request.method(), body: request.postData() || '' })
+    if (request.method() !== 'OPTIONS') networkEvents.push({ path: url.pathname, asset: url.searchParams.get('asset'), method: request.method(), body: request.postData() || '' })
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' }
     const respond = (data) => route.fulfill({ status: 200, headers, body: JSON.stringify(data) })
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
@@ -84,7 +84,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
     if (url.pathname.includes('/functions/v1/archive-media')) {
       if (!validAccess || !request.headers()['x-class-record-access']) return route.fulfill({status:404})
       if (url.searchParams.get('asset')?.endsWith('record-media-dimensions.txt')) {
-        return respond({ version: 1, dimensions: {} })
+        return respond({ version: 1, dimensions: { 'data/attachments/offscreen-proof.jpg': [300, 600] } })
       }
       return route.fulfill({status:200,headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>'})
     }
@@ -98,14 +98,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
       ])
     }
     if (url.pathname.includes('/rpc/get_class_archive_complete_order')) return respond([])
-    if (url.pathname.includes('/storage/v1/object/sign/')) {
-      if (request.method() === 'POST') return respond({ signedURL: url.pathname.replace('/storage/v1', '') + '?token=test' })
-      if (url.pathname.endsWith('record-media-dimensions.txt'))
-        return respond({ version: 1, dimensions: { 'data/attachments/offscreen-proof.jpg': [300, 600] } })
-      if (url.pathname.includes('/images/record-pages/'))
-        return route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'image/svg+xml' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="2856" height="4282"><rect width="2856" height="4282" fill="#779999"/></svg>' })
-      return route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'image/svg+xml' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>' })
-    }
+    if (url.pathname.includes('/storage/v1/')) return route.fulfill({ status: 403, headers })
     const table = url.pathname.split('/').at(-1)
     if (['class_archive_records', 'class_people', 'class_materials', 'class_record_pages', 'class_page_messages', 'class_archive_supplements'].includes(table)) {
       const selected = url.searchParams.get('select') || ''
@@ -1274,14 +1267,18 @@ try {
     records[0].content += ' [[illu:offscreen-proof.jpg]]'
     const since = networkEvents.length
     versionDelay = 300
+    const manifestResponse = cachedPage.context().waitForEvent('response', response =>
+      response.ok() && new URL(response.url()).searchParams.get('asset')?.endsWith('record-media-dimensions.txt'),
+    )
     await cachedPage.goto(origin + 'records')
     await waitCards(cachedPage, 4)
+    await manifestResponse
     const cold = networkEvents.slice(since)
     const business = (events) => events.filter((e) => /\/class_|get_class_paper_members/.test(e.path))
     const versions = (events) => events.filter((e) => e.path.endsWith('get_class_data_version'))
     assert.equal(versions(cold).length, 1, 'cold concurrent readers share one initial version check')
-    assert.equal(cold.some((e) => e.path.includes('offscreen-proof')), false, 'known dimensions must avoid offscreen image downloads')
-    assert.ok(cold.some((e) => e.path.endsWith('record-media-dimensions.txt')), 'record data loads the protected dimensions manifest')
+    assert.equal(cold.some((e) => e.asset?.includes('offscreen-proof')), false, 'known dimensions must avoid offscreen image downloads')
+    assert.ok(cold.some((e) => e.asset?.endsWith('record-media-dimensions.txt') && e.path.endsWith('/archive-media')), 'record data loads the protected dimensions manifest through Edge')
     assert.equal(new Set(business(cold).map((e) => e.path)).size, business(cold).length, 'cold business loads are deduplicated')
     const grant = await cachedPage.evaluate(() => JSON.parse(localStorage.getItem('classRecord:inviteAccess')))
     const warmStart = networkEvents.length
@@ -1413,25 +1410,24 @@ try {
     await second.getByText('资料正文', { exact: false }).waitFor()
     await first.waitForFunction(() => localStorage.getItem('classRecord:businessVersion') === '1')
     const grantBefore = await first.evaluate(() => JSON.parse(localStorage.getItem('classRecord:inviteAccess')))
-    await first.evaluate(async (origin) => {
+    const initialMediaHandle = await first.evaluate(async (origin) => {
       const { signAssetUrl } = await import(origin + 'src/services/data.ts')
       const { preloadImageDimensions, preloadMediaManifest } = await import(origin + 'src/services/image-metadata.ts')
       await preloadMediaManifest()
-      await signAssetUrl('data/attachments/cache-proof.png')
+      const mediaHandle = await signAssetUrl('data/attachments/cache-proof.png')
       await preloadImageDimensions('data/attachments/cache-proof.png')
       await (await caches.open('static-proof')).put('/static-proof', new Response('preserved'))
       window.__recordNode = document.querySelector('#record-r1')
+      return mediaHandle
     }, origin)
     await second.evaluate(async (origin) => {
       const { preloadMediaManifest } = await import(origin + 'src/services/image-metadata.ts')
       await preloadMediaManifest()
     }, origin)
-    const imageSignCount = () => requests.filter((path) => path.includes('/storage/v1/object/sign/') && !path.endsWith('record-media-dimensions.txt')).length
     const businessCount = () => requests.filter((path) => /\/class_|get_class_paper_members/.test(path)).length
     const authCount = () => requests.filter((path) => path.endsWith('refresh_invite_access')).length
     const initialReads = businessCount()
     const initialAuth = authCount()
-    const initialSigns = imageSignCount()
     await first.clock.fastForward(60_000)
     await new Promise((resolve) => setTimeout(resolve, 250))
     assert.equal(businessCount(), initialReads, 'unchanged version must not reload any business data')
@@ -1450,14 +1446,17 @@ try {
     businessDelay = 0
     assert.equal(await first.evaluate(() => document.querySelector('#record-r1') === window.__recordNode), true, 'background refresh updates in place')
     assert.equal(await second.evaluate(() => localStorage.getItem('classRecord:businessVersion')), '2')
-    await first.evaluate(async (origin) => {
+    const retainedMediaHandle = await first.evaluate(async (origin) => {
       const { signAssetUrl } = await import(origin + 'src/services/data.ts')
       const { getImageDimensions } = await import(origin + 'src/services/image-metadata.ts')
-      await signAssetUrl('data/attachments/cache-proof.png')
+      const mediaHandle = await signAssetUrl('data/attachments/cache-proof.png')
       if (!getImageDimensions('data/attachments/cache-proof.png')) throw new Error('image dimensions were discarded')
       if (!(await caches.match('/static-proof'))) throw new Error('static cache was discarded')
+      return mediaHandle
     }, origin)
-    assert.equal(imageSignCount(), initialSigns, 'database changes must not re-sign unchanged images')
+    assert.match(initialMediaHandle, /\/_archive_media\//)
+    assert.equal(retainedMediaHandle, initialMediaHandle, 'database changes retain the in-memory handle for an unchanged image')
+    assert.equal(requests.filter(path => path.includes('/storage/v1/')).length, 0)
     const grantAfter = await first.evaluate(() => JSON.parse(localStorage.getItem('classRecord:inviteAccess')))
     assert.equal(grantAfter.token, grantBefore.token)
     assert.equal(grantAfter.authorizedAt, grantBefore.authorizedAt)

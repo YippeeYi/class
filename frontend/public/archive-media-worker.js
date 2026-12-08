@@ -7,7 +7,8 @@ self.addEventListener('fetch', event => {
   event.respondWith(read(event, event.request.url.slice(prefix.length)))
 })
 async function read(event, handle) {
-  const absent = () => new Response(null, {status:404, headers:{'Cache-Control':'no-store'}})
+  const absent = () => new Response(null, {status:404, headers:{'Cache-Control':'private, no-store'}})
+  if (!['GET', 'HEAD'].includes(event.request.method)) return absent()
   const client = await self.clients.get(event.clientId)
   if (!client || !client.url.startsWith(self.registration.scope) || !/^[0-9a-f-]{36}$/.test(handle)) return absent()
   const port = new MessageChannel()

@@ -1066,11 +1066,11 @@ $$;
 revoke all on function public.get_class_scan_preview(text) from public;
 grant execute on function public.get_class_scan_preview(text) to anon,authenticated,service_role;
 
--- Direct Storage reads and signing are available only for catalogued ordinary objects.
--- Sensitive objects are served by the request-authorizing media function.
+-- The archive bucket is served only by the request-authorizing media function.
+-- A restrictive policy also fences grants from other permissive Storage policies.
 drop policy if exists classrecord_private_read on storage.objects;
-create policy classrecord_private_read on storage.objects for select to anon, authenticated
-using (bucket_id='classrecord-private' and public.class_media_readable(name,false));
+create policy classrecord_private_edge_only on storage.objects as restrictive for select to anon, authenticated
+using (bucket_id is distinct from 'classrecord-private');
 
 create function public.get_class_credit_attachments()
 returns table(object_name text) language sql stable security definer set search_path=public,pg_temp as $$

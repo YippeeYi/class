@@ -34,6 +34,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
+    "aws4fetch": "1.0.20",
     "playwright": "^1.61.1",
     "supabase": "^2.115.0"
   },
