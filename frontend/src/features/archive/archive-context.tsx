@@ -128,7 +128,8 @@ function SessionArchive({ children }: { children: ReactNode }) {
   }, [fullRequested, changeScope])
   return (
     <ScopedArchive
-      key={full ? fullVersion : 'ordinary'}
+      // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.
+      key={full ? fullVersion : fullRequested ? 'checking' : 'ordinary'}
       recordOrder={recordOrder}
       setRecordOrder={setRecordOrder}
       full={full}

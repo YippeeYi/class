@@ -31,6 +31,7 @@ try {
     let checks=0
     let videoRanges=0
     let pendingVerification
+    let pendingOrdinaryVersion
     let testDatePrecision=false
     const ctx=await browser.newContext({viewport:{width,height:850},reducedMotion:'reduce'})
     try {
@@ -46,7 +47,13 @@ try {
         const send=value=>route.fulfill({headers,body:JSON.stringify(value)})
         if(key==='refresh_invite_access') return send(valid)
         if(key==='has_class_record_admin_access') { checks++; return send(valid&&adminRole) }
-        if(key==='get_class_data_version') return send(testDatePrecision?'3':'1')
+        if(key==='get_class_data_version') {
+          if(pendingOrdinaryVersion) {
+            pendingOrdinaryVersion.started.resolve()
+            await pendingOrdinaryVersion.release.promise
+          }
+          return send(testDatePrecision?'3':'1')
+        }
         if(key==='get_class_full_version') {
           if (pendingVerification) await pendingVerification.promise
           return send(valid&&adminRole?'2':null).catch(error=>{
@@ -181,6 +188,32 @@ try {
         adminRole=true
         await page.keyboard.type(seq)
         await count(4)
+        if(width===1280) {
+          // Let the recheck deny full access while the ordinary reader is still loading.
+          pendingVerification=Promise.withResolvers()
+          pendingOrdinaryVersion={started:Promise.withResolvers(),release:Promise.withResolvers()}
+          const ordinaryRequest=page.waitForRequest(request=>request.url().endsWith('/rpc/get_class_data_version'))
+          await page.evaluate(()=>{
+            window.fixtureAccessClears=0
+            window.addEventListener('classrecordcacheclearing',()=>window.fixtureAccessClears++)
+            window.dispatchEvent(new Event('focus'))
+          })
+          try {
+            await ordinaryRequest
+            await pendingOrdinaryVersion.started.promise
+            adminRole=false
+            pendingVerification.resolve()
+            await page.waitForFunction(()=>window.fixtureAccessClears>=2)
+          } finally {
+            pendingVerification.resolve()
+            pendingVerification=undefined
+            pendingOrdinaryVersion.release.resolve()
+            pendingOrdinaryVersion=undefined
+          }
+          await count(2)
+          assert.equal(await page.getByText('记录加载失败',{exact:true}).count(),0)
+          assert.equal(await page.getByText('受限续篇夹具',{exact:true}).count(),0)
+        }
         valid=false
         await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
         await page.waitForFunction(()=>!document.querySelector('main .record-surface'))
