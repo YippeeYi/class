@@ -50,7 +50,7 @@ let versionDelay = 0
 let versionFailure = false
 let starRequests = 0
 const networkEvents = []
-async function contextFor({ admin = false, mobile = false, authenticated = true } = {}) {
+async function contextFor({ admin = false, mobile = false, authenticated = true, contextEvents } = {}) {
   const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, hasTouch: mobile, reducedMotion: 'reduce' })
   if (authenticated) await context.addInitScript(({ admin }) => {
     if (!location.protocol.startsWith('http')) return
@@ -63,7 +63,11 @@ async function contextFor({ admin = false, mobile = false, authenticated = true 
     const request = route.request()
     const url = new URL(request.url())
     requests.push(url.pathname)
-    if (request.method() !== 'OPTIONS') networkEvents.push({ path: url.pathname, asset: url.searchParams.get('asset'), method: request.method(), body: request.postData() || '' })
+    if (request.method() !== 'OPTIONS') {
+      const event = { path: url.pathname, asset: url.searchParams.get('asset'), method: request.method(), body: request.postData() || '' }
+      networkEvents.push(event)
+      contextEvents?.push(event)
+    }
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' }
     const respond = (data) => route.fulfill({ status: 200, headers, body: JSON.stringify(data) })
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
@@ -1249,7 +1253,9 @@ try {
     console.log('Home passed: conditional history, hidden records, filtered preview, responsive presence/absence, keyboard setting, persistence and date navigation.')
   }
   {
-    const cacheContext = await contextFor()
+    // Background version polls from earlier pages are outside this cache fixture.
+    const cacheEvents = []
+    const cacheContext = await contextFor({ contextEvents: cacheEvents })
     const cachedPage = await cacheContext.newPage()
     await cachedPage.addInitScript(() => {
       window.__performance = { shifts: 0, longTasks: [], lcp: 0 }
@@ -1265,7 +1271,7 @@ try {
     })
     const originalContent = records[0].content
     records[0].content += ' [[illu:offscreen-proof.jpg]]'
-    const since = networkEvents.length
+    const since = cacheEvents.length
     versionDelay = 300
     const manifestResponse = cachedPage.context().waitForEvent('response', response =>
       response.ok() && new URL(response.url()).searchParams.get('asset')?.endsWith('record-media-dimensions.txt'),
@@ -1273,7 +1279,7 @@ try {
     await cachedPage.goto(origin + 'records')
     await waitCards(cachedPage, 4)
     await manifestResponse
-    const cold = networkEvents.slice(since)
+    const cold = cacheEvents.slice(since)
     const business = (events) => events.filter((e) => /\/class_|get_class_paper_members/.test(e.path))
     const versions = (events) => events.filter((e) => e.path.endsWith('get_class_data_version'))
     assert.equal(versions(cold).length, 1, 'cold concurrent readers share one initial version check')
@@ -1281,10 +1287,10 @@ try {
     assert.ok(cold.some((e) => e.asset?.endsWith('record-media-dimensions.txt') && e.path.endsWith('/archive-media')), 'record data loads the protected dimensions manifest through Edge')
     assert.equal(new Set(business(cold).map((e) => e.path)).size, business(cold).length, 'cold business loads are deduplicated')
     const grant = await cachedPage.evaluate(() => JSON.parse(localStorage.getItem('classRecord:inviteAccess')))
-    const warmStart = networkEvents.length
+    const warmStart = cacheEvents.length
     await cachedPage.reload()
     await waitCards(cachedPage, 4)
-    const warm = networkEvents.slice(warmStart)
+    const warm = cacheEvents.slice(warmStart)
     assert.equal(versions(warm).length, 1, 'full reload checks the version once')
     assert.equal(business(warm).length, 0, 'unchanged reload uses cached business data exclusively')
     // Persistence writes are asynchronous; verify they have landed before simulating a reopened tab.
@@ -1318,11 +1324,11 @@ try {
       await reopenedPage.addInitScript(() => {
         window.__initialCacheKeys = Object.keys(sessionStorage).filter((key) => key.startsWith('classRecord:dataCache:v7:'))
       })
-      const reopenedStart = networkEvents.length
+      const reopenedStart = cacheEvents.length
       await reopenedPage.goto(origin + 'records')
       await waitCards(reopenedPage, 4)
       assert.deepEqual(await reopenedPage.evaluate(() => window.__initialCacheKeys), [], 'reopened page starts without session cache')
-      const reopenedBusiness = business(networkEvents.slice(reopenedStart))
+      const reopenedBusiness = business(cacheEvents.slice(reopenedStart))
       await reopenedPage.close()
       return reopenedBusiness
     }
@@ -1348,11 +1354,11 @@ try {
           return request
         }
       }, failures)
-      const faultStart = networkEvents.length
+      const faultStart = cacheEvents.length
       await faultPage.goto(origin + 'records')
       await waitCards(faultPage, 4)
       assert.equal(await faultPage.evaluate(() => window.__cacheReadFailures), failures * 2, 'the fixture aborts the actual supplement and order reads')
-      const fallbackBusiness = business(networkEvents.slice(faultStart))
+      const fallbackBusiness = business(cacheEvents.slice(faultStart))
       assert.deepEqual(fallbackBusiness.map((event) => event.path).sort(), failures === 1 ? [] : ['/rest/v1/class_archive_supplements', '/rest/v1/rpc/get_class_paper_members'], 'a single read failure retries cached data; exhausted reads fetch each affected resource once')
       if (failures === 2) {
         assert.equal(await faultPage.evaluate(async () => {
@@ -1375,18 +1381,18 @@ try {
     }
     businessVersion = '2'
     records[0].content += ' 再次进入前已更新'
-    const updatedStart = networkEvents.length
+    const updatedStart = cacheEvents.length
     await cachedPage.reload()
     await cachedPage.getByText('再次进入前已更新', { exact: false }).waitFor()
-    const updated = networkEvents.slice(updatedStart)
+    const updated = cacheEvents.slice(updatedStart)
     assert.equal(versions(updated).length, 1)
     assert.equal(business(updated).length, business(cold).length, 'new revision loads each resource once, without an old-data first pass')
     versionDelay = 0
     versionFailure = true
-    const failedStart = networkEvents.length
+    const failedStart = cacheEvents.length
     await cachedPage.reload()
     await cachedPage.getByText('再次进入前已更新', { exact: false }).waitFor()
-    assert.equal(business(networkEvents.slice(failedStart)).length, 0, 'version outage keeps valid cached content usable')
+    assert.equal(business(cacheEvents.slice(failedStart)).length, 0, 'version outage keeps valid cached content usable')
     const after = await cachedPage.evaluate(() => JSON.parse(localStorage.getItem('classRecord:inviteAccess')))
     assert.equal(after.token, grant.token)
     assert.equal(after.authorizedAt, grant.authorizedAt)
