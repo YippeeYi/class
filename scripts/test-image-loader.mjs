@@ -56,7 +56,7 @@ assert.match(mapPage, /loadMealMapMetadata/, 'meal map must load its gated intri
 assert.match(
   mapPage,
   /useSignedAsset\(MAP_PATH, \{ variant: 'preview', width: 1600 \}\)/,
-  'the map must use one transformed preview URL before opening the original',
+  'the map must load through the shared protected media hook',
 )
 assert.doesNotMatch(
   mapPage,
@@ -78,8 +78,8 @@ assert.match(
 )
 assert.match(
   data,
-  /transform: \{ width, quality, resize: 'contain' \}/,
-  'preview URLs must use the storage image transformation endpoint',
+  /rpc\('get_class_scan_preview'[\s\S]*return protectedMediaUrl\(objectPath\)/,
+  'registered scan previews must use the protected worker',
 )
 assert.match(
   imageViewer,

@@ -93,6 +93,9 @@ try {
   const imageRequests = []
   const storageRequests = []
   const protectedReads = []
+  const mediaRanges = []
+  let releaseTableImage
+  const tableImageReady = new Promise(resolve => { releaseTableImage = resolve })
   let videoReleased = false
   const videoWaiters = []
   let releaseProgressiveOriginal
@@ -116,79 +119,39 @@ try {
       imageRequests.push(request.url())
     }
   })
-  await page.route('**/storage/v1/object/sign/**', async (route) => {
-    const request = route.request()
-    const url = new URL(request.url())
-    const corsHeaders = {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': '*',
-    }
-    if (request.method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers: corsHeaders })
-      return
-    }
-    if (request.method() === 'POST') {
-      const requestBody = JSON.parse(request.postData() || '{}')
-      const rendition = requestBody.transform ? 'preview' : 'original'
-      await route.fulfill({
-        status: 200,
-        headers: { ...corsHeaders, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          signedURL: `${url.pathname.replace('/storage/v1', '')}?token=layout-image&rendition=${rendition}`,
-        }),
-      })
-      return
-    }
-    if (
-      request.method() === 'GET' &&
-      /\/fixtures\/progressive-(?:original|cancel)\.svg$/u.test(url.pathname) &&
-      url.searchParams.get('rendition') === 'original'
-    ) {
-      if (url.pathname.endsWith('/fixtures/progressive-original.svg')) {
-        await progressiveOriginalReady
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 180))
-      }
-    }
-    const svg = url.pathname.endsWith('/fixtures/quiz-wide.svg')
-      ? '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600"><rect width="1200" height="600" fill="#233a5b"/></svg>'
-      : url.pathname.endsWith('/fixtures/quiz-tall.svg')
-        ? '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1200" viewBox="0 0 600 1200"><rect width="600" height="1200" fill="#7a4f68"/></svg>'
-        : '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200"><rect width="1600" height="1200" fill="#233a5b"/><circle cx="800" cy="600" r="320" fill="#7ac7c4"/></svg>'
-    await route.fulfill({
-      status: 200,
-      headers: {
-        ...corsHeaders,
-        'cache-control': 'public, max-age=3600, immutable',
-        'content-type': 'image/svg+xml',
-      },
-      body: svg,
-    })
-  })
-  await page.route('**/sample.mp4*', async (route) => {
-    if (route.request().method() === 'GET' && !videoReleased)
-      await new Promise((resolve) => videoWaiters.push(resolve))
-    await route.fallback()
-  })
+  await page.route('**/storage/v1/**', route => route.fulfill({ status: 403 }))
   const apiHeaders = {
     'access-control-allow-origin': '*',
     'access-control-allow-headers': '*',
     'content-type': 'application/json',
   }
-  await page.context().route('**/functions/v1/archive-media?**', (route) => {
+  await page.context().route('**/functions/v1/archive-media?**', async (route) => {
     const request = route.request()
     const asset = new URL(request.url()).searchParams.get('asset')
     if (request.method()==='OPTIONS') return route.fulfill({status:204,headers:apiHeaders})
     assert.equal(request.headers()['x-class-record-access'],'layout-test-token')
     assert.ok(!request.url().includes('layout-test-token'))
     protectedReads.push(asset)
+    if (request.headers().range) mediaRanges.push(asset)
+    if (asset?.endsWith('/sample.mp4') && !videoReleased)
+      await new Promise(resolve => videoWaiters.push(resolve))
     if (asset?.endsWith('record-media-dimensions.txt')) return route.fulfill({
       headers:apiHeaders,json:{version:1,dimensions:{}}
     })
+    if (asset?.endsWith('/progressive-original.svg')) await progressiveOriginalReady
+    if (asset?.endsWith('/progressive-cancel.svg')) await new Promise(resolve => setTimeout(resolve, 180))
+    if (asset?.endsWith('/table-slow.svg') && !request.headers().range) await tableImageReady
+    if (request.failure()) return
+    const name = asset?.split('/').at(-1) || ''
+    const dimensions = name === 'quiz-wide.svg' ? [1200, 600] : name === 'quiz-tall.svg' ? [600, 1200]
+      : name.startsWith('loading-wide') ? [2000, 100] : name.startsWith('loading-thin') ? [100, 2000]
+      : name.startsWith('loading-') ? [300, 600] : name.startsWith('progressive-') ? [1600, 1200] : [800, 1200]
+    const [width, height] = dimensions
+    const body = name.startsWith('loading-fail') ? 'invalid image'
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#779999"/></svg>`
     return route.fulfill({
-      headers:{...apiHeaders,'content-type':'image/svg+xml','cache-control':'private, no-store'},
-      body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#779999"/></svg>',
-    })
+      headers:{...apiHeaders,'content-type':'image/svg+xml','cache-control':'private, no-store'}, body,
+    }).catch(error => { if (!request.failure()) throw error })
   })
   const mockVersion = (target) => target.route('**/rest/v1/rpc/get_class_data_version', (route) =>
     route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: apiHeaders, body: '"1"' }),
@@ -242,7 +205,7 @@ try {
   await page.goto(harnessUrl, { waitUntil: 'domcontentloaded' })
   await waitForMarkupLayoutReady(page, { pageErrors, consoleProblems })
   assert.deepEqual(pageErrors, [], `browser page errors during initial render: ${pageErrors.join('; ')}`)
-  await assertIllustrationLoading(page)
+  await assertIllustrationLoading(page, mediaRanges, releaseTableImage)
   assert.equal(await page.title(), '编日史')
   for (const route of ['/records', '/person?id=p01', '/credits', '/unknown', '/']) {
     await page.evaluate((nextRoute) => window.__memoryNavigate(nextRoute), route)
@@ -423,12 +386,8 @@ try {
   }
   assertSecretImageGeometry(await readSecretImageGeometry(), '1280px')
   for (const name of ['quiz-wide.svg', 'quiz-tall.svg']) {
-    const requestPath = `/storage/v1/object/sign/classrecord-private/fixtures/${name}`
-    const signs = storageRequests.filter(
-      (request) => request.method === 'POST' && request.path === requestPath,
-    )
-    assert.equal(signs.length, 1, `${name} compressed preview must be signed exactly once`)
-    assert.equal(JSON.parse(signs[0].postData).transform?.width, 960)
+    assert.ok(protectedReads.includes(`images/record-pages/previews/${name}`), `${name} preview uses Edge`)
+    assert.ok(!protectedReads.includes(`images/record-pages/${name}`), `${name} original is never loaded inline`)
   }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(50)
@@ -438,56 +397,24 @@ try {
   const wideSecretTrigger = page
     .locator('[data-secret-image-case="wide"]')
     .getByRole('button', { name: '查看题目插图大图' })
+  const widePreview = await page.locator('[data-secret-image-case="wide"] [data-secret-image-frame] img').getAttribute('src')
   await wideSecretTrigger.click()
   const secretImageDialog = page.locator('.image-viewer-dialog[data-slot="dialog-content"]')
   await secretImageDialog.waitFor({ state: 'visible' })
-  await page.waitForFunction(() =>
-    document
-      .querySelector('.image-viewer-dialog img[alt="题目插图"]')
-      ?.src.includes('/fixtures/quiz-wide.svg'),
-  )
-  const wideSecretPath = '/storage/v1/object/sign/classrecord-private/fixtures/quiz-wide.svg'
-  const wideOriginalSigns = storageRequests.filter(
-    (request) =>
-      request.method === 'POST' &&
-      request.path === wideSecretPath &&
-      !JSON.parse(request.postData).transform,
-  )
-  assert.equal(wideOriginalSigns.length, 1, 'opening one hidden image must sign only its matching original')
-  assert.equal(
-    storageRequests.filter(
-      (request) =>
-        request.method === 'POST' &&
-        request.path.endsWith('/fixtures/quiz-tall.svg') &&
-        !JSON.parse(request.postData).transform,
-    ).length,
-    0,
-    'opening the wide hidden image must not sign another hidden image original',
-  )
+  const wideSecret = secretImageDialog.locator('img[alt="题目插图"]')
+  await page.waitForFunction(preview => {
+    const image = document.querySelector('.image-viewer-dialog img[alt="题目插图"]')
+    return image?.src.includes('/_archive_media/') && image.src !== preview && image.complete && image.naturalWidth > 0
+  }, widePreview)
+  const wideOriginal = await wideSecret.getAttribute('src')
+  assert.ok(protectedReads.includes('images/record-pages/quiz-wide.svg'))
+  assert.ok(!protectedReads.includes('images/record-pages/quiz-tall.svg'))
   await page.getByRole('button', { name: '关闭大图' }).click()
   await secretImageDialog.waitFor({ state: 'hidden' })
   await wideSecretTrigger.click()
   await secretImageDialog.waitFor({ state: 'visible' })
-  assert.match(
-    (await secretImageDialog.locator('img[alt="题目插图"]').getAttribute('src')) || '',
-    /rendition=original/,
-    'reopening a decoded hidden image must display the cached original immediately',
-  )
-  await page.waitForFunction(() =>
-    document
-      .querySelector('.image-viewer-dialog img[alt="题目插图"]')
-      ?.src.includes('/fixtures/quiz-wide.svg'),
-  )
-  assert.equal(
-    storageRequests.filter(
-      (request) =>
-        request.method === 'POST' &&
-        request.path === wideSecretPath &&
-        !JSON.parse(request.postData).transform,
-    ).length,
-    1,
-    'reopening a hidden image must reuse its signed original URL during the same session',
-  )
+  assert.equal(await wideSecret.getAttribute('src'), wideOriginal, 'reopening retains the decoded original handle')
+  assert.ok(!protectedReads.includes('images/record-pages/quiz-tall.svg'))
   await page.getByRole('button', { name: '关闭大图' }).click()
   await secretImageDialog.waitFor({ state: 'hidden' })
 
@@ -1144,14 +1071,8 @@ try {
     'the native video loading indicator must not overlap a custom spinner',
   )
   await assertFullscreenImageViewer(page, 'default 1280px')
-  const privateViewerPath = '/storage/v1/object/sign/classrecord-private/fixtures/progressive-original.svg'
-  assert.equal(
-    storageRequests.filter(
-      (request) => request.path === privateViewerPath && request.method === 'POST',
-    ).length,
-    0,
-    'rendering a compressed private-image trigger must not sign its original',
-  )
+  const privateViewerPath = 'fixtures/progressive-original.svg'
+  assert.ok(!protectedReads.includes(privateViewerPath), 'the viewer does not fetch the original before opening')
   const privateViewerTrigger = page.getByRole('button', { name: '打开按需高清测试图片' })
   await privateViewerTrigger.scrollIntoViewIfNeeded()
   const backgroundScrollViewport = page.locator(
@@ -1197,7 +1118,7 @@ try {
         samples.push({
           width: bounds.width,
           height: bounds.height,
-          original: image.src.includes('rendition=original'),
+          original: image.src.includes('/_archive_media/'),
         })
       }
       if (dialog.isConnected && !samples.some((sample) => sample.original)) requestAnimationFrame(capture)
@@ -1220,28 +1141,9 @@ try {
       Math.max(...viewerOpenHeights) - Math.min(...viewerOpenHeights) <= 1,
     `preview-to-original replacement must preserve the exact large-image frame: ${JSON.stringify(viewerOpenSamples)}`,
   )
-  const firstPrivateViewerRequests = storageRequests.filter(
-    (request) => request.path === privateViewerPath,
-  )
-  assert.equal(
-    firstPrivateViewerRequests.filter((request) => request.method === 'POST').length,
-    1,
-    `opening a large image must sign its original exactly once: ${JSON.stringify(firstPrivateViewerRequests)}`,
-  )
-  const firstPrivateViewerGets = firstPrivateViewerRequests.filter(
-    (request) => request.method === 'GET' && request.resourceType === 'image',
-  )
-  assert.ok(
-    firstPrivateViewerGets.length >= 1 &&
-      new Set(firstPrivateViewerGets.map((request) => request.url)).size === 1,
-    `opening a large image must use only its one signed original URL: ${JSON.stringify(firstPrivateViewerRequests)}`,
-  )
-  assert.equal(
-    JSON.parse(firstPrivateViewerRequests.find((request) => request.method === 'POST').postData)
-      .transform,
-    undefined,
-    'the viewer request must target the original rendition rather than another thumbnail',
-  )
+  const originalHandle = await privateViewerDialog.locator('img[alt="按需高清测试图片"]').getAttribute('src')
+  assert.ok(originalHandle.includes('/_archive_media/'))
+  assert.ok(protectedReads.includes(privateViewerPath), 'the viewer fetches the original through Edge')
   const viewerBeforeClose = await privateViewerDialog
     .locator('img[alt="按需高清测试图片"]')
     .evaluate((image) => {
@@ -1293,34 +1195,10 @@ try {
   )
   await privateViewerTrigger.click()
   await privateViewerDialog.waitFor({ state: 'visible' })
-  await page.waitForFunction(() =>
-    document
-      .querySelector('img[alt="按需高清测试图片"]')
-      ?.src.includes('/fixtures/progressive-original.svg'),
-  )
+  assert.equal(await privateViewerDialog.locator('img[alt="按需高清测试图片"]').getAttribute('src'), originalHandle)
   await page.getByRole('button', { name: '关闭大图' }).click()
   await privateViewerDialog.waitFor({ state: 'hidden' })
-  const repeatedPrivateViewerRequests = storageRequests.filter(
-    (request) => request.path === privateViewerPath,
-  )
-  assert.equal(
-    repeatedPrivateViewerRequests.filter((request) => request.method === 'POST').length,
-    1,
-    `reopening a large image must reuse its signed URL: ${JSON.stringify(repeatedPrivateViewerRequests)}`,
-  )
-  const repeatedPrivateViewerGets = repeatedPrivateViewerRequests.filter(
-    (request) => request.method === 'GET' && request.resourceType === 'image',
-  )
-  assert.deepEqual(
-    [...new Set(repeatedPrivateViewerGets.map((request) => request.url))],
-    [...new Set(firstPrivateViewerGets.map((request) => request.url))],
-    `reopening a large image must reuse the same signed original URL: ${JSON.stringify(repeatedPrivateViewerRequests)}`,
-  )
-  const cancelledViewerPath =
-    '/storage/v1/object/sign/classrecord-private/fixtures/progressive-cancel.svg'
-  const cancelledViewerTrigger = page.getByRole('button', {
-    name: '打开快速关闭测试图片',
-  })
+  const cancelledViewerTrigger = page.getByRole('button', { name: '打开快速关闭测试图片' })
   await cancelledViewerTrigger.click()
   await privateViewerDialog.waitFor({ state: 'visible' })
   await page.waitForTimeout(40)
@@ -1328,30 +1206,14 @@ try {
   await privateViewerDialog.waitFor({ state: 'hidden' })
   await cancelledViewerTrigger.click()
   await privateViewerDialog.waitFor({ state: 'visible' })
-  await page.waitForFunction(() =>
-    document
-      .querySelector('img[alt="快速关闭测试图片"]')
-      ?.src.includes('/fixtures/progressive-cancel.svg'),
-  )
-  const cancelledViewerRequests = storageRequests.filter(
-    (request) => request.path === cancelledViewerPath,
-  )
-  assert.equal(
-    cancelledViewerRequests.filter((request) => request.method === 'POST').length,
-    1,
-    `closing during load and reopening must reuse the pending signed URL: ${JSON.stringify(cancelledViewerRequests)}`,
-  )
-  const cancelledViewerGets = cancelledViewerRequests.filter(
-    (request) => request.method === 'GET' && request.resourceType === 'image',
-  )
-  assert.ok(
-    cancelledViewerGets.length >= 1 &&
-      new Set(cancelledViewerGets.map((request) => request.url)).size === 1,
-    `closing during load and reopening must reuse the pending original URL: ${JSON.stringify(cancelledViewerRequests)}`,
-  )
+  await page.waitForFunction(() => {
+    const image = document.querySelector('img[alt="快速关闭测试图片"]')
+    return image?.src.includes('/_archive_media/') && image.complete && image.naturalWidth > 0
+  })
+  assert.ok(protectedReads.includes('fixtures/progressive-cancel.svg'))
   await page.getByRole('button', { name: '关闭大图' }).click()
   await privateViewerDialog.waitFor({ state: 'hidden' })
-  assert.ok(storageRequests.every(request => !request.path.includes('/images/record-pages/')), 'paper scans must never use signed URLs')
+  assert.deepEqual(storageRequests, [], 'no invite or admin media may use signed Storage URLs')
   const tableBalance = await page.evaluate(() => {
     const small = document.querySelector('[data-case="small"]')
     const smallTable = small?.querySelector('table')

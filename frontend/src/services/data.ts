@@ -552,15 +552,6 @@ export function normalizePrivatePath(value: unknown, requiredPrefix = '') {
   return requiredPrefix && !path.startsWith(requiredPrefix) ? '' : path
 }
 
-function isSensitivePath(path: string) {
-  return (
-    path === 'images/private/meal-map.png' ||
-    path.startsWith('hidden/') ||
-    path.startsWith('images/record-pages/') ||
-    path.startsWith('images/quiz/')
-  )
-}
-
 function assetRequest(path: string, options: number | AssetSignOptions = {}) {
   const safePath = normalizePrivatePath(path)
   if (!safePath) return null
@@ -572,10 +563,10 @@ function assetRequest(path: string, options: number | AssetSignOptions = {}) {
   const quality = Math.round(
     Math.min(92, Math.max(40, settings.quality || DEFAULT_ASSET_PREVIEW_QUALITY)),
   )
-  const configured = isSensitivePath(safePath) ? 180 : 600
+  const configured = 180
   const expiresIn = Math.min(configured, Math.max(30, settings.expiresIn || configured))
   const key = `asset:${safePath}:${expiresIn}:${variant}:${variant === 'preview' ? `${width}:${quality}` : 'source'}`
-  return { expiresIn, key, quality, safePath, variant, width }
+  return { expiresIn, key, safePath, variant }
 }
 
 export function getCachedAssetUrl(path: string, options: number | AssetSignOptions = {}) {
@@ -593,7 +584,7 @@ export function getCachedAssetUrl(path: string, options: number | AssetSignOptio
 export async function signAssetUrl(path: string, options: number | AssetSignOptions = {}) {
   const request = assetRequest(path, options)
   if (!request) return ''
-  const { expiresIn, key, quality, safePath, variant, width } = request
+  const { expiresIn, key, safePath, variant } = request
   const settings: AssetSignOptions = typeof options === 'number' ? { expiresIn: options } : options
   if (settings.forceRefresh) signedUrls.delete(key)
   const cachedUrl = signedUrls.get(key)
@@ -633,21 +624,8 @@ export async function signAssetUrl(path: string, options: number | AssetSignOpti
         objectPath = data
     }
     signal.throwIfAborted()
-    if (isSensitivePath(safePath)) {
-      const { protectedMediaUrl } = await import('@/services/protected-media')
-      return protectedMediaUrl(objectPath)
-    }
-    // Storage transformations keep the original object path and RLS policy while
-    // producing a separately cached, modern-format rendition for inline display.
-    const { data, error } = await client.storage
-      .from(supabaseConfig.bucket)
-      .createSignedUrl(
-        objectPath,
-        Math.min(900, Math.max(30, expiresIn)),
-        variant === 'preview' ? { transform: { width, quality, resize: 'contain' } } : undefined,
-      )
-    if (error) throw error
-    return data.signedUrl
+    const { protectedMediaUrl } = await import('@/services/protected-media')
+    return protectedMediaUrl(objectPath)
   })
     .then((url) => {
       signal.throwIfAborted()
