@@ -158,6 +158,8 @@ try {
         await page.getByRole('heading',{name:'续篇测试',exact:true}).waitFor()
         if(width < 768) await page.getByRole('button',{name:'Toggle Sidebar'}).click()
         await page.locator('a[href$="/search"]').last().click()
+        // Search controls mount before the full-scope index is ready.
+        await page.getByText('已索引 5 个条目，输入关键词开始搜索',{exact:true}).waitFor()
         await page.getByLabel('搜索档案').fill('受限续篇夹具')
         await page.getByText('受限续篇夹具',{exact:true}).first().waitFor()
         assert.ok(!new URL(page.url()).searchParams.has('q'), 'complete search terms stay out of browser history')
