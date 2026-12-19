@@ -19,8 +19,9 @@ try {
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
     create table storage.objects(bucket_id text,name text);
-    alter table storage.objects enable row level security;grant usage on schema storage to anon;
-    grant select on storage.objects to anon;`)
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to anon,authenticated,service_role;
+    grant select on storage.objects to anon,authenticated,service_role;`)
   await db.exec(setup.split('-- 20261207000000_archive_identity.sql')[0])
   await db.exec("create table public.class_quotes(id text primary key); grant select on public.class_quotes to anon; insert into class_quotes values ('fixture-legacy')")
   // Exercise the evidenced physical key, independently of the historical bootstrap's bigint identity.
@@ -98,23 +99,43 @@ try {
         await query('select get_class_data_version()'),await query('select * from get_class_credit_attachments()'),await query('select name from storage.objects order by name')])
     } finally {await db.exec('reset role')}
   }
-  const before=await ordinarySnapshot()
   const hidden=[rec('main',true),rec('continuation',true)]
   hidden[0].source_kind='paper'
   const secretName='hidden/data/attachments/'+randomUUID()+'.jpeg'
   const media={id:randomUUID(),object_name:secretName,access_scope:'admin',sha256:'f'.repeat(64),mime:'image/jpeg'}
   const scan={id:randomUUID(),object_name:'images/record-pages/fixture.jpeg',access_scope:'admin',sha256:'a'.repeat(64),mime:'image/jpeg',
     preview_name:'images/record-pages/previews/fixture.jpeg',preview_sha256:'f'.repeat(64)}
+  const inviteAssets=['images/private/invite-map.png','data/attachments/invite-image.jpeg','data/attachments/invite-video.mp4']
+    .map(object_name=>({id:randomUUID(),object_name,access_scope:'invite',sha256:'b'.repeat(64),mime:'application/octet-stream'}))
+  await patch(inviteAssets.map(asset=>add('class_archive_media',asset.id,asset)))
+  const before=await ordinarySnapshot()
   const page=(await query('select * from class_record_pages order by page limit 1'))[0]
   const newPaperMembership=page ? [{
     table:'class_record_pages', key:page.page, before:page,
     after:{...page,members:[...page.members,{entity_id:hidden[0].archive_id,role:'whole'}]},
   }] : []
   await patch([...hidden.map(r=>add('class_records',r.file_name,r)),...([media,scan].map(asset=>add('class_archive_media',asset.id,asset))),...newPaperMembership])
-  for (const name of [secretName,scan.object_name,scan.preview_name,'images/games/fixture.png']) {
+  for (const name of [secretName,scan.object_name,scan.preview_name,'images/games/fixture.png',...inviteAssets.map(asset=>asset.object_name)]) {
     await db.query('insert into storage.objects values ($1,$2)',['classrecord-private',name])
   }
   assert.equal(await ordinarySnapshot(),before)
+  await db.exec(`create policy test_permissive_storage on storage.objects for select to anon,authenticated using (true);
+    insert into storage.objects values ('other-bucket','unrelated-object');`)
+  const readable = async name => (await query('select class_media_readable($1,true) as ok',[name]))[0].ok
+  for (const role of ['anon','authenticated']) {
+    for (const level of [null,'normal','admin']) {
+      await access(level)
+      await db.exec(`set role ${role}`)
+      for (const asset of inviteAssets) assert.equal(await readable(asset.object_name),Boolean(level))
+      assert.equal(await readable(secretName),level==='admin')
+      assert.equal(await readable(scan.preview_name),level==='admin')
+      assert.deepEqual(await query('select name from storage.objects'),[{name:'unrelated-object'}])
+      await db.exec('reset role')
+    }
+  }
+  await db.exec('set role service_role')
+  assert.equal((await query("select name from storage.objects where bucket_id='classrecord-private'")).length,7)
+  await db.exec('reset role;drop policy test_permissive_storage on storage.objects')
   await access('normal')
   await db.exec('set role anon')
   assert.equal((await query('select resolve_class_archive_file($1,true) as id',[legacyIdentity[0]]))[0].id,null)
@@ -169,6 +190,6 @@ try {
   assert.equal((await query("select to_regclass('public.class_quotes') as table"))[0].table,null)
   const result={passed:true,backend:'PGlite',fixture:root?'private-history':'synthetic-production-DDL',imported_rows:root?rows.length:1,ordinary_projection_sha256:before,full_scope:true,revocation:true,
     invite_rpc:true,retired_quote_cleanup:true,scan_preview_isolated:true,legacy_in_place:legacyInPlace,
-    direct_sensitive_storage_denied:true,conflict_rollback:true,partial_dates:true,replayed_receipt:true,internal_fields_denied:true}
+    all_direct_private_storage_denied:true,conflict_rollback:true,partial_dates:true,replayed_receipt:true,internal_fields_denied:true}
   console.log(JSON.stringify(result))
 } finally { await db.close() }

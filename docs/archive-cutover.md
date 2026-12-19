@@ -10,6 +10,12 @@
 4. 查验 Frontend CI 的 main 成功运行、完整 SHA 和 github-pages artifact digest。配置 github-pages Environment 的批准者和 main 分支门槛。若套餐无法设置必需审批，使用仅部署维护者可设置的 Environment secret。把审批记录、SHA、CI 运行 ID、artifact digest 和恢复证据保存在私有发布台账。
 5. 明确旧签名停签和失效的证据。登记实际旧路径、签发服务端上限、签名密钥配置、浏览器缓存头和 CDN 设置。用维护者已有的非敏感合成样本检查状态、Age、缓存命中和到期后是否拒绝。客户端的时长不能作为服务端证据。如果无法证明可靠截止时间，单独审批撤销旧签名密钥或清除受影响对象缓存，安排验证窗口。已被下载的数据仍可能由其持有者保存。
 
+### 媒体授权和缓存门槛
+
+- Public 媒体只放入已审查的公开构建资源。Invite 与 Admin 媒体都进入私有桶，由现有目录记录范围，浏览器经 Service Worker 的页内句柄访问 `archive-media`。私有桶拒绝浏览器角色直接读取和签发。已生成的纸页缩图仍单独鉴权读取。
+- 在目标项目的 Storage S3 设置启用协议。将该目标的服务端访问密钥及区域存为 Edge secrets `ARCHIVE_S3_ACCESS_KEY_ID`、`ARCHIVE_S3_SECRET_ACCESS_KEY`、`ARCHIVE_S3_REGION`。函数从 `SUPABASE_URL` 取得同项目直连主机，每次请求在数据库检查邀请状态及目录权限。后端签名只用于 S3，不向客户端返回签名链接。密钥留在目标的服务环境。
+- 用合成资源实测授权账户访问后，匿名与撤销会话仍无法取得相同内容。验证受保护响应的 `private, no-store`、S3 无 CDN 缓存、图片、视频 Range、下载及缓存清理。旧受保护地址和既有签名须另用实际拒绝证据关闭，Free 不承诺 Smart CDN 的失效时限。未证实关闭时暂停切换。 [S3 鉴权](https://supabase.com/docs/guides/storage/s3/authentication) · [Supabase CDN](https://supabase.com/docs/guides/storage/cdn/smart-cdn)
+
 ## 获准后执行
 
 | 顺序 | 操作 | 停止条件 |
@@ -29,7 +35,7 @@
 
 常规 push、PR 和复跑 CI 只产出验证结果。维护者在全套生产检查签字后，为 github-pages Environment 设置 ARCHIVE_APPROVED_RELEASE，其值为完整 SHA、CI 运行 ID 和带 sha256 前缀的 artifact digest，用冒号连接。随后在 Actions 手动运行 Publish verified GitHub Pages artifact，填写 CI 运行 ID 和批准 SHA。它核对 main 上的工作流身份、成功结论、SHA 和批准值，然后按 artifact ID 下载并校验归档字节。部署只重新登记已经校验的 tar，不重新构建。一次使用后撤去批准值。环境和审批设置在本轮只读取证，配置变更另行授权。
 
-托管隔离验证可用 CLASS_RECORD_LIVE_RELEASE=1 node scripts/test-live-release.mjs。用隔离项目的 SUPABASE_URL、VITE_SUPABASE_URL、VITE_SUPABASE_ANON_KEY 和管理凭证构建并运行，凭证留在维护机。脚本检查 v2 契约，拒绝指向生产项目，会创建和清理临时隔离邀请码及会话。生产复验使用既有会话和只读检查清单。
+托管隔离验证可用 `CLASS_RECORD_LIVE_RELEASE=1 node scripts/test-live-release.mjs`。用隔离项目的 `SUPABASE_URL`、`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 和管理凭证构建并运行，凭证留在维护机。先在隔离目录登记合成地图和一件合成 Admin 对象，将后者的对象路径设为 `CLASS_ARCHIVE_ADMIN_MEDIA_FIXTURE`。脚本检查 v2 契约，拒绝指向生产项目，会创建和清理临时隔离邀请码及会话。生产复验使用既有会话和只读检查清单。
 
 ## 兼容矩阵与恢复
 

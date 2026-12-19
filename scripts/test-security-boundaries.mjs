@@ -42,6 +42,6 @@ assert.match(
 assert.doesNotMatch(config, /service_role|SERVICE_ROLE/, 'service role material must never enter the frontend')
 assert.match(setupSql, /values \('classrecord-private', 'classrecord-private', false\)/, 'new buckets remain private')
 const permissionMigration = await readFile(path.join(root, 'supabase/migrations/20261207000000_archive_identity.sql'), 'utf8')
-assert.match(permissionMigration, /public\.class_media_readable\(name,false\)/, 'sensitive objects cannot be signed directly')
+assert.match(permissionMigration, /as restrictive for select to anon, authenticated\s+using \(bucket_id is distinct from 'classrecord-private'\)/, 'invite and admin objects cannot be served or signed directly')
 assert.match(permissionMigration, /revoke all on public.class_quotes from public,anon,authenticated/, 'the retired quote origin must be inaccessible')
 console.log('React security boundary checks passed.')

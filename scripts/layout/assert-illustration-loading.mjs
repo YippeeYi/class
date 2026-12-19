@@ -1,25 +1,12 @@
 import assert from 'node:assert/strict'
 
-export async function assertIllustrationLoading(page) {
-  const ranges = new Map()
-  const svg = (width, height) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="gray"/></svg>`
-  await page.route('**/storage/v1/object/sign/**/loading-*.svg*', async (route) => {
-    const request = route.request()
-    const url = new URL(request.url())
-    const name = url.pathname.split('/').pop()
-    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    if (request.method() === 'POST') return route.fulfill({ headers, json: { signedURL: url.pathname.replace('/storage/v1', '') + '?token=test' } })
-    if (request.headers().range) ranges.set(name, (ranges.get(name) || 0) + 1)
-    const dimensions = name?.includes('wide') ? [2000, 100] : name?.includes('thin') ? [100, 2000] : [300, 600]
-    return route.fulfill({ headers, contentType: 'image/svg+xml', body: name?.startsWith('loading-fail') ? 'invalid image' : svg(...dimensions) })
-  })
+export async function assertIllustrationLoading(page, mediaRanges, releaseImage) {
   await page.evaluate(() => window.__setupLoadingTest())
   const render = content => page.evaluate(content => window.__loadingRender(content), content)
   const waitForImages = (name, count) => page.waitForFunction(({ name, count }) => {
     const images = [...document.querySelectorAll('#illustration-loading-tests .record-media-image img')]
     return images.length === count && images.every(img =>
-      img.currentSrc && new URL(img.currentSrc).pathname.endsWith(`/${name}`) && img.complete && img.naturalWidth > 0)
+      img.currentSrc && new URL(img.currentSrc).pathname.includes('/_archive_media/') && img.complete && img.naturalWidth > 0)
   }, { name, count })
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 1000 })
@@ -35,7 +22,7 @@ export async function assertIllustrationLoading(page) {
     }))
     assert.ok(Math.abs(geometry.width / geometry.height - 0.5) < 0.02, `thumbnail preserves source ratio: ${JSON.stringify(geometry)}`)
     assert.ok(Math.abs(geometry.height - 2 * geometry.lineHeight) < 1, `visible thumbnail height equals two text lines: ${JSON.stringify(geometry)}`)
-    assert.equal(ranges.get(name), 1, 'repeated source shares one metadata request')
+    assert.equal(mediaRanges.filter(asset => asset?.endsWith(`/${name}`)).length, 1, 'repeated source shares one authorized metadata request')
     assert.ok(geometry.width <= width - 24, 'thumbnail fits the viewport')
     for (const shape of ['wide', 'thin']) {
       const name = `loading-${shape}-${width}.svg`
@@ -93,12 +80,6 @@ export async function assertIllustrationLoading(page) {
     window.__rememberLoadingDimensions('data/attachments/table-slow.svg', { width: 1600, height: 1200 })
     window.__rememberLoadingDimensions('data/attachments/table-other.svg', { width: 1600, height: 1200 })
   })
-  let releaseImage
-  const imageReady = new Promise(resolve => { releaseImage = resolve })
-  await page.route('**/table-slow.svg*', async route => {
-    if (route.request().method() === 'GET' && !route.request().headers().range) await imageReady
-    await route.fallback()
-  })
   await render('[[table:1x1|[[illu:table-slow.svg]]]]')
   await page.locator('#illustration-loading-tests .record-table-scroll--media .record-media-spinner').waitFor()
   const tableBefore = await page.locator('#illustration-loading-tests .record-table-scroll--media').evaluate(table => ({
@@ -141,7 +122,6 @@ export async function assertIllustrationLoading(page) {
   assert.ok(mobileTable.columnWidth >= 130, `multi-column image is not compressed: ${JSON.stringify(mobileTable)}`)
   assert.ok(mobileTable.scrollWidth >= mobileTable.clientWidth, 'wide tables may scroll within their own region')
   assert.ok(mobileTable.pageWidth <= mobileTable.viewportWidth, `table must not overflow the page: ${JSON.stringify(mobileTable)}`)
-  await page.unroute('**/table-slow.svg*')
   await render('[[illu:loading-fail.svg]]')
   await page.locator('#illustration-loading-tests .record-media-failure').waitFor()
   const failure = await page.locator('#illustration-loading-tests .record-media-image').evaluate(frame => ({

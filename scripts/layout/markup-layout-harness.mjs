@@ -251,10 +251,10 @@ export const markupLayoutHarness = String.raw`<!doctype html>
           style: { display: 'grid', width: '68rem', maxWidth: '100%', gap: '20px', margin: '24px auto' },
         },
           e('article', { 'data-secret-image-case': 'wide', style: { width: '100%', padding: '16px', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' } },
-            e(SecretImage, { path: 'fixtures/quiz-wide.svg' }),
+            e(SecretImage, { path: 'images/record-pages/quiz-wide.svg' }),
           ),
           e('article', { 'data-secret-image-case': 'tall', style: { width: '100%', padding: '16px', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' } },
-            e(SecretImage, { path: 'fixtures/quiz-tall.svg' }),
+            e(SecretImage, { path: 'images/record-pages/quiz-tall.svg' }),
           ),
         )
       }
