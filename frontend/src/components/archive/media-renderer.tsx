@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 
 import { ImageViewer } from '@/components/archive/image-viewer'
@@ -19,6 +20,39 @@ function MediaLoadingSpinner() {
   return (
     <span className="record-media-spinner">
       <Spinner className="size-5" aria-label="媒体加载中" />
+    </span>
+  )
+}
+
+function MediaFailure({
+  kind,
+  thumbnail,
+  retry,
+}: {
+  kind: '图片' | '视频'
+  thumbnail?: boolean
+  retry: () => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const label = busy ? '正在重试' : `${kind}加载失败，重试`
+  return (
+    <span className="record-media-failure" role="status">
+      <Button
+        type="button"
+        variant="ghost"
+        className={thumbnail ? 'size-full p-0 text-primary' : 'h-10 text-primary'}
+        disabled={busy}
+        aria-busy={busy || undefined}
+        aria-label={label}
+        title={label}
+        onClick={() => {
+          setBusy(true)
+          void retry().finally(() => setBusy(false))
+        }}
+      >
+        {busy ? <Spinner /> : <RefreshCw />}
+        <span>{thumbnail ? (busy ? '重试中' : '重试') : label}</span>
+      </Button>
     </span>
   )
 }
@@ -79,9 +113,16 @@ function ImageMediaRenderer({ src }: { src: string }) {
       }
     >
       {failed || asset.error ? (
-        <span className="record-media-failure" role="status">
-          图片加载失败
-        </span>
+        <MediaFailure
+          kind="图片"
+          thumbnail={Boolean(dimensions)}
+          retry={async () => {
+            if (await asset.retry()) {
+              setLoaded(false)
+              setFailed(false)
+            }
+          }}
+        />
       ) : (
         <>
           {(dimensions || metadataFailed) && asset.src && (
@@ -160,9 +201,12 @@ function VideoMediaRenderer({ src }: { src: string }) {
       }}
     >
       {failed || asset.error ? (
-        <div className="record-media-failure" role="status">
-          视频加载失败
-        </div>
+        <MediaFailure
+          kind="视频"
+          retry={async () => {
+            if (await asset.retry()) setFailed(false)
+          }}
+        />
       ) : (
         <>
           <video

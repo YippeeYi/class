@@ -148,7 +148,9 @@ try {
       : name.startsWith('loading-wide') ? [2000, 100] : name.startsWith('loading-thin') ? [100, 2000]
       : name.startsWith('loading-') ? [300, 600] : name.startsWith('progressive-') ? [1600, 1200] : [800, 1200]
     const [width, height] = dimensions
-    const body = name.startsWith('loading-fail') ? 'invalid image'
+    const unavailable = name === 'loading-fail.svg' ||
+      (name === 'loading-fail-measured.svg' && protectedReads.filter(path => path === asset).length === 1)
+    const body = unavailable ? 'invalid image'
       : `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#779999"/></svg>`
     return route.fulfill({
       headers:{...apiHeaders,'content-type':'image/svg+xml','cache-control':'private, no-store'}, body,

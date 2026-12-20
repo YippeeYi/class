@@ -1,5 +1,5 @@
 // biome-ignore-all lint/a11y/noNoninteractiveTabindex: The image canvas is a gesture surface with documented zoom and pan keyboard controls; toolbar buttons remain the simpler alternative.
-import { Download, Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react'
+import { Download, ImageIcon, Minus, Plus, RotateCcw, X } from 'lucide-react'
 import {
   type ReactElement,
   type ReactNode,
@@ -112,8 +112,9 @@ function ViewerToolButton({
         render={
           <Button
             type="button"
-            size="icon-sm"
-            variant="outline"
+            size="icon"
+            className="size-10"
+            variant="ghost"
             aria-label={label}
             disabled={disabled}
             onClick={onClick}
@@ -324,7 +325,10 @@ export function ImageViewer({
           !(lockedDimensions.path === path && validImageDimensions(lockedDimensions.value))
         )
           setLockedDimensions({ path, value: availableDimensions })
-        if (nextOpen) setScrollLockActive(true)
+        if (nextOpen) {
+          setScrollLockActive(true)
+          setDownloadState((state) => (state === 'failed' ? 'idle' : state))
+        }
         setOpen(nextOpen)
       }}
       onOpenChangeComplete={(nextOpen) => {
@@ -352,10 +356,14 @@ export function ImageViewer({
             滚轮缩放，按住图片拖动浏览；使用工具栏可缩放或复位。
           </DialogDescription>
         </DialogHeader>
-        <div className="image-viewer-toolbar flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-2">
-          <Maximize2 className="size-4 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{alt}</span>
-          <div className="flex shrink-0 items-center gap-1">
+        <div className="image-viewer-toolbar">
+          <div className="image-viewer-title flex min-w-0 items-center gap-2.5 pl-2">
+            <ImageIcon className="size-4 shrink-0 text-primary" />
+            <span className="truncate font-medium" title={alt}>
+              {alt}
+            </span>
+          </div>
+          <div className="image-viewer-tools flex items-center justify-center gap-1">
             <ViewerToolButton
               label="缩小"
               disabled={!base.width || viewTransform.scale <= MIN_SCALE}
@@ -364,7 +372,7 @@ export function ImageViewer({
               <Minus />
             </ViewerToolButton>
             <span
-              className="w-12 text-center text-xs tabular-nums text-muted-foreground"
+              className="w-12 text-center text-sm font-medium tabular-nums"
               role="status"
               aria-live="polite"
             >
@@ -393,17 +401,26 @@ export function ImageViewer({
                 {downloadState === 'loading' ? <Spinner /> : <Download />}
               </ViewerToolButton>
             )}
-            <DialogClose
-              render={
-                <Button size="icon-sm" variant="ghost" aria-label="关闭大图" title="关闭大图" />
-              }
-            >
-              <X />
-            </DialogClose>
           </div>
+          <DialogClose
+            render={
+              <Button
+                className="size-10"
+                size="icon"
+                variant="ghost"
+                aria-label="关闭大图"
+                title="关闭大图"
+              />
+            }
+          >
+            <X />
+          </DialogClose>
         </div>
         {downloadState === 'failed' && (
-          <p className="text-sm text-destructive" role="status">
+          <p
+            className="self-center rounded-lg bg-popover px-4 py-2 text-sm text-destructive"
+            role="status"
+          >
             原件下载失败，请重试。
           </p>
         )}
@@ -540,14 +557,16 @@ export function ImageViewer({
           <span id="image-viewer-help" className="sr-only">
             使用加减按钮、滚轮、触控板手势或双击缩放；放大后拖动图片浏览，工具栏可复位。
           </span>
-          {(asset.loading || imageFailure.retrying) && !src && (
+          {!originalUnavailable && !src && (
             <div className="grid size-full place-items-center">
-              <Spinner className="size-7" />
+              <span className="rounded-xl bg-popover p-3 text-primary">
+                <Spinner className="size-6" aria-label="原图加载中" />
+              </span>
             </div>
           )}
           {originalUnavailable && !src && (
             <div className="grid size-full place-items-center text-center">
-              <div>
+              <div className="rounded-xl bg-popover p-5 shadow-sm">
                 <p className="mb-3 text-sm text-muted-foreground">图片加载失败。</p>
                 <Button
                   variant="outline"
@@ -614,7 +633,7 @@ export function ImageViewer({
                 <p className="text-sm text-muted-foreground">高清图加载失败，当前保留压缩图。</p>
                 <Button
                   variant="outline"
-                  size="sm"
+                  className="h-10"
                   disabled={imageFailure.retrying}
                   aria-busy={imageFailure.retrying || undefined}
                   onClick={() => void imageFailure.retryManually()}

@@ -935,7 +935,8 @@ body .app-interactive-media:not(:disabled):active {
 
   .record-media-image--failed {
     width: auto;
-    height: auto;
+    max-width: calc(100% - 0.7em - 2px);
+    aspect-ratio: auto;
   }
 
   .record-media-image-trigger {
@@ -981,15 +982,27 @@ body .app-interactive-media:not(:disabled):active {
     place-items: center;
     width: 100%;
     height: 100%;
-    padding: 0.35rem 0.55rem;
-    color: var(--muted-foreground);
     background: var(--muted);
-    font-size: 0.75em;
+  }
+
+  .record-media-image--measured:has(.record-media-failure) {
+    min-width: min(1.75rem, calc(100% - 0.7em - 2px));
+    min-height: 1.75rem;
+    max-height: 2lh;
   }
 
   .record-media-image--measured .record-media-failure {
     position: absolute;
     inset: 0;
+    container-type: inline-size;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  @container (width < 4.5rem) {
+    .record-media-image--measured .record-media-failure button > span {
+      display: none;
+    }
   }
 
   .record-media-video {
@@ -2138,11 +2151,52 @@ body [data-slot="switch-thumb"] {
 }
 
 .image-viewer-toolbar {
-  border: 1px solid color-mix(in oklch, var(--border) 84%, transparent);
-  background: color-mix(in oklch, var(--popover) 88%, transparent);
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: min(100%, 64rem);
+  margin-inline: auto;
+  padding: 0.375rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  background: var(--popover);
   box-shadow: var(--elevation-overlay);
-  -webkit-backdrop-filter: blur(14px) saturate(1.08);
-  backdrop-filter: blur(14px) saturate(1.08);
+}
+
+.image-viewer-tools {
+  padding-right: 0.5rem;
+  border-right: 1px solid var(--rule);
+}
+
+@media (width < 30rem) {
+  .image-viewer-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem;
+  }
+
+  .image-viewer-tools {
+    grid-row: 2;
+    grid-column: span 2;
+    gap: clamp(0.25rem, 2.5vw, 0.75rem);
+    padding: 0.25rem 0 0;
+    border-top: 1px solid var(--rule);
+    border-right: 0;
+  }
+}
+
+@media (width < 30rem) and (height < 25rem) {
+  .image-viewer-title {
+    display: none;
+  }
+
+  .image-viewer-tools {
+    grid-area: auto;
+    gap: 0.25rem;
+    padding: 0;
+    border-top: 0;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {

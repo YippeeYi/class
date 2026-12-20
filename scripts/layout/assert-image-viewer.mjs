@@ -80,6 +80,11 @@ export async function assertFullscreenImageViewer(page, label, { afterOpen } = {
                 /(?:layout|paint|strict|content)/u.test(item.contain),
             )
         : [],
+      toolbarButtons: [...toolbar.querySelectorAll('button')].map(button => {
+        const { width, height } = button.getBoundingClientRect()
+        return { name: button.getAttribute('aria-label'), width, height }
+      }),
+      titleFits: toolbar.querySelector('.image-viewer-title span').scrollWidth <= toolbar.querySelector('.image-viewer-title span').clientWidth + 1,
       toolbarOverflow: toolbar
         ? toolbar.scrollWidth - toolbar.clientWidth
         : Number.POSITIVE_INFINITY,
@@ -134,6 +139,10 @@ export async function assertFullscreenImageViewer(page, label, { afterOpen } = {
       geometry.image.bottom <= geometry.viewportHeight + 1,
     `${label} initial image must be fully visible: ${JSON.stringify(geometry)}`,
   )
+  assert.ok(geometry.toolbarButtons.length >= 4 && geometry.toolbarButtons.every(button =>
+    button.name && button.width >= 40 && button.height >= 40),
+    `${label} toolbar touch targets: ${JSON.stringify(geometry.toolbarButtons)}`)
+  assert.ok(geometry.titleFits, `${label} the short picture title must fit`)
   assert.ok(geometry.toolbarOverflow <= 1, `${label} image toolbar must not overflow: ${JSON.stringify(geometry)}`)
   assert.ok(
     Math.abs(geometry.scrollY - scrollBeforeOpen) <= 1,
