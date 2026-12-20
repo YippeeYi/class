@@ -187,16 +187,13 @@ export function WrittenRecordPages({
     const sticky = stickyRef.current
     if (content && sticky) {
       const top = Number.parseFloat(getComputedStyle(sticky).top)
-      const stuck =
-        content.getBoundingClientRect().top <= top &&
-        Math.abs(sticky.getBoundingClientRect().top - top) < 1
+      const contentTop = content.getBoundingClientRect().top
+      const stuck = contentTop <= top && Math.abs(sticky.getBoundingClientRect().top - top) < 1
       pendingPageReset.current = stuck ? visiblePages[next].page : null
-      if (stuck) {
-        content.dataset.stickyPage = ''
-        content.style.setProperty('--written-sticky-top', `${top}px`)
-      } else {
-        delete content.dataset.stickyPage
-      }
+      // Blurring the disabled turn button can force layout between removing the old
+      // text and mounting the new page. Keep the visible portion from collapsing.
+      content.dataset.stickyPage = ''
+      content.style.setProperty('--written-sticky-top', `${Math.max(contentTop, top)}px`)
     }
     onPageChange(next)
   }

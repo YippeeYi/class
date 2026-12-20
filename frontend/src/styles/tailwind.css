@@ -2666,7 +2666,8 @@ body [data-slot="switch-thumb"] {
     scroll-behavior: auto;
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
-    transition-duration: 0.01ms;
+    /* Even a sub-frame transition delays layout on elements with the default property list. */
+    transition-duration: 0s;
   }
 
   .record-annotation-popup {
