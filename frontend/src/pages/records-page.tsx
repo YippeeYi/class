@@ -713,11 +713,12 @@ export function RecordsPage() {
             />
           ) : (
             <>
-              {!loading && !recordsResource.error && (
-                <span className="text-sm text-muted-foreground tabular-nums" role="status">
-                  {filtered.length} 条记录
-                </span>
-              )}
+              <span
+                className="text-sm text-muted-foreground tabular-nums sm:min-w-22 sm:text-right"
+                role="status"
+              >
+                {!loading && !recordsResource.error && `${filtered.length} 条记录`}
+              </span>
               <RecordOrderToggle value={recordOrder} onValueChange={setRecordOrder} />
             </>
           )
