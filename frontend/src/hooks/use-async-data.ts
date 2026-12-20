@@ -34,7 +34,7 @@ export function useAsyncData<T>(
     }))
     const refresh = () => {
       Promise.resolve()
-        .then(loader)
+        .then(() => (active ? loader() : null))
         .then((data) => {
           if (active) setState({ data, error: null, loading: false, refreshing: false })
         })
