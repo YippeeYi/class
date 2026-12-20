@@ -1796,18 +1796,47 @@ body .app-interactive-media:not(:disabled):active {
   width: 5.5rem;
   height: auto;
 }
+
+.app-sidebar-navigation {
+  position: relative;
+  isolation: isolate;
+}
+
 @media (min-width: 48rem) and (max-height: 47rem) {
   .app-sidebar-navigation-item {
     height: 2.25rem;
+  }
+}
+@media (max-height: 47rem) {
+  [data-mobile="true"] :is([data-sidebar="header"], [data-sidebar="footer"]) {
+    padding-block: 0.25rem;
+  }
+  [data-mobile="true"] [data-sidebar="group"] {
+    padding-block: 0;
+  }
+  [data-mobile="true"] .app-sidebar-navigation {
+    gap: 0;
+  }
+  [data-mobile="true"] .app-sidebar-navigation > [data-sidebar="menu-item"] {
+    margin-top: 0;
   }
   .app-sidebar-navigation [data-slot="sidebar-group-label"] {
     height: 1.5rem;
   }
 }
-
-.app-sidebar-navigation {
-  position: relative;
-  isolation: isolate;
+@media (max-height: 40rem) {
+  [data-mobile="true"] [data-sidebar="group-label"] {
+    display: none;
+  }
+}
+@media (min-width: 30rem) and (max-height: 32rem) {
+  [data-mobile="true"] .app-sidebar-navigation {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-mobile="true"] .app-sidebar-navigation-item {
+    height: 2.5rem;
+  }
 }
 
 body .app-sidebar-navigation[data-no-active="true"] > .app-selection-indicator {

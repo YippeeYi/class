@@ -10,18 +10,10 @@ import { Card } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { useAsyncData } from '@/hooks/use-async-data'
+import { revealSelectedItem } from '@/lib/viewport-scroll'
 import { loadMaterials } from '@/services/data'
 
 import '@/styles/materials.css'
-
-function revealSelected(item: HTMLButtonElement | null) {
-  if (!item) return
-  const observer = new ResizeObserver(() => {
-    if (item.offsetWidth) item.scrollIntoView({ block: 'nearest', behavior: 'instant' })
-  })
-  observer.observe(item.closest('aside') || item)
-  return () => observer.disconnect()
-}
 
 export function MaterialsPage() {
   const [params, setParams] = useSearchParams()
@@ -54,7 +46,7 @@ export function MaterialsPage() {
           className="content-frame grid min-h-0 flex-1 gap-0 py-0 material-book"
           aria-label="资料阅读区"
         >
-          <aside className="material-index min-h-0 min-w-0">
+          <aside data-selection-viewport="" className="material-index min-h-0 min-w-0">
             <div className="material-index-title items-center gap-2 px-4 py-4 font-heading text-base font-semibold">
               <BookOpenText className="size-4 text-primary" />
               资料目录
@@ -63,7 +55,7 @@ export function MaterialsPage() {
               <nav className="grid gap-1 p-2 pr-4" aria-label="资料目录">
                 {items.map((item, position) => (
                   <Button
-                    ref={position === index ? revealSelected : undefined}
+                    ref={position === index ? revealSelectedItem : undefined}
                     key={item.id}
                     variant={position === index ? 'secondary' : 'ghost'}
                     className="h-auto min-h-11 items-start justify-start gap-3 whitespace-normal px-3 py-2.5 text-left leading-6 aria-current:font-semibold"

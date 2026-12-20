@@ -238,6 +238,27 @@ try {
       await page.goBack()
       await thanks.waitFor()
       await page.waitForFunction(y => Math.abs(scrollY-y)<=3, thanksPosition)
+      if (width === 390) {
+        await page.setViewportSize({width,height:400})
+        await page.getByRole('button',{name:'切换侧栏'}).click()
+        const sidebar = page.locator('[data-mobile=true]')
+        const current = sidebar.getByRole('link',{name:'致谢',exact:true})
+        await current.waitFor()
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('[data-mobile=true] [data-sidebar=content]')
+          const rect = panel?.querySelector('a[data-active]')?.getBoundingClientRect()
+          return rect && rect.top >= panel.getBoundingClientRect().top && rect.bottom <= panel.getBoundingClientRect().bottom
+        })
+        await page.setViewportSize({width:568,height:320})
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('[data-mobile=true] [data-sidebar=content]')
+          return panel && panel.scrollHeight <= panel.clientHeight
+        })
+        await current.click()
+        await sidebar.waitFor({state:'hidden'})
+        assert.equal(page.url(), sample.url + 'credits')
+        await page.setViewportSize({width,height:800})
+      }
       await fit()
       await page.goto(sample.url + 'records')
       await count(17)

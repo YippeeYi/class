@@ -72,6 +72,7 @@ import { NAVIGATION_PAGE_NAMES, pageNameForPath } from '@/lib/page-title'
 import { completeRecordJump, isRecordJumpActive } from '@/lib/record-navigation'
 import { preloadRoute } from '@/lib/route-preload'
 import { cn } from '@/lib/utils'
+import { revealSelectedItem } from '@/lib/viewport-scroll'
 
 const navigation = [
   { to: '/records', label: NAVIGATION_PAGE_NAMES['/records'], icon: BookOpenText, section: '纪事' },
@@ -190,7 +191,11 @@ function ArchiveNavigation() {
             : to
 
         return (
-          <SidebarMenuItem key={to} className={cn(section && index > 0 && 'mt-4')}>
+          <SidebarMenuItem
+            key={to}
+            ref={isActive ? revealSelectedItem : undefined}
+            className={cn(section && index > 0 && 'mt-4')}
+          >
             {section && (
               <SidebarGroupLabel className="px-3 tracking-[0.2em] text-sidebar-foreground/85 group-data-[collapsible=icon]:hidden">
                 {section}
@@ -248,7 +253,10 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
+      <SidebarContent
+        data-selection-viewport=""
+        className="group-data-[collapsible=icon]:overflow-y-auto"
+      >
         <SidebarGroup className="px-4 group-data-[collapsible=icon]:px-2">
           <SidebarGroupContent>
             <ArchiveNavigation />
@@ -421,7 +429,7 @@ export function AppShell() {
           className="min-w-0 max-w-full"
         >
           <RouteScrollManager />
-          <CloseMobileSidebar key={location.pathname} />
+          <CloseMobileSidebar key={location.key} />
           <a
             href="#page-content"
             className="sr-only fixed left-3 top-3 z-50 rounded-md bg-background px-3 py-2 text-sm font-medium shadow focus:not-sr-only"

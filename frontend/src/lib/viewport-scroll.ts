@@ -38,6 +38,17 @@ export function targetScrollTop(metrics: TargetScrollMetrics) {
   return clampScrollTop(targetDocumentTop - visualOffset, metrics)
 }
 
+export function revealSelectedItem(item: HTMLElement | null) {
+  if (!item) return
+  const observer = new ResizeObserver(() => {
+    if (item.offsetWidth) item.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  })
+  if (item.parentElement) observer.observe(item.parentElement)
+  const viewport = item.closest('[data-selection-viewport]')
+  if (viewport) observer.observe(viewport)
+  return () => observer.disconnect()
+}
+
 function viewportHeight() {
   return window.visualViewport?.height || window.innerHeight
 }

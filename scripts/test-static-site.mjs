@@ -684,4 +684,4 @@ assert.doesNotMatch(qb, /public\/|https?:\/\//, "QB must never embed a public im
 const adminPublisher = await readFrontend("../scripts/archive-model.mjs")
 assert.match(adminPublisher, /original_name === 'qb.jpg'/, "QB must participate in the formal publication manifest")
 
-assert.ok(shell.indexOf("<CloseMobileSidebar key={location.pathname} />") > shell.indexOf("<SidebarProvider"), "Mobile route dismiss must remain outside the lazily mounted Sheet")
+assert.ok(shell.indexOf("<CloseMobileSidebar key={location.key} />") > shell.indexOf("<SidebarProvider"), "Mobile route dismiss must handle repeat visits outside the lazily mounted Sheet")
