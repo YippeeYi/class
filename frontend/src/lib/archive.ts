@@ -1,3 +1,9 @@
+export const roleLabels = { student: '同学', teacher: '老师', other: '其他' }
+
+export function personRole(value: string): keyof typeof roleLabels {
+  return value === 'student' || value === 'teacher' ? value : 'other'
+}
+
 export function normalizeText(value: unknown) {
   return String(value ?? '')
     .replace(/\s+/g, ' ')

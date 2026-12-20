@@ -439,7 +439,7 @@ export function AppShell() {
               <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
-                  <BreadcrumbItem className="min-w-0">
+                  <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
                     <BreadcrumbLink
                       render={<Link to="/" />}
                       className="truncate font-heading text-base font-semibold tracking-[0.08em] text-primary sm:text-lg"
@@ -450,7 +450,7 @@ export function AppShell() {
                   {!isHomePage && (
                     <>
                       <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70" />
-                      <BreadcrumbItem className="min-w-0">
+                      <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
                         {isPersonPage && personName ? (
                           <BreadcrumbLink
                             render={<Link to="/people" />}

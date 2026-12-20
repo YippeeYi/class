@@ -1,6 +1,6 @@
-import { UserRound } from 'lucide-react'
+import { ArrowLeft, UserRound } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ImageViewer } from '@/components/archive/image-viewer'
@@ -16,11 +16,11 @@ import {
 } from '@/components/archive/record-filters'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
+import { PageHeaderActions } from '@/components/layout/page-header'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Spinner } from '@/components/ui/spinner'
 import { Tabs } from '@/components/ui/tabs'
 import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
@@ -28,12 +28,15 @@ import { RecordSectionHeading } from '@/features/records/record-directory'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { usePersonDocumentTitle } from '@/hooks/use-document-title'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
+import { personRole, roleLabels } from '@/lib/archive'
 import { extractAuthorIds, extractParticipantIds, stripMarkup } from '@/lib/markup'
 import { recordStableKey } from '@/lib/record-identity'
+import { isModifiedRecordClick } from '@/lib/record-navigation'
 import { orderRecords } from '@/lib/record-order'
 import { compareEventDates, recordChapter } from '@/lib/record-stream'
 import { loadSupplementalRecords } from '@/services/data'
 import type { Person, RecordItem } from '@/types/domain'
+import '@/styles/people.css'
 
 const participantCache = new WeakMap<RecordItem, string[]>()
 const authorCache = new WeakMap<RecordItem, string[]>()
@@ -68,10 +71,7 @@ function PersonAvatar({ person }: { person: Person }) {
   const src = remote ? person.avatarUrl : signed.src
   const label = stripMarkup(person.name || person.id) || person.id
   const avatar = (
-    <Avatar
-      className="aspect-square h-auto w-full max-w-48 rounded-xl after:rounded-xl"
-      aria-label={label}
-    >
+    <Avatar className="size-full rounded-md after:rounded-md" aria-label={label}>
       {src && (
         <AvatarImage
           src={src}
@@ -81,10 +81,10 @@ function PersonAvatar({ person }: { person: Person }) {
           loading="eager"
           decoding="async"
           fetchPriority="high"
-          className="rounded-xl"
+          className="rounded-md"
         />
       )}
-      <AvatarFallback className="rounded-xl text-3xl font-semibold">
+      <AvatarFallback className="rounded-md bg-muted font-heading text-3xl font-semibold text-primary">
         {label ? [...label][0] : <UserRound className="size-8" />}
       </AvatarFallback>
     </Avatar>
@@ -100,7 +100,7 @@ function PersonAvatar({ person }: { person: Person }) {
         <Button
           type="button"
           variant="ghost"
-          className={`${interactiveSurfaceVariants({ kind: 'media' })} h-auto w-full max-w-48 justify-start rounded-xl p-0`}
+          className={`${interactiveSurfaceVariants({ kind: 'media' })} size-full rounded-md p-0`}
           aria-label={`查看${label}的头像大图`}
         >
           {avatar}
@@ -112,6 +112,8 @@ function PersonAvatar({ person }: { person: Person }) {
 
 export function PersonPage() {
   const { hideProfanity } = useContentPreferences()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [params] = useSearchParams()
   const id = params.get('id') || ''
   const initialMode = params.get('mode') === 'authored' ? 'authored' : 'participated'
@@ -180,35 +182,51 @@ export function PersonPage() {
 
   const displayName = person ? stripMarkup(person.name || person.id) || person.id : '人物资料'
   const heading = (
-    <PageHeading
-      eyebrow="PERSON ARCHIVE"
-      title={displayName}
-      headerTitle={personTitleName || '人物'}
-      showTitleInContent
-      actions={
-        <Link to="/people" className={buttonVariants({ variant: 'outline' })}>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+      <PageHeading
+        title={displayName}
+        headerTitle={personTitleName || '人物'}
+        showTitleInContent
+        className="mb-0 min-w-0 [overflow-wrap:anywhere]"
+      />
+      <PageHeaderActions>
+        <Link
+          to="/people"
+          className={buttonVariants({ variant: 'ghost', className: 'h-10 px-2 text-primary' })}
+          onClick={(event) => {
+            if (
+              !location.state?.fromPeople ||
+              !window.history.state?.idx ||
+              isModifiedRecordClick(event)
+            )
+              return
+            event.preventDefault()
+            navigate(-1)
+          }}
+        >
+          <ArrowLeft />
           返回人物
         </Link>
-      }
-    />
+      </PageHeaderActions>
+    </div>
   )
   if (resource.loading)
     return (
-      <div>
+      <div className="person-file grid gap-4">
         {heading}
         <PageSkeleton rows={5} />
       </div>
     )
   if (resource.error)
     return (
-      <div>
+      <div className="person-file grid gap-4">
         {heading}
         <ErrorState title="人物资料加载失败" onRetry={resource.retry} />
       </div>
     )
   if (!person)
     return (
-      <div>
+      <div className="person-file grid gap-4">
         {heading}
         <EmptyState
           title={id ? '没有找到这位人物' : '人物参数缺失'}
@@ -216,45 +234,53 @@ export function PersonPage() {
         />
       </div>
     )
-  const aliasText = stripMarkup(person.alias || person.aliases.join('、')) || '—'
+  const aliasText = stripMarkup(person.alias || person.aliases?.join('、') || '') || '—'
   return (
-    <div>
-      {heading}
-      <Card className="mb-7">
-        <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle className="font-heading text-xl">基本资料</CardTitle>
-            <Badge variant="outline">
-              {person.role === 'student' ? '同学' : person.role === 'teacher' ? '老师' : '其他'}
-            </Badge>
-            {person.subject && <Badge variant="secondary">{stripMarkup(person.subject)}</Badge>}
-          </div>
-        </CardHeader>
-        <CardContent className="grid gap-5 sm:grid-cols-[12rem_minmax(0,1fr)]">
-          {person.avatarUrl && <PersonAvatar key={person.avatarUrl} person={person} />}
-          <div className={`grid gap-5 sm:grid-cols-2 ${person.avatarUrl ? '' : 'sm:col-span-2'}`}>
-            <div>
-              <p className="mb-1 text-meta font-medium text-muted-foreground">别名</p>
-              <p>{aliasText}</p>
-            </div>
-            <div>
-              <p className="mb-1 text-meta font-medium text-muted-foreground">人物 ID</p>
-              <p>{person.id}</p>
-            </div>
-            {person.bio && (
-              <div className="sm:col-span-2">
-                <p className="mb-2 text-meta font-medium text-muted-foreground">简介</p>
-                <MarkupContent content={person.bio} />
-              </div>
+    <div className="person-file">
+      <section className="person-intro" aria-label="基本资料">
+        <div className="person-portrait grid aspect-square min-w-0 self-start">
+          <PersonAvatar key={person.id} person={person} />
+        </div>
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-primary">
+            <span>{roleLabels[personRole(person.role)]}</span>
+            {person.subject && (
+              <span className="border-l border-(--rule) pl-2">{stripMarkup(person.subject)}</span>
             )}
           </div>
-        </CardContent>
-      </Card>
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="font-heading text-section-title font-semibold">
-          相关记录{' '}
-          <span className="text-sm font-normal text-muted-foreground">{related.length}</span>
-        </h2>
+          {heading}
+        </div>
+        <dl className="text-data">
+          <div>
+            <dt>别名</dt>
+            <dd>{aliasText}</dd>
+          </div>
+          <div>
+            <dt>人物 ID</dt>
+            <dd>{person.id}</dd>
+          </div>
+        </dl>
+        {person.bio && (
+          <section className="person-bio" aria-label="简介">
+            <MarkupContent content={person.bio} />
+          </section>
+        )}
+      </section>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h2 className="font-heading text-section-title font-semibold">
+            相关记录{' '}
+            <span className="font-sans text-sm font-normal tabular-nums text-muted-foreground">
+              {related.length}
+            </span>
+          </h2>
+          {supplementalResource.loading && (
+            <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Spinner aria-hidden="true" />
+              <span className="person-pending">正在补全书面记录…</span>
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {(authoredRecords.length > 0 || mode === 'authored') && (
             <Tabs
@@ -279,11 +305,6 @@ export function PersonPage() {
         </div>
       </div>
       <RecordFilters records={allRelated} value={criteria} onChange={setCriteria} />
-      {supplementalResource.loading && (
-        <p className="mb-4 text-sm text-muted-foreground" role="status">
-          正在补全书面记录…
-        </p>
-      )}
       {supplementalResource.error && (
         <Alert variant="destructive" className="mb-4" role="alert">
           <AlertTitle>补充记录暂未载入</AlertTitle>

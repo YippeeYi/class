@@ -1016,15 +1016,16 @@ body .app-interactive-media:not(:disabled):active {
     border-radius: var(--radius-md);
   }
 
-  .record-media-video--pending {
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    visibility: hidden;
+  .record-media-video--pending,
+  .record-media-video--failed {
+    aspect-ratio: 16 / 9;
+    min-height: 2.5rem;
+    border-radius: var(--radius-md);
+    background: var(--muted);
   }
 
-  .record-media-video--failed {
-    min-height: 2.5rem;
+  .record-media-video--pending video {
+    visibility: hidden;
   }
 
   .record-media-video video {

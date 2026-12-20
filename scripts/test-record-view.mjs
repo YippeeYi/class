@@ -51,7 +51,7 @@ assert.match(
 )
 assert.match(
   people,
-  /<RecordOrderToggle[\s\S]*value=\{descending \? 'descending' : 'ascending'\}[\s\S]*setDescending\(value === 'descending'\)/,
+  /<RecordOrderToggle[\s\S]*value=\{descending \? 'descending' : 'ascending'\}[\s\S]*onOrderChange\(\{ descending: value === 'descending' \}\)/,
   'every people-list section must adapt its existing direction state to the shared order control',
 )
 assert.match(
@@ -111,9 +111,10 @@ assert.match(filters, /WeakMap<RecordItem, Map<boolean, string>>/, 'record searc
 assert.match(filters, /const \{ years, months, days \} = useMemo/, 'date selector options must be memoized')
 assert.match(
   filters,
-  /<Card className="mb-6 gap-0[^"]*py-0[^"]*">[\s\S]*<CardContent className="flex flex-col gap-3 p-4">/,
-  'record filters must not stack the card and content top padding above the search field',
+  /<section aria-label="筛选记录" className="record-filters">\s*<div className="record-filter-bar">[\s\S]*?<Input[\s\S]*?record-date-selects[\s\S]*?record-filter-actions/,
+  'the chapter, search, date, and option controls must share one filter bar',
 )
+assert.doesNotMatch(filters, /<Card(?:Content)?\b/, 'filters must not stack extra card padding above the search field')
 assert.match(card, /recordTypeLabel\(record\)/, 'type badges must use the shared record type label')
 assert.match(card, /recordDisplayTitle\(record\)/, 'record card actions must use the shared unnumbered title')
 assert.doesNotMatch(card, /日期未记录/, 'record cards must omit absent dates instead of rendering a placeholder')
@@ -156,7 +157,7 @@ assert.match(page, /userOnly: true/, 'programmatic location scroll must not dism
 assert.doesNotMatch(page, /<Card className="bg-muted\/45">/, 'proverbs must not keep a separate heavy card treatment')
 assert.match(
   writtenPages,
-  /className="h-auto w-full overflow-hidden rounded-lg border border-border\/70 bg-transparent p-0/,
+  /className="relative h-auto w-full overflow-hidden rounded-sm border border-border\/70 bg-transparent p-0 shadow-none/,
   'written images must not retain a padded gray trigger frame',
 )
 assert.doesNotMatch(writtenPages, /bg-muted\/40 p-2|bg-muted\/55/, 'written images must not keep nested gray backgrounds')

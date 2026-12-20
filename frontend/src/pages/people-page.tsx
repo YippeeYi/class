@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { Search, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -6,7 +7,9 @@ import { FilterToggle } from '@/components/archive/filter-toggle'
 import { textLinkClassName } from '@/components/archive/interaction'
 import { PageHeading } from '@/components/archive/page-heading'
 import { RecordOrderToggle } from '@/components/archive/record-order-toggle'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -22,21 +25,45 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { useArchive } from '@/features/archive/archive-context'
+import { Tabs } from '@/components/ui/tabs'
+import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
+import { normalizeText, personRole, roleLabels } from '@/lib/archive'
 import { stripMarkup } from '@/lib/markup'
 import { buildPeopleStats } from '@/lib/stats'
 import type { Person } from '@/types/domain'
+import '@/styles/people.css'
 
-const roleLabels = { student: '同学', teacher: '老师', other: '其他' }
 const subjectOrder = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '政治', '地理']
 type Role = keyof typeof roleLabels
 type SortKey = 'id' | 'participation' | 'record' | 'characters' | 'subject'
 type Stats = ReturnType<typeof buildPeopleStats>
 
-function PeopleSection({ role, people, stats }: { role: Role; people: Person[]; stats: Stats }) {
-  const [sort, setSort] = useState<SortKey>('id')
-  const [descending, setDescending] = useState(false)
-  const [mainFirst, setMainFirst] = useState(false)
+type PeopleOrder = { sort: SortKey; descending: boolean; mainFirst: boolean }
+const initialOrder: PeopleOrder = { sort: 'id', descending: false, mainFirst: false }
+const roles = ['student', 'teacher', 'other'] as const
+const roleItems = [
+  { value: 'all', label: '全部' },
+  ...roles.map((value) => ({ value, label: roleLabels[value] })),
+] as const
+
+function aliasOf(person: Person) {
+  return stripMarkup(person.alias || person.aliases?.join('、') || '')
+}
+
+function PeopleSection({
+  role,
+  people,
+  stats,
+  order,
+  onOrderChange,
+}: {
+  role: Role
+  people: Person[]
+  stats: Stats
+  order: PeopleOrder
+  onOrderChange: (value: Partial<PeopleOrder>) => void
+}) {
+  const { sort, descending, mainFirst } = order
   const list = useMemo(() => {
     const direction = descending ? -1 : 1
     return [...people].sort((a, b) => {
@@ -72,21 +99,21 @@ function PeopleSection({ role, people, stats }: { role: Role; people: Person[]; 
       return idOrder
     })
   }, [descending, mainFirst, people, role, sort, stats])
-  if (!list.length) return null
-
   return (
-    <Card data-people-role={role}>
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle>
+    <section data-people-role={role} aria-labelledby={`people-${role}`} className="min-w-0">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 id={`people-${role}`} className="font-heading text-section-title font-semibold">
           {roleLabels[role]}{' '}
-          <span className="text-sm font-normal text-muted-foreground">{list.length}</span>
-        </CardTitle>
-        <div className="flex flex-wrap gap-2">
-          <Select value={sort} onValueChange={(value) => setSort(value as SortKey)}>
+          <span className="ml-1 font-sans text-sm font-normal tabular-nums text-muted-foreground">
+            {list.length} 人
+          </span>
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={sort} onValueChange={(value) => onOrderChange({ sort: value as SortKey })}>
             <SelectTrigger
               size="sm"
               aria-label={`${roleLabels[role]}排序方式`}
-              className="min-w-32 bg-background/85"
+              className="min-h-9 min-w-32 bg-card"
             >
               <SelectValue>
                 {
@@ -110,95 +137,126 @@ function PeopleSection({ role, people, stats }: { role: Role; people: Person[]; 
           </Select>
           <RecordOrderToggle
             value={descending ? 'descending' : 'ascending'}
-            onValueChange={(value) => setDescending(value === 'descending')}
+            onValueChange={(value) => onOrderChange({ descending: value === 'descending' })}
             ariaLabel={`${roleLabels[role]}显示顺序`}
           />
           {role === 'teacher' && (
-            <FilterToggle pressed={mainFirst} onPressedChange={setMainFirst}>
+            <FilterToggle
+              className="min-h-9"
+              pressed={mainFirst}
+              onPressedChange={(mainFirst) => onOrderChange({ mainFirst })}
+            >
               主要老师优先
             </FilterToggle>
           )}
         </div>
-      </CardHeader>
-      <CardContent className="overflow-x-auto px-0">
-        <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
-          <Table className="text-data leading-6">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-5">序号</TableHead>
-                <TableHead>姓名</TableHead>
-                <TableHead>别名</TableHead>
-                <TableHead>参与</TableHead>
-                {role === 'student' && (
-                  <>
-                    <TableHead>记录</TableHead>
-                    <TableHead>记录字数</TableHead>
-                  </>
-                )}
-                {role === 'teacher' && <TableHead>学科</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {list.map((person, index) => {
-                const isMainTeacher = role === 'teacher' && person.main
-                return (
-                  <TableRow
-                    key={person.id}
-                    className={
-                      isMainTeacher
-                        ? 'bg-primary/[0.045] hover:bg-primary/[0.085] dark:bg-primary/[0.075] dark:hover:bg-primary/[0.12] [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-primary/55'
-                        : undefined
-                    }
-                  >
-                    <TableCell className="pl-5 text-muted-foreground">{index + 1}</TableCell>
-                    <TableCell className="font-medium">
-                      <Link
-                        className={textLinkClassName}
-                        to={`/person?id=${encodeURIComponent(person.id)}`}
-                      >
-                        {stripMarkup(person.name || person.id)}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {stripMarkup(person.alias || person.aliases?.join('、') || '') || '—'}
-                    </TableCell>
-                    <TableCell>{stats.participation.get(person.id) || 0}</TableCell>
-                    {role === 'student' && (
-                      <>
-                        <TableCell>{stats.authored.get(person.id) || 0}</TableCell>
-                        <TableCell>
-                          {(stats.characters.get(person.id) || 0).toLocaleString()}
-                        </TableCell>
-                      </>
+      </header>
+      <div className="border-y border-(--rule) motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+        <Table className="people-table text-data leading-6" aria-label={`${roleLabels[role]}名册`}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>序号</TableHead>
+              <TableHead>姓名</TableHead>
+              <TableHead>别名</TableHead>
+              <TableHead>参与</TableHead>
+              {role === 'student' && (
+                <>
+                  <TableHead>记录</TableHead>
+                  <TableHead>记录字数</TableHead>
+                </>
+              )}
+              {role === 'teacher' && <TableHead>学科</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {list.map((person, index) => {
+              const alias = aliasOf(person)
+              const isMainTeacher = role === 'teacher' && person.main
+              return (
+                <TableRow
+                  key={person.id}
+                  className={
+                    isMainTeacher
+                      ? 'bg-primary/[0.045] hover:bg-primary/[0.085] dark:bg-primary/[0.075] dark:hover:bg-primary/[0.12] [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-primary/55'
+                      : undefined
+                  }
+                >
+                  <TableCell className="text-muted-foreground">{index + 1}</TableCell>
+                  <TableCell className="font-medium">
+                    <Link
+                      data-name
+                      className={textLinkClassName}
+                      state={{ fromPeople: true }}
+                      to={`/person?id=${encodeURIComponent(person.id)}`}
+                    >
+                      {stripMarkup(person.name || person.id) || person.id}
+                    </Link>
+                    {alias && (
+                      <span className="people-narrow-alias">
+                        <span className="sr-only">别名 </span>
+                        {alias}
+                      </span>
                     )}
-                    {role === 'teacher' && (
-                      <TableCell>{stripMarkup(person.subject) || '—'}</TableCell>
-                    )}
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      </CardContent>
-    </Card>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{alias || '—'}</TableCell>
+                  <TableCell>{stats.participation.get(person.id) || 0}</TableCell>
+                  {role === 'student' && (
+                    <>
+                      <TableCell>{stats.authored.get(person.id) || 0}</TableCell>
+                      <TableCell>
+                        {(stats.characters.get(person.id) || 0).toLocaleString()}
+                      </TableCell>
+                    </>
+                  )}
+                  {role === 'teacher' && (
+                    <TableCell>{stripMarkup(person.subject) || '—'}</TableCell>
+                  )}
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
   )
 }
 
 export function PeoplePage() {
   const resource = useArchive()
+  const input = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const [role, setRole] = useState<Role | 'all'>('all')
+  const [orders, setOrders] = useState<Record<Role, PeopleOrder>>({
+    student: initialOrder,
+    teacher: initialOrder,
+    other: initialOrder,
+  })
+  useReadingPosition({ query, role, orders }, Boolean(resource.data), (saved) => {
+    setQuery(saved.query)
+    setRole(saved.role)
+    setOrders(saved.orders)
+  })
   const stats = useMemo(() => buildPeopleStats(resource.data?.records || []), [resource.data])
   const groups = useMemo(() => {
+    const needle = normalizeText(query)
     const output: Record<Role, Person[]> = { student: [], teacher: [], other: [] }
     for (const person of resource.data?.people || []) {
-      const role = person.role === 'student' || person.role === 'teacher' ? person.role : 'other'
-      output[role].push(person)
+      const group = personRole(person.role)
+      if (role !== 'all' && role !== group) continue
+      if (
+        needle &&
+        !normalizeText([person.id, stripMarkup(person.name), aliasOf(person)].join(' ')).includes(
+          needle,
+        )
+      )
+        continue
+      output[group].push(person)
     }
     return output
-  }, [resource.data])
-
+  }, [resource.data, role, query])
+  const total = roles.reduce((sum, key) => sum + groups[key].length, 0)
   return (
-    <div>
+    <div className="people-directory">
       <PageHeading title="人物" />
       {resource.loading && <PageSkeleton rows={5} />}
       {resource.error && <ErrorState title="人物加载失败" onRetry={resource.retry} />}
@@ -206,11 +264,73 @@ export function PeoplePage() {
         <EmptyState title="人物为空" description="人物资料尚未上传，稍后再来查看。" />
       )}
       {resource.data && resource.data.people.length > 0 && (
-        <div className="grid gap-5">
-          {(['student', 'teacher', 'other'] as const).map((role) => (
-            <PeopleSection key={role} role={role} people={groups[role]} stats={stats} />
-          ))}
-        </div>
+        <>
+          <div className="people-tools">
+            <Tabs value={role} onValueChange={(value) => setRole(value as typeof role)}>
+              <SegmentedTabsList
+                value={role}
+                items={roleItems}
+                ariaLabel="人物分组"
+                className="w-full"
+                triggerClassName="min-h-8.5 px-3"
+              />
+            </Tabs>
+            <div className="relative min-w-0">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                ref={input}
+                className="h-10 bg-card px-9 text-base"
+                placeholder="搜索姓名、别名或 ID"
+                aria-label="搜索姓名、别名或 ID"
+                autoComplete="off"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="清空人物搜索"
+                  className="absolute top-0 right-0 size-10"
+                  onClick={() => {
+                    setQuery('')
+                    input.current?.focus()
+                  }}
+                >
+                  <X />
+                </Button>
+              )}
+            </div>
+            <p className="sr-only" role="status">
+              找到 {total} 人
+            </p>
+          </div>
+          {total === 0 ? (
+            <EmptyState title="没有找到匹配的人物" description="请尝试其他名字或分组。" />
+          ) : (
+            <div className="grid gap-8 pt-5">
+              {roles.map(
+                (key) =>
+                  groups[key].length > 0 && (
+                    <PeopleSection
+                      key={key}
+                      role={key}
+                      people={groups[key]}
+                      stats={stats}
+                      order={orders[key]}
+                      onOrderChange={(value) =>
+                        setOrders((current) => ({
+                          ...current,
+                          [key]: { ...current[key], ...value },
+                        }))
+                      }
+                    />
+                  ),
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   )

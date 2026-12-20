@@ -273,12 +273,16 @@ export function useReadingPosition<T>(state: T, ready: boolean, restore: (saved:
     return entry?.key === key ? entry : undefined
   })
   const pending = useRef(saved)
+  // Measure the filtered DOM, after the restored controls have committed.
+  const [restored, setRestored] = useState(!saved)
   // biome-ignore lint/correctness/useExhaustiveDependencies: only restore on entry, never on filter edits.
   useLayoutEffect(() => {
-    if (saved) restore(saved.state as T)
+    if (!saved) return
+    restore(saved.state as T)
+    setRestored(true)
   }, [saved])
   useLayoutEffect(() => {
-    if (checking || !ready) return
+    if (checking || !ready || !restored) return
     if (pending.current) {
       window.scrollTo({ top: clampWindowScrollTop(pending.current.scrollY), behavior: 'instant' })
       pending.current = undefined
@@ -288,6 +292,6 @@ export function useReadingPosition<T>(state: T, ready: boolean, restore: (saved:
     return () => {
       entry.scrollY = window.scrollY
     }
-  }, [checking, key, pathname, positions, ready, state])
+  }, [checking, key, pathname, positions, ready, restored, state])
   return Boolean(saved)
 }
