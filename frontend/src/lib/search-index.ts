@@ -1,5 +1,5 @@
 import { normalizeText, personRole, roleLabels, unique } from '@/lib/archive'
-import { extractMarkupReferences, stripMarkup } from '@/lib/markup'
+import { extractMarkupReferences, stripMarkup, visiblePersonAliases } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import {
@@ -52,9 +52,9 @@ export function buildSearchIndex({
   const namesById = new Map<string, string[]>()
   for (const person of people) {
     const title = visiblePlainText(person.name || person.alias || person.id, hideProfanity)
-    const aliases = [person.alias, ...person.aliases]
-      .map((value) => visiblePlainText(value, hideProfanity))
-      .filter(Boolean)
+    const aliases = visiblePersonAliases(person).map((value) =>
+      filterProfanity(value, hideProfanity),
+    )
     const names = unique([title, ...aliases])
     namesById.set(person.id, names)
     if (person.archiveId) namesById.set(person.archiveId, names)

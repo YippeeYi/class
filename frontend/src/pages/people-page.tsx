@@ -26,7 +26,7 @@ import {
 import { Tabs } from '@/components/ui/tabs'
 import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { normalizeText, personRole, roleLabels } from '@/lib/archive'
-import { stripMarkup } from '@/lib/markup'
+import { stripMarkup, visiblePersonAliases } from '@/lib/markup'
 import { buildPeopleStats } from '@/lib/stats'
 import type { Person } from '@/types/domain'
 import '@/styles/people.css'
@@ -45,7 +45,7 @@ const roleItems = [
 ] as const
 
 function aliasOf(person: Person) {
-  return stripMarkup(person.alias || person.aliases?.join('、') || '')
+  return visiblePersonAliases(person).join('、')
 }
 
 function PeopleSection({

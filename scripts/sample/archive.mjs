@@ -13,7 +13,7 @@ const names = [
   ['visitor', '校刊编辑部', '', '校园广播与图文征集。'],
 ]
 export const people = names.map(([id, name, alias, bio, subject], index) => ({
-  id, name, archive_id: uuid(index + 100), aliases: alias ? [alias] : [], alias, bio, subject,
+  id, name, archive_id: uuid(index + 100), aliases: id === 'he' ? [alias, '小画家'] : alias ? [alias] : [], alias, bio, subject,
   role: subject ? 'teacher' : id === 'visitor' ? 'other' : 'student',
   main: id === 'zhou', avatar_url: index < 3 ? 'images/avatars/' + id + '.svg' : '',
 }))

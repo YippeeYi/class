@@ -1,5 +1,6 @@
-import type { RecordItem } from '@/types/domain'
+import type { Person, RecordItem } from '@/types/domain'
 
+import { unique } from './archive.ts'
 import { recordAnchorId } from './record-identity.ts'
 
 export type MarkupNode =
@@ -485,6 +486,14 @@ function nodesToText(nodes: MarkupNode[]): string {
 
 export function stripMarkup(value: unknown) {
   return nodesToText(parseMarkup(projectMarkup(String(value ?? ''), 'omit-hidden')))
+}
+
+export function visiblePersonAliases(person: Pick<Person, 'name' | 'alias' | 'aliases'>) {
+  const name = stripMarkup(person.name).trim()
+  const aliases = [person.alias, ...(person.aliases || [])]
+    .map((value) => stripMarkup(value).replace(/\s+/g, ' ').trim())
+    .filter((value) => value && value !== name)
+  return unique(aliases)
 }
 
 export function extractMarkupReferences(value: unknown) {

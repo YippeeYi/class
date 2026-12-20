@@ -29,7 +29,12 @@ import { useAsyncData } from '@/hooks/use-async-data'
 import { usePersonDocumentTitle } from '@/hooks/use-document-title'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { personRole, roleLabels } from '@/lib/archive'
-import { extractAuthorIds, extractParticipantIds, stripMarkup } from '@/lib/markup'
+import {
+  extractAuthorIds,
+  extractParticipantIds,
+  stripMarkup,
+  visiblePersonAliases,
+} from '@/lib/markup'
 import { recordStableKey } from '@/lib/record-identity'
 import { isModifiedRecordClick } from '@/lib/record-navigation'
 import { orderRecords } from '@/lib/record-order'
@@ -238,7 +243,7 @@ export function PersonPage() {
         />
       </div>
     )
-  const aliasText = stripMarkup(person.alias || person.aliases?.join('、') || '') || '—'
+  const aliasText = visiblePersonAliases(person).join('、') || '—'
   return (
     <div className="person-file">
       <section className="person-intro" aria-label="基本资料">

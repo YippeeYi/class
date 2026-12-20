@@ -13,6 +13,11 @@ const tree = markup.parseMarkup(source)
 assert.ok(tree.some((node) => node.type === 'reference' && node.kind === 'person' && node.id === 'p01'))
 assert.ok(tree.some((node) => node.type === 'reference' && node.kind === 'record' && node.id === '2025-01-01-01'))
 assert.equal(markup.stripMarkup('[[under:甲]][[del:乙]]'), '甲乙')
+assert.deepEqual(markup.visiblePersonAliases({
+  name: '青禾', alias: '禾苗', aliases: ['禾苗', '[[red:小画家]]', '小画家 ', '青禾', '[[hide:内部称呼]]', '  '],
+}), ['禾苗', '小画家'])
+assert.deepEqual(markup.visiblePersonAliases({name: '甲', alias: '', aliases: ['小甲']}), ['小甲'])
+assert.deepEqual(markup.visiblePersonAliases({name: '乙', alias: '小乙'}), ['小乙'])
 assert.equal(markup.countTextCharacters('甲 A-1'), 3)
 assert.equal(markup.recordAnchor({ fileName: 'folder/2025 01.json' }), 'record-folder-2025-01')
 assert.equal(markup.parseMarkup('[[table:1x2|甲|乙]]')[0].type, 'table')
