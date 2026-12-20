@@ -19,7 +19,7 @@ import { getSupabase } from '@/services/supabase'
 import type { Person, Quote, RecordItem } from '@/types/domain'
 
 type ArchiveData = { records: RecordItem[]; people: Person[]; quotes: Quote[] }
-type ReadingPositions = Map<string, { key: string; state: unknown; scrollY: number }>
+type ReadingPositions = Map<string, { key: string; state: unknown; scrollY: number }[]>
 type ArchiveContextValue = {
   positions: ReadingPositions
   recordOrder: 'ascending' | 'descending'
@@ -265,16 +265,20 @@ export function useArchiveSnapshot() {
   return archive
 }
 
-// One return position per reader in this tab. A pending permission check cannot
-// read or overwrite the verified reader's position, and changing scope clears it.
-export function useReadingPosition<T>(state: T, ready: boolean, restore: (saved: T) => void) {
+// Keep visits in this tab only. A pending permission check cannot read or
+// overwrite the verified reader's positions, and changing scope clears them.
+export function useReadingPosition<T>(
+  state: T,
+  ready: boolean,
+  restore: (saved: T) => void,
+  historyDepth = 1,
+) {
   const { positions, full, fullRequested } = useArchiveSnapshot()
   const { key, pathname } = useLocation()
   const checking = fullRequested && !full
-  const [saved] = useState(() => {
-    const entry = checking ? undefined : positions.get(pathname)
-    return entry?.key === key ? entry : undefined
-  })
+  const [saved] = useState(() =>
+    checking ? undefined : positions.get(pathname)?.find((entry) => entry.key === key),
+  )
   const pending = useRef(saved)
   // Measure the filtered DOM, after the restored controls have committed.
   const [restored, setRestored] = useState(!saved)
@@ -291,10 +295,14 @@ export function useReadingPosition<T>(state: T, ready: boolean, restore: (saved:
       pending.current = undefined
     }
     const entry = { key, state, scrollY: 0 }
-    positions.set(pathname, entry)
+    const previous = positions.get(pathname) || []
+    positions.set(
+      pathname,
+      [entry, ...previous.filter((item) => item.key !== key)].slice(0, historyDepth),
+    )
     return () => {
       entry.scrollY = window.scrollY
     }
-  }, [checking, key, pathname, positions, ready, restored, state])
+  }, [checking, historyDepth, key, pathname, positions, ready, restored, state])
   return Boolean(saved)
 }

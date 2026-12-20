@@ -1,5 +1,5 @@
 import { ArrowLeft, UserRound } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -116,8 +116,12 @@ function PersonAvatar({ person }: { person: Person }) {
 }
 
 export function PersonPage() {
-  const { hideProfanity } = useContentPreferences()
   const location = useLocation()
+  return <PersonVisit key={location.key} fromPeople={location.state?.fromPeople} />
+}
+
+function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
+  const { hideProfanity } = useContentPreferences()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const id = params.get('id') || ''
@@ -169,21 +173,8 @@ export function PersonPage() {
       setCriteria(saved.criteria)
       setRecordOrder(saved.recordOrder)
     },
+    32,
   )
-
-  const lastPerson = useRef({ id, chapter, initialMode })
-  useEffect(() => {
-    if (
-      lastPerson.current.id === id &&
-      lastPerson.current.chapter === chapter &&
-      lastPerson.current.initialMode === initialMode
-    )
-      return
-    lastPerson.current = { id, chapter, initialMode }
-    setMode(initialMode)
-    setCriteria({ ...EMPTY_RECORD_CRITERIA, chapter })
-    setRecordOrder('descending')
-  }, [id, chapter, initialMode])
 
   const displayName = person ? stripMarkup(person.name || person.id) || person.id : '人物资料'
   const heading = (
@@ -199,12 +190,7 @@ export function PersonPage() {
           to="/people"
           className={buttonVariants({ variant: 'ghost', className: 'h-10 px-2 text-primary' })}
           onClick={(event) => {
-            if (
-              !location.state?.fromPeople ||
-              !window.history.state?.idx ||
-              isModifiedRecordClick(event)
-            )
-              return
+            if (!fromPeople || !window.history.state?.idx || isModifiedRecordClick(event)) return
             event.preventDefault()
             navigate(-1)
           }}
