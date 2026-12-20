@@ -219,6 +219,9 @@ try {
       assert.equal(await links.count(),3)
       assert.equal(await links.filter({hasText:'记录人 许言（小许）'}).count(),2)
       assert.equal(await links.filter({hasText:'参与者 许言（小许）'}).count(),1)
+      assert.ok(await links.locator('mark').evaluateAll(marks => marks.every(mark =>
+        getComputedStyle(mark).color === getComputedStyle(mark.closest('a').querySelector('h3')).color
+      )), 'alias matches in secondary text use the same high contrast ink as titles')
       await links.filter({hasText:'回到老校门'}).press('Enter')
       await page.getByRole('group',{name:'记录跳转操作'}).getByRole('button',{name:'返回'}).click()
       await links.filter({hasText:'回到老校门'}).waitFor()

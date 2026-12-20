@@ -36,8 +36,12 @@
   border-radius: 0;
 }
 
+.search-row:active {
+  --muted-foreground: var(--accent-foreground);
+}
+
 .search-row mark {
-  color: inherit;
+  color: var(--foreground);
   word-break: keep-all;
   background-color: color-mix(in oklch, var(--seal) 21%, transparent);
   text-decoration: underline var(--seal);
