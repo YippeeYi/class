@@ -110,7 +110,7 @@ try {
           }
           const visibleRecords = testDatePrecision ? [...records,...['2031','2031-04-12','2032','2033-02',null].map((date,index)=>({
             ...records[1],archive_id:id(10+index),record_date:date,title:'日期精度夹具 '+index,
-            content:'正文 [[person:fixture|测试人物]]'+(index===1?' [[quote:fixture-new|续篇原话]]':''),
+            content:'正文 [[person:fixture|测试人物]]'+(index===1?' [[quote:fixture-new|续篇原话，[[person:fixture|同伴]]还记得。]]':''),
             written_date:index===1?'2034-05-01':null,
           }))] : records
           return send(visibleRecords.filter(r=>valid && r.hidden===hidden && (!hidden||(adminRole&&extra)) && (!noContinuation||r.chapter==='main'||hidden)))
@@ -430,9 +430,18 @@ try {
           await page.goto(origin+'quotes#quote-fixture-new')
           const quote=page.locator('#quote-fixture-new')
           await quote.getByText(/续篇 · 2031-04-12/).waitFor()
+          assert.equal(await quote.locator('a a').count(),0)
+          await quote.getByRole('link',{name:'同伴',exact:true}).click()
+          await page.locator('.person-intro').waitFor()
+          assert.equal(new URL(page.url()).searchParams.get('id'),'fixture')
+          await page.goBack()
+          await quote.waitFor()
           await select('排序方式','按内容')
-          await quote.click()
+          await quote.click({position:{x:16,y:16}})
           await located(11)
+          assert.equal(await record(11).locator('a a').count(),0)
+          assert.equal(await record(11).getByRole('link',{name:'同伴',exact:true}).count(),1)
+          assert.ok((await record(11).locator('a[href$="#quote-fixture-new"]').count())>0)
           await goBack()
           await quote.waitFor()
           assert.equal(await page.getByLabel('排序方式',{exact:true}).innerText(),'按内容')

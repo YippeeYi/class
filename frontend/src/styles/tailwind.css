@@ -1677,6 +1677,26 @@ body .app-interactive-media:not(:disabled):active {
   }
 }
 
+.quote-sheets {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+}
+
+.quote-record-link.app-interactive-card {
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.quote-record-link .record-markup {
+  font-size: clamp(1.1875rem, 1.55vw, 1.375rem);
+  line-height: 1.7;
+}
+
+/* Let references inside a quotation receive clicks above its separate source link. */
+.quote-record-link .record-markup :is(a, button, video, .record-redacted, .record-table-scroll) {
+  position: relative;
+  z-index: 2;
+}
+
 /* The quote source action already owns layout space. Only paint changes during
    hover/focus, keeping the card and text perfectly still while the footer and
    destination cue respond as one continuous surface. */

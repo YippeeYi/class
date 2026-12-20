@@ -1,5 +1,5 @@
-import { BookOpenText, Quote as QuoteIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, Quote as QuoteIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -8,7 +8,6 @@ import { MarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   Select,
@@ -27,7 +26,7 @@ export function QuotesPage() {
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('ascending')
   const [sourceError, setSourceError] = useState('')
   const resource = useArchive()
-  useReadingPosition({ sort, recordOrder }, Boolean(resource.data), (saved) => {
+  const returning = useReadingPosition({ sort, recordOrder }, Boolean(resource.data), (saved) => {
     setSort(saved.sort)
     setRecordOrder(saved.recordOrder)
   })
@@ -43,19 +42,24 @@ export function QuotesPage() {
     [recordOrder, resource.data, sort],
   )
   const anchor = hash.startsWith('#quote-') ? hash.slice(1) : ''
+  const restoredAnchor = useRef(returning ? anchor : '')
   const quoteAvailable = Boolean(anchor && quotes.some((quote) => `quote-${quote.id}` === anchor))
   useEffect(() => {
+    if (anchor === restoredAnchor.current) return
+    restoredAnchor.current = ''
     if (!quoteAvailable) return
-    document.getElementById(anchor)?.scrollIntoView()
+    const target = document.getElementById(anchor)
+    target?.scrollIntoView()
+    target?.querySelector<HTMLElement>('[data-quote-source]')?.focus({ preventScroll: true })
   }, [anchor, quoteAvailable])
   return (
-    <div>
+    <div className="mx-auto max-w-[60rem]">
       <PageHeading
         title="名言"
         actions={
           <>
             <Select value={sort} onValueChange={(value) => setSort(value as 'id' | 'quote')}>
-              <SelectTrigger aria-label="排序方式" className="min-w-32 bg-background/85">
+              <SelectTrigger aria-label="排序方式" className="min-h-9 min-w-32 bg-card">
                 <SelectValue>{sort === 'id' ? '按 ID' : '按内容'}</SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
@@ -74,7 +78,7 @@ export function QuotesPage() {
       {resource.loading && <PageSkeleton rows={5} />}
       {resource.error && <ErrorState title="名言加载失败" onRetry={resource.retry} />}
       {anchor && resource.data && !quoteAvailable && (
-        <Alert role="status">
+        <Alert role="status" className="mb-5">
           <AlertTitle>该内容不可用或无法定位。</AlertTitle>
         </Alert>
       )}
@@ -88,60 +92,82 @@ export function QuotesPage() {
         <EmptyState title="暂无名言" description="记录中还没有可展示的名言标记。" />
       )}
       {resource.data && (
-        <div className="grid items-start gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow) sm:grid-cols-2">
+        <div className="grid items-start gap-4 quote-sheets motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
           {quotes.map((quote) => {
-            const { anchor, href, source, sources } = quoteRecordTarget(
-              quote,
-              resource.data?.records || [],
-            )
-            const target = href || `/quotes#quote-${quote.id}`
+            const {
+              anchor: destination,
+              href,
+              source,
+              sources,
+            } = quoteRecordTarget(quote, resource.data?.records || [])
+            const id = `quote-${quote.id}`
+            const target = href || `/quotes#${id}`
             return (
-              <Link
-                id={`quote-${quote.id}`}
+              <article
+                id={id}
                 key={quote.id}
-                className={`${interactiveSurfaceVariants({ kind: 'card' })} quote-record-link block h-fit scroll-mt-24 focus-visible:ring-2`}
-                to={target}
-                onClick={(event) => {
-                  if (!source || !anchor) {
-                    event.preventDefault()
-                    setSourceError(
-                      sources.length === 0
-                        ? '没有找到这条名言对应的记录。'
-                        : '这条名言匹配到多条记录，请检查记录标记。',
-                    )
-                    return
-                  }
-                  setSourceError('')
-                  if (isModifiedRecordClick(event)) return
-                  prepareRecordJump(anchor)
-                  event.preventDefault()
-                  navigate(recordClientHref(target))
-                }}
+                className={`${interactiveSurfaceVariants({ kind: 'card', selected: anchor === id })} quote-record-link relative min-w-0 scroll-mt-24`}
               >
-                <Card className="h-fit gap-0 py-0">
+                <Link
+                  data-quote-source
+                  aria-labelledby={`text-${id} action-${id}`}
+                  aria-describedby={`source-${id}`}
+                  className="absolute inset-0 z-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  to={target}
+                  onClick={(event) => {
+                    if (!source || !destination) {
+                      event.preventDefault()
+                      setSourceError(
+                        sources.length === 0
+                          ? '没有找到这条名言对应的记录。'
+                          : '这条名言匹配到多条记录，请检查记录标记。',
+                      )
+                      return
+                    }
+                    setSourceError('')
+                    if (isModifiedRecordClick(event)) return
+                    prepareRecordJump(destination)
+                    event.preventDefault()
+                    navigate(recordClientHref(target))
+                  }}
+                />
+                <Card className="h-fit gap-0 py-0 rounded-md bg-(--paper)">
                   <CardContent className="p-4 sm:p-5">
-                    <div className="mb-3 flex items-center justify-between">
-                      <span className="grid size-8 place-items-center rounded-md bg-primary/10 text-primary">
-                        <QuoteIcon className="size-4" />
+                    <div className="flex items-start justify-between gap-4">
+                      <QuoteIcon
+                        className="size-6 shrink-0 rotate-180 fill-current text-(--seal)"
+                        aria-hidden="true"
+                      />
+                      <span className="quote-index text-right text-meta tabular-nums text-muted-foreground">
+                        {quote.id}
                       </span>
-                      <Badge variant="outline">{quote.id}</Badge>
                     </div>
-                    <blockquote className="border-l-2 border-primary/30 pl-4">
-                      <MarkupContent content={quote.quote} className="text-reading" />
+                    <blockquote id={`text-${id}`} className="my-4">
+                      <MarkupContent content={quote.quote} className="font-heading font-medium" />
                     </blockquote>
-                    <div className="quote-card-footer mt-4 flex min-h-8 items-center justify-between gap-3 border-t border-border/60 pt-3 text-sm text-muted-foreground">
-                      <span>
-                        {source?.chapter === 'continuation' && '续篇 · '}
-                        {quote.sourceDate || '来源记录'}
-                      </span>
-                      <span className="record-source-action quote-source-action app-inline-action inline-flex items-center gap-1.5">
-                        <BookOpenText data-icon="inline-start" />
-                        跳转到原记录
+                    <div className="quote-card-footer flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-meta">
+                      <div id={`source-${id}`} className="grid min-w-0 gap-1">
+                        <span className="font-medium tabular-nums text-primary">
+                          {source && (source.chapter === 'continuation' ? '续篇 · ' : '正篇 · ')}
+                          {quote.sourceDate || '日期待考'}
+                        </span>
+                        {source?.title && (
+                          <span className="text-muted-foreground">{source.title}</span>
+                        )}
+                      </div>
+                      <span className="ml-auto inline-flex items-center gap-1.5 text-primary">
+                        <span
+                          id={`action-${id}`}
+                          className="record-source-action quote-source-action app-inline-action"
+                        >
+                          跳转到原记录
+                        </span>
+                        <ArrowUpRight className="size-4" aria-hidden="true" />
                       </span>
                     </div>
                   </CardContent>
                 </Card>
-              </Link>
+              </article>
             )
           })}
         </div>

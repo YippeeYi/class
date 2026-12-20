@@ -1,3 +1,4 @@
+import { Quote } from 'lucide-react'
 import {
   type CSSProperties,
   Fragment,
@@ -370,6 +371,25 @@ function tableGeometry(rows: MarkupNode[][][] | QuizMarkupNode[][][]): TableGeom
   return geometry
 }
 
+// A quotation may name a person. Link the surrounding words without putting
+// a second anchor (or an annotation button) inside the quote link.
+function splitLinkedQuote(quote: Extract<MarkupNode, { type: 'reference' }>) {
+  let nested = false
+  let linked = false
+  const wrap = (node: MarkupNode): MarkupNode => {
+    if (node.type === 'style') return { ...node, children: node.children.map(wrap) }
+    if (node.type === 'text' || (node.type === 'latex' && !node.markers?.length)) {
+      if (node.type === 'text' && !node.value.trim()) return node
+      linked = true
+      return { ...quote, children: [node] }
+    }
+    nested = true
+    return node
+  }
+  const nodes = quote.children.map(wrap)
+  return nested ? { nodes, linked } : null
+}
+
 export function MarkupContent({
   content,
   className = '',
@@ -425,6 +445,20 @@ export function MarkupContent({
                 : node.kind === 'quote'
                   ? `/quotes#quote-${node.id}`
                   : ''
+        if (node.kind === 'quote' && mathContent === undefined) {
+          const parts = splitLinkedQuote(node)
+          if (parts)
+            return (
+              <Fragment key={key}>
+                {renderNodes(parts.nodes, key)}
+                {!parts.linked && (
+                  <Link to={target} className="markup-link quote-link" aria-label="查看名言">
+                    <Quote className="inline size-4" aria-hidden="true" />
+                  </Link>
+                )}
+              </Fragment>
+            )
+        }
         return (
           <Link
             key={key}
