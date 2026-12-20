@@ -372,6 +372,30 @@ try {
       await fit()
       await page.goto(sample.url + 'records')
       await count(17)
+      if (!admin) {
+        const rows = page.locator('main .record-surface')
+        const jump = async row => {
+          const id = await row.getAttribute('id')
+          await page.evaluate(id => {location.hash = id},id)
+          await page.waitForFunction(id => {
+            const box = document.getElementById(id)?.getBoundingClientRect()
+            return location.hash === '#' + id && box && box.bottom > 64 && box.top < innerHeight
+              && !document.documentElement.dataset.recordJumpActive
+              && !sessionStorage.getItem('classrecord:pending-record-jump')
+          },id)
+        }
+        await jump(rows.first())
+        await jump(rows.last())
+        const unavailable = page.getByText(/未找到要跳转的记录/)
+        await page.evaluate(() => {location.hash = 'record-00000000-0000-4000-8000-000000000999'})
+        await unavailable.waitFor()
+        assert.ok(await unavailable.evaluate(node => {
+          const box = node.getBoundingClientRect()
+          return box.top >= 64 && box.bottom <= innerHeight
+        }))
+        await jump(rows.first())
+        assert.equal(await unavailable.count(),0)
+      }
       await page.keyboard.type(['qi','baishi','huaxia'].join(''))
       if (admin) {
         await count(19)

@@ -265,6 +265,7 @@ export function RecordsPage() {
   const [jumpOriginHref, setJumpOriginHref] = useState('')
   const [jumpOrigin, setJumpOrigin] = useState<PendingRecordJump['origin']>()
   const [jumpError, setJumpError] = useState('')
+  const jumpAlert = useRef<HTMLDivElement>(null)
   const pendingReturn = useRef<{ scrollY: number; anchorId: string } | null>(null)
   const {
     focusTarget: jumpFocusTarget,
@@ -301,20 +302,34 @@ export function RecordsPage() {
   }, [hidden, view])
 
   useLayoutEffect(() => {
+    if (jumpError) jumpAlert.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [jumpError])
+
+  const queueLocationJump = useCallback(
+    (captured: PendingRecordJump | null, hash = '') => {
+      const targetAnchorId = decodeRecordHash(hash)
+      const next =
+        captured ||
+        (targetAnchorId ? { targetAnchorId, originHref: '', createdAt: Date.now() } : null)
+      if (!next) return
+      jumpScroll.current?.abort()
+      clearJumpHighlight()
+      setJumpError('')
+      setJumpPanel(null)
+      pendingJump.current = next
+      setJumpRevision((value) => value + 1)
+    },
+    [clearJumpHighlight],
+  )
+
+  useLayoutEffect(() => {
     // A scope recheck can remount this route before the verified records arrive.
     if (initialJumpCaptured.current || (fullRequested && !hidden) || !recordsResource.data) return
     initialJumpCaptured.current = true
     const period = consumeRecordPeriod()
     if (period && hidden) setCriteria(criteriaFromSearch(period))
-    const targetAnchorId = decodeRecordHash(location.hash)
-    const next =
-      consumeRecordJump() ||
-      (targetAnchorId ? { targetAnchorId, originHref: '', createdAt: Date.now() } : null)
-    if (!next) return
-    setJumpPanel(null)
-    pendingJump.current = next
-    setJumpRevision((value) => value + 1)
-  }, [fullRequested, hidden, location.hash, recordsResource.data])
+    queueLocationJump(consumeRecordJump(), location.hash)
+  }, [fullRequested, hidden, location.hash, recordsResource.data, queueLocationJump])
   useEffect(() => {
     const nextView = hidden && params.get('view') === 'written' ? 'written' : 'list'
     setView((current) => (current === nextView ? current : nextView))
@@ -341,15 +356,17 @@ export function RecordsPage() {
     }
     const hashChanged = observedHash.current !== location.hash
     observedHash.current = location.hash
-    const targetAnchorId = hashChanged ? decodeRecordHash(location.hash) : ''
-    const next =
-      consumeRecordJump() ||
-      (targetAnchorId ? { targetAnchorId, originHref: '', createdAt: Date.now() } : null)
-    if (!next) return
-    setJumpPanel(null)
-    pendingJump.current = next
-    setJumpRevision((value) => value + 1)
-  }, [location.hash, location.key])
+    queueLocationJump(consumeRecordJump(), hashChanged ? location.hash : '')
+  }, [location.hash, location.key, queueLocationJump])
+  useEffect(() => {
+    // Native fragment entries can share the same router key. The popstate guard
+    // captures the target first, so only consume a jump the router did not take.
+    const onHashChange = () => {
+      if (initialJumpCaptured.current) queueLocationJump(consumeRecordJump())
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [queueLocationJump])
   // biome-ignore lint/correctness/useExhaustiveDependencies: route changes reset a partially typed sequence.
   useEffect(() => {
     let buffer = ''
@@ -748,7 +765,7 @@ export function RecordsPage() {
         </Alert>
       )}
       {jumpError && (
-        <Alert variant="destructive" className="mb-5" role="alert">
+        <Alert ref={jumpAlert} variant="destructive" className="mb-5 scroll-mt-24" role="alert">
           <AlertDescription className="flex items-center justify-between gap-3">
             {jumpError}
             <Button size="xs" variant="outline" onClick={() => setJumpError('')}>
