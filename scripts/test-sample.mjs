@@ -133,7 +133,34 @@ try {
       const download = page.waitForEvent('download')
       await page.getByText('当日行程.txt').click()
       assert.equal((await download).suggestedFilename(), '当日行程.txt')
-      const byline = page.locator('main .record-surface').filter({has:next}).locator('.record-attribution a')
+      const entry = page.locator('main .record-surface').filter({has:next})
+      const copy = entry.getByRole('button',{name:'复制记录链接'})
+      const permanent = sample.url + 'records#' + await entry.getAttribute('id')
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable:true, value:{writeText:async () => {throw new DOMException('Blocked','NotAllowedError')}},
+        })
+      })
+      await copy.press('Enter')
+      const manual = page.getByRole('dialog',{name:'手动复制记录链接'})
+      const address = manual.getByLabel('记录永久链接')
+      assert.equal(await address.inputValue(),permanent)
+      await address.click()
+      await page.waitForFunction(() => {
+        const field = document.activeElement
+        return field instanceof HTMLTextAreaElement && field.readOnly && field.selectionStart === 0 && field.selectionEnd === field.value.length
+      })
+      await page.keyboard.press('Escape')
+      await manual.waitFor({state:'detached'})
+      assert.ok(await copy.evaluate(button => document.activeElement === button))
+      await page.evaluate(() => {
+        navigator.clipboard.writeText = async value => {window.lastSampleCopy = value}
+      })
+      await copy.press('Enter')
+      await entry.getByText('已复制链接',{exact:true}).waitFor({state:'attached'})
+      assert.equal(await page.evaluate(() => window.lastSampleCopy),permanent)
+      assert.equal(await manual.count(),0)
+      const byline = entry.locator('.record-attribution a')
       await byline.press('Enter')
       await page.getByRole('heading',{name:'许言',exact:true}).waitFor()
       assert.equal(await tab('记录的事件').getAttribute('aria-selected'),'true')

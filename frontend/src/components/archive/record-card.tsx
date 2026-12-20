@@ -16,7 +16,16 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
+import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { recordAnchor } from '@/lib/markup'
 import {
@@ -74,6 +83,49 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
   )
 }
 
+type ManualCopy = { href: string; trigger: HTMLElement }
+
+function ManualCopyDialog({ href, trigger, onClose }: ManualCopy & { onClose: () => void }) {
+  return (
+    <Dialog
+      defaultOpen
+      onOpenChangeComplete={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        finalFocus={() => trigger}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      >
+        <DialogHeader>
+          <DialogTitle>手动复制记录链接</DialogTitle>
+          <DialogDescription>
+            浏览器无法自动复制，请复制下方地址。打开链接仍需访问权限。
+          </DialogDescription>
+        </DialogHeader>
+        <Textarea
+          aria-label="记录永久链接"
+          readOnly
+          spellCheck={false}
+          value={href}
+          rows={3}
+          className="resize-none break-all"
+          onFocus={(event) => event.currentTarget.select()}
+          onMouseUp={(event) => {
+            // A primary mouse release can collapse a selection made on focus.
+            if (event.button === 0) event.preventDefault()
+          }}
+          onClick={(event) => event.currentTarget.select()}
+        />
+        <DialogClose render={<Button variant="outline" className="h-10 justify-self-end" />}>
+          关闭
+        </DialogClose>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export const RecordCard = memo(function RecordCard({
   record,
   onRecordReference,
@@ -92,14 +144,15 @@ export const RecordCard = memo(function RecordCard({
   const authorHref = recordAuthorHref(record.author)
   const digital = record.sourceKind === 'digital'
   const annotation = recordAnnotation(record.annotation)
-  const [copyStatus, setCopyStatus] = useState('')
-  const copyLink = async () => {
+  const [copyResult, setCopyResult] = useState<'copied' | ManualCopy | null>(null)
+  const copyLink = async (trigger: HTMLElement) => {
+    const root = new URL(import.meta.env.BASE_URL, window.location.origin)
+    const href = new URL(recordHref(record).slice(1), root).href
     try {
-      const root = new URL(import.meta.env.BASE_URL, window.location.origin)
-      await navigator.clipboard.writeText(new URL(recordHref(record).slice(1), root).href)
-      setCopyStatus('已复制链接')
+      await navigator.clipboard.writeText(href)
+      setCopyResult('copied')
     } catch {
-      setCopyStatus('无法复制链接')
+      setCopyResult({ href, trigger })
     }
   }
 
@@ -185,23 +238,29 @@ export const RecordCard = memo(function RecordCard({
                   variant="ghost"
                   size="icon-sm"
                   aria-label="复制记录链接"
-                  title={copyStatus || '复制记录链接'}
-                  onClick={copyLink}
-                  onBlur={() => setCopyStatus('')}
+                  title={copyResult === 'copied' ? '已复制链接' : '复制记录链接'}
+                  onClick={(event) => copyLink(event.currentTarget)}
+                  onBlur={() => {
+                    if (copyResult === 'copied') setCopyResult(null)
+                  }}
                 >
-                  {copyStatus === '已复制链接' ? (
+                  {copyResult === 'copied' ? (
                     <Check className="size-4 text-primary" />
-                  ) : copyStatus ? (
+                  ) : copyResult ? (
                     <CircleAlert className="size-4 text-destructive" />
                   ) : (
                     <LinkIcon className="size-4" />
                   )}
                 </Button>
               )}
-              {copyStatus && (
+              {copyResult === 'copied' ? (
                 <span role="status" className="sr-only">
-                  {copyStatus}
+                  已复制链接
                 </span>
+              ) : (
+                copyResult && (
+                  <ManualCopyDialog {...copyResult} onClose={() => setCopyResult(null)} />
+                )
               )}
               {showSourceAction && onSourceAction && (
                 <Tooltip>
