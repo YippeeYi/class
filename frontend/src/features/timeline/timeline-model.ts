@@ -83,3 +83,69 @@ export function countTimelineBy(
   }
   return map
 }
+
+export function groupTimelinePeriods(records: RecordItem[]) {
+  const byYear = new Map<string, RecordItem[]>()
+  const byMonth = new Map<string, RecordItem[]>()
+  for (const record of records) {
+    const date = timelineDateParts(record)
+    if (!date) continue
+    const yearItems = byYear.get(date.year)
+    if (yearItems) yearItems.push(record)
+    else byYear.set(date.year, [record])
+    if (!date.month) continue
+    const monthKey = `${date.year}-${date.month}`
+    const monthItems = byMonth.get(monthKey)
+    if (monthItems) monthItems.push(record)
+    else byMonth.set(monthKey, [record])
+  }
+  return { byYear, byMonth }
+}
+
+export function timelineMonthStats(
+  selectedRecords: RecordItem[],
+  metric: TimelineMetric,
+  knownQuotes: ReadonlyMap<string, string>,
+  daysInMonth: number,
+) {
+  const people = countTimelineBy(
+    selectedRecords,
+    (record) => recordMentions(record).peopleIds,
+    metric,
+  )
+  const authors = countTimelineBy(selectedRecords, (record) => [record.author], metric)
+  const quotes = countTimelineBy(
+    selectedRecords,
+    (record) =>
+      record.hidden ? [] : recordMentions(record).quoteIds.filter((id) => knownQuotes.has(id)),
+    metric,
+  )
+  const activeDays = new Set(
+    selectedRecords.map((record) => timelineDateParts(record)?.day).filter(Boolean),
+  ).size
+  const recordsByDay = new Map<string, RecordItem[]>()
+  for (const record of selectedRecords) {
+    const day = timelineDateParts(record)?.day
+    if (!day) continue
+    const dayItems = recordsByDay.get(day)
+    if (dayItems) dayItems.push(record)
+    else recordsByDay.set(day, [record])
+  }
+  const daily = Array.from({ length: daysInMonth }, (_, index) => {
+    const day = String(index + 1).padStart(2, '0')
+    const items = recordsByDay.get(day) || []
+    return {
+      day,
+      records: items,
+      value: timelineMetricValue(items, metric),
+      important: timelineMetricValue(
+        items.filter((record) => record.importance === 'important'),
+        metric,
+      ),
+      authors: [
+        ...countTimelineBy(items, (record) => [record.author || 'unknown'], metric).entries(),
+      ],
+    }
+  })
+  return { people, authors, quotes, activeDays, daily }
+}

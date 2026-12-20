@@ -1,5 +1,7 @@
 import {
   ArrowRight,
+  BookOpen,
+  BookPlus,
   CalendarDays,
   ChevronDown,
   EyeOff,
@@ -14,7 +16,7 @@ import { Link, useNavigate } from 'react-router'
 import { ErrorState } from '@/components/archive/async-state'
 import { GuideInfo } from '@/components/archive/guide-panel'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Item } from '@/components/ui/item'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -227,11 +229,13 @@ export function HomePage() {
           b.recordIndex - a.recordIndex,
       )
     const matches = dated.filter((record) => record.date.slice(5) === `${month}-${day}`)
+    const continuation = visible.filter((record) => record.chapter === 'continuation').length
     return {
       month,
       day,
       matches,
       visible,
+      continuation,
     }
   }, [archiveData])
   const historyRecord =
@@ -244,6 +248,7 @@ export function HomePage() {
     filterProfanity(stripMarkup(value), hideProfanity).replace(/\s+/g, ' ').trim()
 
   const actionClassName = `guide-action ${interactiveSurfaceVariants({ kind: 'item' })}`
+  const chapterLink = buttonVariants({ variant: 'outline', className: 'min-h-11' })
   const openRandomRecord = () => {
     const record = edition.visible[Math.floor(Math.random() * edition.visible.length)]
     if (!record) return
@@ -371,6 +376,21 @@ export function HomePage() {
                 <ArrowRight className="guide-action-arrow size-4" aria-hidden="true" />
               </span>
             </Item>
+            {archiveData && !resource.error && (
+              <nav
+                aria-label="篇章入口"
+                className="guide-chapters col-span-full flex flex-wrap items-center justify-center gap-2"
+              >
+                <Link className={chapterLink} to="/records?chapter=main">
+                  <BookOpen />
+                  正篇 · {edition.visible.length - edition.continuation} 条
+                </Link>
+                <Link className={chapterLink} to="/records?chapter=continuation">
+                  <BookPlus />
+                  续篇 · {edition.continuation ? `${edition.continuation} 条` : '待续'}
+                </Link>
+              </nav>
+            )}
             <aside className="guide-tip">
               <GuideInfo icon={Lightbulb} title="小提示">
                 <span

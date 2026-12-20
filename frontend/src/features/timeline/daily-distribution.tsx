@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { recordPeriodLink } from '@/lib/record-navigation'
 import { buildPieSectorPaths } from '@/lib/stats'
 import type { RecordItem } from '@/types/domain'
 
@@ -92,6 +93,8 @@ export function DailyDistributionCell({
   item,
   year,
   month,
+  chapter = 'all',
+  full = false,
   unit,
   colors,
   activeAuthor,
@@ -99,6 +102,8 @@ export function DailyDistributionCell({
   item: DailyDistributionItem
   year: string
   month: string
+  chapter?: string
+  full?: boolean
   unit: string
   colors: Map<string, string>
   activeAuthor: string | null
@@ -115,7 +120,7 @@ export function DailyDistributionCell({
       aria-label={`${year} 年 ${month} 月 ${item.day} 日：${item.value.toLocaleString()} ${unit}${item.important > 0 ? `，重要 ${item.important.toLocaleString()} ${unit}` : ''}`}
       render={
         item.records.length ? (
-          <Link to={`/records?year=${year}&month=${month}&day=${item.day}`} />
+          <Link {...recordPeriodLink(full, chapter, year, month, item.day)} />
         ) : undefined
       }
     >

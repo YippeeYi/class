@@ -1,5 +1,6 @@
 import { normalizeRecordKey } from '@/lib/archive'
 import { extractQuoteMarkers, recordAnchor } from '@/lib/markup'
+import { recordReadingHref } from '@/lib/record-identity'
 import type { Quote, RecordItem } from '@/types/domain'
 
 export function resolveQuoteSources(quote: Quote, records: RecordItem[]) {
@@ -22,7 +23,7 @@ export function quoteRecordTarget(quote: Quote, records: RecordItem[]) {
   const anchor = source ? recordAnchor(source) : ''
   return {
     anchor,
-    href: anchor ? `/records#${anchor}` : '',
+    href: source ? recordReadingHref(source) : '',
     source,
     sources,
   }

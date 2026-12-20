@@ -1,5 +1,5 @@
 import { BookOpenText, FileText, MessageSquareQuote, Search, Users } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -10,11 +10,12 @@ import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { useArchive } from '@/features/archive/archive-context'
+import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { normalizeText } from '@/lib/archive'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
+import { recordChapter } from '@/lib/record-stream'
 import {
   buildSearchIndex,
   type SearchResult,
@@ -92,9 +93,8 @@ function ResultCard({ result, query }: { result: SearchResult; query: string }) 
       to={result.href}
       className={interactiveSurfaceVariants({ kind: 'card' })}
       onClick={(event) => {
-        if (!anchor) return
+        if (!anchor || isModifiedRecordClick(event)) return
         prepareRecordJump(anchor)
-        if (isModifiedRecordClick(event)) return
         event.preventDefault()
         navigate(recordClientHref(result.href))
       }}
@@ -112,8 +112,11 @@ export function SearchPage() {
     new Set(['record', 'person', 'quote', 'material']),
   )
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('descending')
-  const [chapter, setChapter] = useState('')
+  const [privateChapter, setPrivateChapter] = useState<string>(() =>
+    recordChapter(params.get('chapter')),
+  )
   const resource = useArchive()
+  const chapter = resource.fullRequested ? privateChapter : recordChapter(params.get('chapter'))
   const supplementalResource = useAsyncData(
     async () => [
       ...(await loadSupplementalRecords()),
@@ -124,41 +127,63 @@ export function SearchPage() {
   const materialsResource = useAsyncData(() => loadMaterials())
   const { hideProfanity } = useContentPreferences()
 
+  useReadingPosition(
+    { query, chapter, recordOrder, types },
+    Boolean(resource.data) && !supplementalResource.loading && !materialsResource.loading,
+    (saved) => {
+      setQuery(saved.query)
+      setDebouncedQuery(saved.query)
+      setPrivateChapter(saved.chapter)
+      setRecordOrder(saved.recordOrder)
+      setTypes(saved.types)
+    },
+  )
   useEffect(() => {
     if (resource.fullRequested) return
     const next = params.get('q') || ''
     setQuery(next)
     setDebouncedQuery(next)
   }, [params, resource.fullRequested])
-  useEffect(() => {
-    if (!resource.fullRequested && query === (params.get('q') || '')) return
-    const timer = window.setTimeout(() => {
-      setDebouncedQuery(query)
-      if (resource.fullRequested) return
+  const updateSearch = useCallback(
+    (nextChapter: string) => {
+      if (resource.fullRequested) {
+        setPrivateChapter(nextChapter)
+        return
+      }
       setParams(
         (current) => {
           const next = new URLSearchParams(current)
           if (query.trim()) next.set('q', query)
           else next.delete('q')
+          if (nextChapter) next.set('chapter', nextChapter)
+          else next.delete('chapter')
           return next
         },
         { replace: true },
       )
+    },
+    [query, resource.fullRequested, setParams],
+  )
+  useEffect(() => {
+    if (resource.fullRequested ? query === debouncedQuery : query === (params.get('q') || ''))
+      return
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query)
+      if (!resource.fullRequested) updateSearch(chapter)
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [params, query, resource.fullRequested, setParams])
+  }, [chapter, debouncedQuery, params, query, resource.fullRequested, updateSearch])
 
   const index = useMemo<SearchResult[]>(() => {
     if (!resource.data) return []
     const records = [...resource.data.records, ...(supplementalResource.data || [])].filter(
       (record) => !chapter || (record.chapter || 'main') === chapter,
     )
+    const sources = new Set(records.map((record) => record.archiveId || record.id))
     return buildSearchIndex({
       records,
       people: resource.data.people,
-      quotes: resource.data.quotes.filter(
-        (quote) => !chapter || records.some((r) => (r.archiveId || r.id) === quote.recordFile),
-      ),
+      quotes: resource.data.quotes.filter((quote) => !chapter || sources.has(quote.recordFile)),
       materials: materialsResource.data || [],
       hideProfanity,
     })
@@ -261,7 +286,7 @@ export function SearchPage() {
               <FilterToggle
                 key={value}
                 pressed={chapter === value}
-                onPressedChange={() => setChapter(value)}
+                onPressedChange={() => updateSearch(value)}
               >
                 {['全部篇章', '正篇', '续篇'][index]}
               </FilterToggle>

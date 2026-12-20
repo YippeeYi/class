@@ -4,10 +4,11 @@ import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import {
   recordDisplayTitle,
-  recordHref,
+  recordReadingHref,
   recordStableKey,
   recordTypeLabel,
 } from '@/lib/record-identity'
+import { compareEventDates } from '@/lib/record-stream'
 import type { Material, Person, Quote, RecordItem } from '@/types/domain'
 
 export type SearchType = 'record' | 'person' | 'quote' | 'material'
@@ -56,11 +57,13 @@ export function buildSearchIndex({
   }
 
   return [
-    ...records.map((record) => {
+    ...[...records].sort(compareEventDates).map((record, index) => {
       const content = visiblePlainText(record.content, hideProfanity)
+      const chapter = record.chapter === 'continuation' ? '续篇' : '正篇'
+      const date = record.date || (!record.recordType && '日期待考')
       const attachmentNames = record.attachments.map((attachment) => attachment.name || '')
       const meta =
-        [record.date, record.time, record.author && `记录人 ${record.author}`]
+        [chapter, date, record.time, record.author && `记录人 ${record.author}`]
           .filter(Boolean)
           .join(' · ') || recordTypeLabel(record)
       return searchableResult(
@@ -75,11 +78,14 @@ export function buildSearchIndex({
             .join(' · '),
           meta,
           text: content,
-          href: recordHref(record),
-          sortKey: record.date || recordStableKey(record),
+          href: recordReadingHref(record),
+          sortKey: String(index).padStart(10, '0'),
         },
         [
-          record.date,
+          chapter,
+          date || '',
+          record.writtenDate || '',
+          visiblePlainText(record.sourceNote || '', hideProfanity),
           record.time,
           record.author,
           recordTypeLabel(record),
@@ -109,17 +115,19 @@ export function buildSearchIndex({
     }),
     ...quotes.map((quote) => {
       const content = visiblePlainText(quote.quote || quote.content, hideProfanity)
+      const target = quoteRecordTarget(quote, records)
+      const chapter = target.source?.chapter === 'continuation' ? '续篇' : '正篇'
       return searchableResult(
         {
           type: 'quote' as const,
           id: quote.id,
           title: content,
-          meta: quote.sourceDate ? `来源 ${quote.sourceDate}` : '名言条目',
+          meta: `${chapter} · ${quote.sourceDate || '日期待考'}`,
           text: content,
-          href: quoteRecordTarget(quote, records).href,
+          href: target.href,
           sortKey: quote.sourceDate || content,
         },
-        [content, quote.sourceDate],
+        [chapter, content, quote.sourceDate],
       )
     }),
     ...materials.map((material) => {

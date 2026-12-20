@@ -35,6 +35,12 @@ export function recordHref(record: Partial<RecordItem>) {
   return `/records#${recordAnchorId(record)}`
 }
 
+export function recordReadingHref(record: Partial<RecordItem>) {
+  return record.chapter === 'continuation'
+    ? `/records?chapter=continuation#${recordAnchorId(record)}`
+    : recordHref(record)
+}
+
 export function buildSupplementalRecords(messages: PageMessage[], supplements: PageSupplement[]) {
   const messageRecords: RecordItem[] = messages.map((item, index) => ({
     id: `message-${item.page || index + 1}`,

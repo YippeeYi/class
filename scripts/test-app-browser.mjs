@@ -925,7 +925,10 @@ try {
         assert.equal(await home.locator('.guide-history [data-guide-panel="static"]').count(), 1, 'empty-date panel is reading content, not a button')
       }
       assert.equal(await home.locator('.guide-history').count(), 1, 'the date panel remains present without a matching record')
-      assert.equal(await home.locator('.guide-home a').count(), Number(hasHistory), 'only history navigation remains')
+      assert.deepEqual(await home.getByRole('navigation', {name: '篇章入口'}).getByRole('link').evaluateAll(
+        links => links.map(link => [new URL(link.href).search, link.innerText.trim()]),
+      ), [['?chapter=main','正篇 · 2 条'],['?chapter=continuation','续篇 · 待续']], 'chapter counts only include authorized main records')
+      assert.equal(await home.locator('.guide-home a').count(), Number(hasHistory) + 2, 'archive links and eligible history navigation')
       for (const preset of ['paper', 'midnight']) {
         for (const width of [320, 390, 768, 1024, 1920]) {
           await home.setViewportSize({ width, height: 900 })

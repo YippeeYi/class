@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useArchive } from '@/features/archive/archive-context'
+import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { stripMarkup } from '@/lib/markup'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
@@ -27,6 +27,10 @@ export function QuotesPage() {
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('ascending')
   const [sourceError, setSourceError] = useState('')
   const resource = useArchive()
+  useReadingPosition({ sort, recordOrder }, Boolean(resource.data), (saved) => {
+    setSort(saved.sort)
+    setRecordOrder(saved.recordOrder)
+  })
   const navigate = useNavigate()
   const { hash } = useLocation()
   const quotes = useMemo(
@@ -108,8 +112,8 @@ export function QuotesPage() {
                     return
                   }
                   setSourceError('')
-                  prepareRecordJump(anchor)
                   if (isModifiedRecordClick(event)) return
+                  prepareRecordJump(anchor)
                   event.preventDefault()
                   navigate(recordClientHref(target))
                 }}
@@ -126,7 +130,10 @@ export function QuotesPage() {
                       <MarkupContent content={quote.quote} className="text-reading" />
                     </blockquote>
                     <div className="quote-card-footer mt-4 flex min-h-8 items-center justify-between gap-3 border-t border-border/60 pt-3 text-sm text-muted-foreground">
-                      <span>{quote.sourceDate || '来源记录'}</span>
+                      <span>
+                        {source?.chapter === 'continuation' && '续篇 · '}
+                        {quote.sourceDate || '来源记录'}
+                      </span>
                       <span className="record-source-action quote-source-action app-inline-action inline-flex items-center gap-1.5">
                         <BookOpenText data-icon="inline-start" />
                         跳转到原记录

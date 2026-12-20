@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
-import { useArchive } from '@/features/archive/archive-context'
+import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { DailyDistributionCell, dailyAuthorColor } from '@/features/timeline/daily-distribution'
 import {
@@ -19,11 +19,12 @@ import {
   TimelineBarChart,
 } from '@/features/timeline/timeline-charts'
 import {
-  countTimelineBy as countBy,
   timelineDateParts as dateParts,
+  groupTimelinePeriods,
   type TimelineMetric as Metric,
   timelineMetricValue as metricValue,
   recordMentions,
+  timelineMonthStats,
   timelineScale,
   topTimelineEntries as topEntries,
 } from '@/features/timeline/timeline-model'
@@ -31,8 +32,7 @@ import { usePersistentHighlight } from '@/hooks/use-persistent-highlight'
 import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
-import { prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
-import type { RecordItem } from '@/types/domain'
+import { prepareRecordJump, recordClientHref, recordPeriodLink } from '@/lib/record-navigation'
 
 const metricItems = [
   { value: 'count', label: '记录条数' },
@@ -42,7 +42,9 @@ export function TimelinePage() {
   const { hideProfanity } = useContentPreferences()
   const resource = useArchive()
   const navigate = useNavigate()
-  const [params, setParams] = useSearchParams()
+  const [routeParams, setParams] = useSearchParams()
+  const [privateParams, setPrivateParams] = useState(routeParams)
+  const params = resource.fullRequested ? privateParams : routeParams
   const [metric, setMetric] = useState<Metric>('count')
   const [navigationError, setNavigationError] = useState('')
   const {
@@ -52,31 +54,33 @@ export function TimelinePage() {
     activateFocus: activateDailyAuthorFocus,
     clearFocusWhenLeaving: clearDailyAuthorFocusWhenLeaving,
   } = usePersistentHighlight()
-  const [chapter, setChapter] = useState('main')
+  const scope = params.get('chapter')
+  const chapter = scope === 'continuation' || scope === 'all' ? scope : 'main'
+  useReadingPosition({ privateParams, metric }, Boolean(resource.data), (saved) => {
+    setPrivateParams(saved.privateParams)
+    setMetric(saved.metric)
+  })
+  const selectPeriod = (nextChapter: string, year = '', month = '') => {
+    const next = new URLSearchParams()
+    if (nextChapter !== 'main') next.set('chapter', nextChapter)
+    if (year) next.set('year', year)
+    if (month) next.set('month', month)
+    if (resource.fullRequested) setPrivateParams(next)
+    else setParams(next, { replace: true })
+  }
   const records = useMemo(
-    () => (resource.data?.records || []).filter((record) => (record.chapter || 'main') === chapter),
+    () =>
+      (resource.data?.records || []).filter(
+        (record) => chapter === 'all' || (record.chapter || 'main') === chapter,
+      ),
     [resource.data, chapter],
   )
-  const quoteTotal = (resource.data?.quotes || []).filter((quote) =>
-    records.some((record) => (record.archiveId || record.id) === quote.recordFile),
-  ).length
-  const archivePeriods = useMemo(() => {
-    const byYear = new Map<string, RecordItem[]>()
-    const byMonth = new Map<string, RecordItem[]>()
-    for (const record of records) {
-      const date = dateParts(record)
-      if (!date) continue
-      const yearItems = byYear.get(date.year)
-      if (yearItems) yearItems.push(record)
-      else byYear.set(date.year, [record])
-      if (!date.month) continue
-      const monthKey = `${date.year}-${date.month}`
-      const monthItems = byMonth.get(monthKey)
-      if (monthItems) monthItems.push(record)
-      else byMonth.set(monthKey, [record])
-    }
-    return { byYear, byMonth }
-  }, [records])
+  const chapterQuotes = useMemo(() => {
+    const sources = new Set(records.map((record) => record.archiveId || record.id))
+    return (resource.data?.quotes || []).filter((quote) => sources.has(quote.recordFile))
+  }, [records, resource.data?.quotes])
+  const quoteTotal = chapterQuotes.length
+  const archivePeriods = useMemo(() => groupTimelinePeriods(records), [records])
   const years = useMemo(() => [...archivePeriods.byYear.keys()].sort().reverse(), [archivePeriods])
   const yearTotals = useMemo(
     () =>
@@ -85,19 +89,9 @@ export function TimelinePage() {
       ),
     [archivePeriods, metric, years],
   )
-  const [year, setYear] = useState(() => params.get('year') || '')
-  const [month, setMonth] = useState(() => params.get('month') || '')
-
-  useEffect(() => {
-    const nextYear = params.get('year') || ''
-    const nextMonth = params.get('month') || ''
-    setYear((current) => (current === nextYear ? current : nextYear))
-    setMonth((current) => (current === nextMonth ? current : nextMonth))
-  }, [params])
-  useEffect(() => {
-    const [firstYear] = years
-    if (firstYear && !years.includes(year)) setYear(firstYear)
-  }, [year, years])
+  const requestedYear = params.get('year') || ''
+  const year = years.includes(requestedYear) ? requestedYear : years[0] || ''
+  const requestedMonth = params.get('month') || ''
 
   const monthly = useMemo(
     () =>
@@ -109,20 +103,28 @@ export function TimelinePage() {
     [archivePeriods, metric, year],
   )
 
+  const month = monthly.some((item) => item.key === requestedMonth && item.records.length)
+    ? requestedMonth
+    : [...monthly].reverse().find((item) => item.records.length)?.key || ''
   useEffect(() => {
-    if (!year) return
-    if (!monthly.some((item) => item.key === month && item.records.length)) {
-      setMonth([...monthly].reverse().find((item) => item.records.length)?.key || '')
-    }
-  }, [month, monthly, year])
-  useEffect(() => {
-    if (resource.fullRequested) return
-    const next = new URLSearchParams()
+    if (resource.fullRequested || !resource.data) return
+    if (requestedYear === year && requestedMonth === month) return
+    const next = new URLSearchParams(params)
     if (year) next.set('year', year)
+    else next.delete('year')
     if (month) next.set('month', month)
-    const current = new URLSearchParams(window.location.search)
-    if (next.toString() !== current.toString()) setParams(next, { replace: true })
-  }, [month, resource.fullRequested, setParams, year])
+    else next.delete('month')
+    setParams(next, { replace: true })
+  }, [
+    year,
+    month,
+    requestedYear,
+    requestedMonth,
+    params,
+    setParams,
+    resource.data,
+    resource.fullRequested,
+  ])
 
   const selected = monthly.find((item) => item.key === month)
   const selectedRecords = selected?.records || []
@@ -141,49 +143,22 @@ export function TimelinePage() {
   const knownQuotes = useMemo(
     () =>
       new Map(
-        (resource.data?.quotes || []).map((quote) => [
+        chapterQuotes.map((quote) => [
           quote.id,
           filterProfanity(stripMarkup(quote.quote), hideProfanity),
         ]),
       ),
-    [hideProfanity, resource.data?.quotes],
+    [hideProfanity, chapterQuotes],
   )
   const quoteById = useMemo(
-    () => new Map((resource.data?.quotes || []).map((quote) => [quote.id, quote])),
-    [resource.data?.quotes],
+    () => new Map(chapterQuotes.map((quote) => [quote.id, quote])),
+    [chapterQuotes],
   )
   const daysInMonth = year && month ? new Date(Number(year), Number(month), 0).getDate() : 31
-  const { people, authors, quotes, activeDays, daily } = useMemo(() => {
-    const people = countBy(selectedRecords, (record) => recordMentions(record).peopleIds, metric)
-    const authors = countBy(selectedRecords, (record) => [record.author], metric)
-    const quotes = countBy(selectedRecords, (record) => recordMentions(record).quoteIds, metric)
-    const activeDays = new Set(
-      selectedRecords.map((record) => dateParts(record)?.day).filter(Boolean),
-    ).size
-    const recordsByDay = new Map<string, RecordItem[]>()
-    for (const record of selectedRecords) {
-      const day = dateParts(record)?.day
-      if (!day) continue
-      const dayItems = recordsByDay.get(day)
-      if (dayItems) dayItems.push(record)
-      else recordsByDay.set(day, [record])
-    }
-    const daily = Array.from({ length: daysInMonth }, (_, index) => {
-      const day = String(index + 1).padStart(2, '0')
-      const items = recordsByDay.get(day) || []
-      return {
-        day,
-        records: items,
-        value: metricValue(items, metric),
-        important: metricValue(
-          items.filter((record) => record.importance === 'important'),
-          metric,
-        ),
-        authors: [...countBy(items, (record) => [record.author || 'unknown'], metric).entries()],
-      }
-    })
-    return { people, authors, quotes, activeDays, daily }
-  }, [daysInMonth, metric, selectedRecords])
+  const { people, authors, quotes, activeDays, daily } = useMemo(
+    () => timelineMonthStats(selectedRecords, metric, knownQuotes, daysInMonth),
+    [daysInMonth, knownQuotes, metric, selectedRecords],
+  )
   const overallAuthorPie = useMemo(
     () => buildAuthorPie(records, metric, knownPeople),
     [knownPeople, metric, records],
@@ -296,12 +271,17 @@ export function TimelinePage() {
           </Tabs>
         }
       />
-      <Tabs value={chapter} onValueChange={(value) => setChapter(value || 'main')} className="mb-5">
+      <Tabs
+        value={chapter}
+        onValueChange={(value) => selectPeriod(value || 'main')}
+        className="mb-5"
+      >
         <SegmentedTabsList
           value={chapter}
           items={[
             { value: 'main', label: '高中时期' },
             { value: 'continuation', label: '毕业以后' },
+            { value: 'all', label: '全档案' },
           ]}
           ariaLabel="统计篇章"
         />
@@ -314,7 +294,9 @@ export function TimelinePage() {
           <AlertDescription>{navigationError}</AlertDescription>
         </Alert>
       )}
-      {resource.data && !records.length && <EmptyState title="暂无可统计的记录" />}
+      {resource.data && !resource.error && !records.length && (
+        <EmptyState title={chapter === 'continuation' ? '续篇尚未落笔' : '暂无可统计的记录'} />
+      )}
       {resource.data && records.length > 0 && (
         <div className="min-w-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
           <section className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -325,7 +307,16 @@ export function TimelinePage() {
                     <Icon className="size-[1.125rem]" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-meta text-muted-foreground">{label}</p>
+                    {label === '日期待考' ? (
+                      <Link
+                        className="text-meta underline underline-offset-4"
+                        {...recordPeriodLink(resource.full, chapter, 'unknown')}
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <p className="truncate text-meta text-muted-foreground">{label}</p>
+                    )}
                     <strong className="font-heading text-2xl leading-none tabular-nums">
                       {value.toLocaleString()}
                     </strong>
@@ -353,7 +344,10 @@ export function TimelinePage() {
             </Card>
             <Card className="min-w-0 gap-0 bg-card/80 py-0">
               <CardHeader className="border-b px-4 py-3">
-                <CardTitle>全档案月度{metric === 'count' ? '记录' : '字数'}趋势</CardTitle>
+                <CardTitle>
+                  {chapter === 'all' ? '全档案月度' : chapter === 'main' ? '正篇月度' : '续篇月度'}
+                  {metric === 'count' ? '记录' : '字数'}趋势
+                </CardTitle>
               </CardHeader>
               <CardContent className="min-w-0 p-4">
                 {allMonths.length ? (
@@ -396,10 +390,13 @@ export function TimelinePage() {
                         切换后同步显示该年的月份和每日统计。
                       </p>
                       {yearRecords.some((record) => !dateParts(record)?.month) && (
-                        <p className="text-meta">
+                        <Link
+                          className="text-meta underline underline-offset-4"
+                          {...recordPeriodLink(resource.full, chapter, year, 'unknown')}
+                        >
                           月日待考{' '}
                           {yearRecords.filter((record) => !dateParts(record)?.month).length} 条
-                        </p>
+                        </Link>
                       )}
                     </div>
                     <Button
@@ -407,7 +404,7 @@ export function TimelinePage() {
                       size="sm"
                       variant="outline"
                       nativeButton={false}
-                      render={<Link to={`/records?year=${encodeURIComponent(year)}`} />}
+                      render={<Link {...recordPeriodLink(resource.full, chapter, year)} />}
                     >
                       查看本年记录
                     </Button>
@@ -420,10 +417,7 @@ export function TimelinePage() {
                         variant={year === item ? 'default' : 'outline'}
                         className="h-[4.5rem] min-w-0 flex-col gap-1 px-2"
                         aria-pressed={year === item}
-                        onClick={() => {
-                          setYear(item)
-                          setMonth('')
-                        }}
+                        onClick={() => selectPeriod(chapter, item)}
                       >
                         <span>{item} 年</span>
                         <span className="max-w-full truncate text-meta opacity-70">
@@ -467,11 +461,14 @@ export function TimelinePage() {
                             无记录月份保留位置并明确禁用。
                           </p>
                           {selectedRecords.some((record) => !dateParts(record)?.day) && (
-                            <p className="text-meta">
+                            <Link
+                              className="text-meta underline underline-offset-4"
+                              {...recordPeriodLink(resource.full, chapter, year, month, 'unknown')}
+                            >
                               日期待考{' '}
                               {selectedRecords.filter((record) => !dateParts(record)?.day).length}{' '}
                               条
-                            </p>
+                            </Link>
                           )}
                         </div>
                         <Button
@@ -479,7 +476,9 @@ export function TimelinePage() {
                           size="sm"
                           variant="outline"
                           nativeButton={false}
-                          render={<Link to={`/records?year=${year}&month=${month}`} />}
+                          render={
+                            <Link {...recordPeriodLink(resource.full, chapter, year, month)} />
+                          }
                         >
                           查看本月记录
                         </Button>
@@ -493,7 +492,7 @@ export function TimelinePage() {
                             disabled={!item.records.length}
                             className="h-[4.5rem] min-w-0 flex-col gap-1 px-1.5"
                             aria-pressed={month === item.key}
-                            onClick={() => setMonth(item.key)}
+                            onClick={() => selectPeriod(chapter, year, item.key)}
                           >
                             <span>{item.label}</span>
                             <span className="max-w-full truncate text-meta opacity-70">
@@ -559,6 +558,8 @@ export function TimelinePage() {
                           <DailyDistributionCell
                             key={item.day}
                             item={item}
+                            chapter={chapter}
+                            full={resource.full}
                             year={year}
                             month={month}
                             unit={unit}
@@ -604,14 +605,16 @@ export function TimelinePage() {
                         title: '活跃人物',
                         values: topEntries(people, 10),
                         label: (id: string) => knownPeople.get(id) || id,
-                        href: (id: string) => `/person?id=${encodeURIComponent(id)}`,
+                        href: (id: string) =>
+                          `/person?id=${encodeURIComponent(id)}${chapter === 'all' ? '' : `&chapter=${chapter}`}`,
                         onSelect: undefined,
                       },
                       {
                         title: '记录人',
                         values: topEntries(authors, 8),
                         label: (id: string) => knownPeople.get(id) || id,
-                        href: (id: string) => `/person?id=${encodeURIComponent(id)}`,
+                        href: (id: string) =>
+                          `/person?id=${encodeURIComponent(id)}&mode=authored${chapter === 'all' ? '' : `&chapter=${chapter}`}`,
                         onSelect: undefined,
                       },
                       {
@@ -673,7 +676,7 @@ export function TimelinePage() {
           ) : (
             <EmptyState
               title="没有可统计的日期"
-              description="现有记录缺少符合 YYYY-MM-DD 的日期，无法建立年度、月度和每日层级。"
+              description="现有记录的年份待考，暂时无法按年、月、日统计。"
             />
           )}
         </div>

@@ -2192,7 +2192,9 @@ try {
   const guide = page.locator('[data-case="guide"]')
   const history = guide.getByRole('link', { name: '历史上的今天' })
   await history.waitFor()
-  assert.equal(await guide.locator('a').count(), 1)
+  assert.equal(await guide.locator('a').count(), 3, 'one date link and two chapter links')
+  assert.deepEqual(await guide.getByRole('navigation', { name: '篇章入口' }).getByRole('link')
+    .evaluateAll(links => links.map(link => new URL(link.href).search)), ['?chapter=main', '?chapter=continuation'])
   assert.equal(await guide.locator('[data-guide-info]').count(), 2)
   const panelPaint = element => {
     const style = getComputedStyle(element)
@@ -2230,7 +2232,7 @@ try {
       })
       assert.equal(geometry.overflow, false, `guide overflow at ${preset} ${width}px: ${JSON.stringify(geometry)}`)
       assert.ok(geometry.privacy.y > Math.max(geometry.tip.bottom, geometry.history.bottom, geometry.setting.bottom))
-      for (const control of await guide.locator('[data-guide-panel]').all()) {
+      for (const control of await guide.locator('[data-guide-panel], .guide-chapters a').all()) {
         assert.ok((await control.boundingBox()).height >= 44)
       }
       if (width === 390 || width === 1920) await guide.screenshot({ path: `/tmp/class-guide-${preset}-${width}.png` })
