@@ -1,4 +1,15 @@
-import { BrainCircuit, Check, Expand, Lightbulb, RefreshCw, RotateCcw, X } from 'lucide-react'
+import {
+  Check,
+  CheckCheck,
+  Expand,
+  Lightbulb,
+  ListChecks,
+  PenLine,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react'
 import {
   type FormEvent,
   useCallback,
@@ -18,7 +29,7 @@ import {
 } from '@/components/archive/interaction'
 import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -27,6 +38,14 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { useArchive } from '@/features/archive/archive-context'
 import { useContentPreferences, useFilteredText } from '@/features/preferences/content-preferences'
@@ -49,6 +68,8 @@ import {
   rememberImageDimensions,
   useImageDimensions,
 } from '@/services/image-metadata'
+
+import '@/features/quiz/quiz.css'
 
 const TYPE_LABELS: Record<PlayQuestion['type'], string> = {
   choice: '选择题',
@@ -85,7 +106,7 @@ function QuestionSource({ question, revealed }: { question: PlayQuestion; reveal
   const correctedSideText = useFilteredText(question.sideCorrection?.correctText || '')
   if (!question.body && !question.sideText) return null
   return (
-    <div className="mt-5 grid gap-3">
+    <div className="quiz-excerpt grid gap-3">
       {question.body && (
         <blockquote className="quiz-question-source text-foreground/90">
           <QuizMarkupContent
@@ -295,6 +316,7 @@ export function QuizPage() {
   const [enabledContent, setEnabledContent] = useState<Set<PlayQuestion['content']>>(
     new Set(['author', 'date', 'person', 'quote']),
   )
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [secret, setSecret] = useState<PlayQuestion[]>([])
   const secretResource = useAsyncData(
     async () =>
@@ -311,6 +333,7 @@ export function QuizPage() {
   const [secretError, setSecretError] = useState('')
   const [secretPreparation, setSecretPreparation] = useState(false)
   const [score, setScore] = useState({ correct: 0, total: 0 })
+  const source = useFilteredText(current?.entryId || '')
   const visiblePrompt = useFilteredText(current?.prompt || '')
   const visibleAnswer = useFilteredText(current?.answer || '')
   const visibleExplanation = useFilteredText(current?.explanation || '')
@@ -550,99 +573,157 @@ export function QuizPage() {
     )
     setCurrent(null)
   }
+  const failed = resource.error || supplementalResource.error
+  const retry = () => {
+    if (resource.error) resource.retry()
+    if (supplementalResource.error) supplementalResource.retry()
+  }
+  const available = Boolean(
+    resource.data && (questions.length || current || secretError || secretPreparation),
+  )
+  const filters = (
+    <Card aria-label="答题筛选" className="content-frame quiz-filter-bar shrink-0 gap-0 py-0">
+      <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-meta font-medium text-muted-foreground">题型</span>
+          <ButtonGroup>
+            {(['choice', 'fill', 'judge'] as const).map((type) => (
+              <FilterToggle
+                key={type}
+                pressed={enabledTypes.has(type)}
+                disabled={quizInteractionLocked || typeCannotBeRemoved(type)}
+                onPressedChange={() => toggleType(type)}
+              >
+                {TYPE_LABELS[type]}
+              </FilterToggle>
+            ))}
+          </ButtonGroup>
+        </div>
+        <div className="quiz-content-types flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-meta font-medium text-muted-foreground">内容</span>
+          <ButtonGroup>
+            {(
+              [
+                'author',
+                'date',
+                'person',
+                'quote',
+                ...(secret.length || secretPreparation ? ['secret' as const] : []),
+              ] as const
+            ).map((content) => (
+              <FilterToggle
+                key={content}
+                pressed={enabledContent.has(content)}
+                disabled={quizInteractionLocked || contentCannotBeRemoved(content)}
+                onPressedChange={() => toggleContent(content)}
+              >
+                {CONTENT_LABELS[content]}
+              </FilterToggle>
+            ))}
+          </ButtonGroup>
+          <Button
+            className="ml-auto"
+            size="sm"
+            variant="ghost"
+            disabled={quizInteractionLocked || allAvailableSelected}
+            onClick={selectAllAvailable}
+          >
+            <RotateCcw data-icon="inline-start" />
+            全选可用
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+  const QuestionIcon =
+    current?.type === 'fill' ? PenLine : current?.type === 'judge' ? CheckCheck : ListChecks
+  const sourceLabel = !current
+    ? ''
+    : current.content === 'date' && !result
+      ? '作答后显示出处'
+      : `条目 ${source}`
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div className="quiz-page flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
       <PageHeading
         eyebrow={null}
         title="答题"
-        className="shrink-0"
+        className="quiz-actions shrink-0"
         compact
         actions={
-          <Button
-            variant="outline"
-            onClick={next}
-            disabled={!candidates.length || quizInteractionLocked}
-          >
-            <RefreshCw data-icon="inline-start" />
-            换一题
-          </Button>
+          available && (
+            <>
+              <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+                <SheetTrigger
+                  render={
+                    <Button
+                      className="quiz-filter-trigger"
+                      variant="outline"
+                      aria-label="答题筛选"
+                    />
+                  }
+                >
+                  <SlidersHorizontal data-icon="inline-start" />
+                  答题筛选
+                  {secret.length > 0 && <span aria-hidden="true">???</span>}
+                </SheetTrigger>
+                <SheetContent side="bottom" showCloseButton={false} className="quiz-filter-sheet">
+                  <SheetHeader className="flex-row items-center justify-between p-0">
+                    <SheetTitle>答题筛选</SheetTitle>
+                    <SheetClose
+                      render={<Button variant="ghost" className="size-10" aria-label="收起筛选" />}
+                    >
+                      <X />
+                    </SheetClose>
+                  </SheetHeader>
+                  {filters}
+                </SheetContent>
+              </Sheet>
+              <Button
+                className="min-h-10 sm:min-h-9"
+                variant="outline"
+                onClick={next}
+                disabled={!candidates.length || quizInteractionLocked}
+              >
+                <RefreshCw data-icon="inline-start" />
+                换一题
+              </Button>
+            </>
+          )
         }
       />
-      {resource.loading && <PageSkeleton rows={3} />}
-      {resource.error && <ErrorState title="题库加载失败" onRetry={resource.retry} />}
-      {resource.data && (
-        <div className="flex min-h-0 flex-1 flex-col">
+      {!available ? (
+        failed ? (
+          <ErrorState title="题库加载失败" onRetry={retry} />
+        ) : !resource.data || supplementalResource.loading ? (
+          <PageSkeleton rows={3} />
+        ) : (
+          <EmptyState title="暂无可用题目" description="目前的记录还不能生成题目。" />
+        )
+      ) : (
+        <div className="quiz-workspace flex min-h-0 flex-1 flex-col">
+          {failed && (
+            <Alert className="shrink-0 py-3">
+              <AlertTitle>部分题目加载失败</AlertTitle>
+              <AlertAction className="top-1/2 -translate-y-1/2">
+                <Button size="sm" variant="outline" onClick={retry}>
+                  重试
+                </Button>
+              </AlertAction>
+            </Alert>
+          )}
           {secretError && (
-            <Alert variant="destructive" className="mb-3 shrink-0">
+            <Alert variant="destructive" className="shrink-0">
               <AlertTitle>隐藏题库加载失败</AlertTitle>
               <AlertDescription>{secretError}</AlertDescription>
             </Alert>
           )}
           {secretPreparation && (
-            <Alert
-              className="quiz-secret-preload-notice mb-3 shrink-0"
-              role="status"
-              aria-live="polite"
-            >
+            <Alert className="quiz-secret-preload-notice shrink-0" role="status" aria-live="polite">
               <Spinner aria-hidden="true" />
               <AlertTitle>正在准备隐藏题库与图片尺寸</AlertTitle>
             </Alert>
           )}
-          <Card
-            aria-label="答题筛选"
-            className="content-frame quiz-filter-bar mb-4 shrink-0 gap-0 py-0"
-          >
-            <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-3 px-3 py-3 sm:px-4">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-muted-foreground">题型</span>
-                <ButtonGroup>
-                  {(['choice', 'fill', 'judge'] as const).map((type) => (
-                    <FilterToggle
-                      key={type}
-                      pressed={enabledTypes.has(type)}
-                      disabled={quizInteractionLocked || typeCannotBeRemoved(type)}
-                      onPressedChange={() => toggleType(type)}
-                    >
-                      {TYPE_LABELS[type]}
-                    </FilterToggle>
-                  ))}
-                </ButtonGroup>
-              </div>
-              <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 xl:basis-auto">
-                <span className="text-sm font-medium text-muted-foreground">内容</span>
-                <ButtonGroup>
-                  {(
-                    [
-                      'author',
-                      'date',
-                      'person',
-                      'quote',
-                      ...(secret.length || secretPreparation ? ['secret' as const] : []),
-                    ] as const
-                  ).map((content) => (
-                    <FilterToggle
-                      key={content}
-                      pressed={enabledContent.has(content)}
-                      disabled={quizInteractionLocked || contentCannotBeRemoved(content)}
-                      onPressedChange={() => toggleContent(content)}
-                    >
-                      {CONTENT_LABELS[content]}
-                    </FilterToggle>
-                  ))}
-                </ButtonGroup>
-                <Button
-                  className="ml-auto"
-                  size="sm"
-                  variant="ghost"
-                  disabled={quizInteractionLocked || allAvailableSelected}
-                  onClick={selectAllAvailable}
-                >
-                  <RotateCcw data-icon="inline-start" />
-                  全选可用
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          {!filtersOpen && filters}
           <Card
             className="content-frame quiz-question-card min-h-0 flex-1 gap-0 overflow-hidden py-0"
             data-question-type={current?.type || 'choice'}
@@ -650,34 +731,33 @@ export function QuizPage() {
             data-preparing={quizInteractionLocked || undefined}
             aria-busy={quizInteractionLocked || undefined}
           >
-            <CardHeader className="quiz-question-header shrink-0 rounded-none border-b px-4 py-3.5 sm:px-5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="quiz-question-type-icon grid size-9 shrink-0 place-items-center rounded-lg">
-                    <BrainCircuit className="size-4" />
-                  </span>
-                  {current && (
-                    <>
-                      <Badge className="quiz-question-type-badge" variant="outline">
-                        {TYPE_LABELS[current.type]}
-                      </Badge>
-                      <Badge variant="secondary">{CONTENT_LABELS[current.content]}</Badge>
-                    </>
-                  )}
-                </div>
-                <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-                  正确 {score.correct} / {score.total}
-                </span>
+            <CardHeader className="quiz-question-header shrink-0 rounded-none border-b">
+              <div className="quiz-kind flex min-w-0 items-center gap-2">
+                {current && (
+                  <>
+                    <QuestionIcon className="size-4 shrink-0" aria-hidden="true" />
+                    <Badge className="quiz-question-type-badge" variant="outline">
+                      {TYPE_LABELS[current.type]}
+                    </Badge>
+                    <span className="text-meta font-medium">{CONTENT_LABELS[current.content]}</span>
+                  </>
+                )}
               </div>
-              <Progress
-                value={score.total ? (score.correct / score.total) * 100 : 0}
-                aria-label="答题正确率"
-              />
-              {current && (
-                <span className="truncate text-xs text-muted-foreground sm:text-sm">
-                  条目 {current.entryId}
+              <span
+                className="quiz-source-reference truncate text-meta text-muted-foreground"
+                title={sourceLabel}
+              >
+                {sourceLabel}
+              </span>
+              <div className="quiz-score grid gap-1.5 text-right text-meta tabular-nums text-muted-foreground">
+                <span>
+                  正确 <strong>{score.correct}</strong> / {score.total}
                 </span>
-              )}
+                <Progress
+                  value={score.total ? (score.correct / score.total) * 100 : 0}
+                  aria-label="答题正确率"
+                />
+              </div>
             </CardHeader>
             <CardContent className="quiz-question-content min-h-0 flex-1 p-0">
               {current ? (
@@ -685,7 +765,7 @@ export function QuizPage() {
                   <div
                     ref={questionAnchorRef}
                     key={current.id}
-                    className="min-h-full px-4 py-5 pr-7 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow) sm:px-6 sm:py-6 sm:pr-9"
+                    className="quiz-body motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
                   >
                     <h2 className="quiz-question-prompt font-heading text-section-title font-semibold text-foreground">
                       {visiblePrompt}
@@ -710,14 +790,14 @@ export function QuizPage() {
                       </fieldset>
                     )}
                     {current.type === 'fill' ? (
-                      <form onSubmit={submit} className="mt-6">
+                      <form onSubmit={submit} className="quiz-answers">
                         <Field>
                           <FieldLabel htmlFor="quiz-answer">填入完整答案（需完全相同）</FieldLabel>
-                          <div className="flex flex-col gap-2 sm:flex-row">
+                          <div className="flex min-w-0 items-center gap-2">
                             <Input
                               id="quiz-answer"
                               className={cn(
-                                'quiz-answer-input disabled:opacity-100',
+                                'quiz-answer-input h-11 min-w-0 disabled:opacity-100',
                                 result === 'correct' && 'is-correct',
                                 result === 'wrong' && 'is-wrong',
                               )}
@@ -727,13 +807,15 @@ export function QuizPage() {
                               aria-invalid={result === 'wrong' || undefined}
                               aria-describedby="quiz-answer-feedback"
                               autoComplete="off"
-                              autoFocus
+                              autoFocus={
+                                !filtersOpen && !window.matchMedia('(pointer: coarse)').matches
+                              }
                               placeholder="请输入挖空内容"
                             />
                             <Button
                               type="submit"
                               className={cn(
-                                'quiz-submit-button w-full disabled:opacity-100 sm:w-auto',
+                                'quiz-submit-button h-11 disabled:opacity-100',
                                 result === 'correct' && 'is-correct',
                                 result === 'wrong' && 'is-wrong',
                               )}
@@ -753,7 +835,7 @@ export function QuizPage() {
                         </Field>
                       </form>
                     ) : (
-                      <div className="mt-6 grid gap-2 sm:grid-cols-2">
+                      <div className="quiz-answers quiz-options grid gap-2">
                         {current.choices.map((choice, index) => {
                           const isAnswer = normalizeText(choice) === normalizeText(current.answer)
                           const isSelected = normalizeText(choice) === normalizeText(input)
@@ -763,7 +845,7 @@ export function QuizPage() {
                               size="lg"
                               variant="outline"
                               className={cn(
-                                'quiz-option h-auto min-h-16 justify-start whitespace-normal px-4 py-3 text-left disabled:opacity-100',
+                                'quiz-option h-auto min-h-13 min-w-0 justify-start px-3 py-2 text-left whitespace-normal disabled:opacity-100',
                                 result && isAnswer && 'is-correct',
                                 result && isSelected && !isAnswer && 'is-wrong',
                               )}
@@ -798,7 +880,7 @@ export function QuizPage() {
                   </div>
                 </ScrollArea>
               ) : (
-                <div className="grid h-full place-items-center p-5">
+                <div className="grid h-full overflow-auto p-2 sm:p-4">
                   <EmptyState
                     title="当前筛选下没有可生成的题目"
                     description="请重新选择题型或题目内容；至少保留一个可生成组合。"
@@ -807,11 +889,11 @@ export function QuizPage() {
               )}
             </CardContent>
             {current && (
-              <CardFooter className="min-h-16 shrink-0 flex-col items-stretch gap-2 border-t bg-transparent px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
+              <CardFooter className="quiz-footer shrink-0 items-center gap-3 border-t bg-transparent">
                 <div
                   id="quiz-answer-feedback"
                   className={cn(
-                    'quiz-feedback-slot w-full min-w-0 shrink-0 text-sm leading-6 sm:w-auto sm:flex-1',
+                    'quiz-feedback-slot min-w-0 flex-1 text-sm leading-6',
                     !result && secretHint && 'quiz-result-progress',
                     result === 'correct' && 'quiz-result-correct',
                     result === 'wrong' && 'quiz-result-wrong',
@@ -826,7 +908,7 @@ export function QuizPage() {
                   />
                 </div>
                 <Button
-                  className={cn('self-end sm:self-auto', !result && 'invisible')}
+                  className={cn('min-h-10', !result && 'invisible')}
                   onClick={next}
                   disabled={!result || quizInteractionLocked}
                   aria-hidden={!result || undefined}

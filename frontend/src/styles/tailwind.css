@@ -1346,13 +1346,13 @@ body .app-interactive-media:not(:disabled):active {
     line-height: 1.35;
   }
   .quiz-question-source {
-    border: 1px solid color-mix(in oklch, var(--quiz-type-accent) 24%, var(--border));
-    border-radius: var(--radius-lg);
-    background: color-mix(in oklch, var(--quiz-type-surface) 34%, var(--muted));
+    border-block: 1px solid color-mix(in oklch, var(--quiz-type-accent) 24%, var(--border));
+    background: color-mix(in oklch, var(--quiz-type-surface) 35%, var(--card));
     padding: 1rem 1.25rem;
     color: color-mix(in oklch, var(--foreground) 92%, var(--quiz-type-ink));
+    font-family: var(--font-book);
     font-size: var(--text-reading);
-    font-weight: 560;
+    font-weight: 500;
     line-height: var(--text-reading--line-height);
   }
   .quiz-question-side {
