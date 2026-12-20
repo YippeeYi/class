@@ -1744,11 +1744,20 @@ body .app-interactive-media:not(:disabled):active {
    surfaces intentionally sit above BackgroundRoot, so they need a controlled
    translucent composition instead of covering the selected background. */
 .app-main-surface {
+  --photo-muted: color-mix(in oklab, var(--muted-foreground) 62%, var(--foreground));
+  --photo-primary: color-mix(in oklab, var(--primary) 79%, var(--foreground));
+  --photo-seal: color-mix(in oklab, var(--seal) 74%, var(--foreground));
   background: linear-gradient(
     to bottom,
-    color-mix(in oklch, var(--background) 68%, transparent),
-    color-mix(in oklch, var(--background) 56%, transparent)
+    color-mix(in oklch, var(--background) 73%, transparent),
+    color-mix(in oklch, var(--background) 68%, transparent)
   );
+}
+
+[data-background-visible]:not([data-background-visible="default"]) #page-content {
+  --muted-foreground: var(--photo-muted);
+  --primary: var(--photo-primary);
+  --seal: var(--photo-seal);
 }
 
 .app-topbar {
