@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { loadTypescriptModule } from './test-react-helpers.mjs'
 
-const { buildRecordStream, orderedRecordStream, visibleRecords, recordAnnotation, writtenStreamPages } = await loadTypescriptModule('src/lib/record-stream.ts')
+const { buildRecordStream, orderedRecordStream, visibleRecords, recordAnnotation, writtenStreamPages, eventRecords, recordYear, yearLabel } = await loadTypescriptModule('src/lib/record-stream.ts')
 const { buildSupplementalRecords, recordStableKey } = await loadTypescriptModule('src/lib/record-identity.ts')
 const ordinary = (fileName, hidden = false) => ({
   fileName, id: fileName, recordIndex: 1, date: '', time: '', author: '', recorder: '',
@@ -43,4 +43,35 @@ assert.deepEqual(keys(orderedRecordStream(buildRecordStream([...records, ...prot
 const protectedStream = buildRecordStream([...records, ...protectedExtra], positions, true)
 assert.equal(orderedRecordStream(protectedStream).length, records.length + 2)
 assert.deepEqual(keys(orderedRecordStream(protectedStream, true)), keys(orderedRecordStream(protectedStream)).reverse())
+
+const archived = (id, date, chapter = 'main', extra = {}) => ({
+  ...ordinary(''), id, archiveId: id, date, chapter, ...extra,
+})
+const volumes = [
+  archived('late', '2020-01-10'), archived('early', '2020-01-09'),
+  archived('main-supplement', '2020-01-08'),
+  archived('estimate', '2035-06', 'continuation'),
+  archived('year', '2035', 'continuation'),
+  archived('morning', '2035-06-30', 'continuation', { time: '9:30' }),
+  archived('night', '2035-06-30', 'continuation', { time: '20:30' }),
+  archived('z', '2036-05-01', 'continuation', { withinDayOrder: 1 }),
+  archived('a', '2036-05-01', 'continuation', { withinDayOrder: 2 }),
+  archived('unknown', '', 'continuation', { writtenDate: '2042-10-02' }),
+  archived('restricted', '2199', 'continuation', { hidden: true }),
+]
+const membership = ['late', 'early', 'late', 'late'].map((entityId, i) => ({
+  entityId, page: i === 3 ? '02' : '01', position: i === 3 ? 1 : i + 1,
+}))
+const projected = buildRecordStream([...volumes].reverse(), membership)
+const ordered = eventRecords(projected)
+assert.deepEqual(ordered.map(r => r.id), [
+  'main-supplement', 'early', 'late', 'year', 'estimate', 'morning', 'night', 'z', 'a', 'unknown',
+], 'a date of writing never substitutes for the event date, and the UUID is not an editorial order')
+assert.deepEqual(orderedRecordStream(projected).slice(0,4).map(r => r.id), ['late','early','late','late'])
+assert.deepEqual([...new Set(ordered.filter(r => r.chapter === 'continuation').map(recordYear))].map(yearLabel),
+  ['2035 年', '2036 年', '日期待考'])
+assert.deepEqual(writtenStreamPages([], projected).map(p => p.page),
+  ['1','2','digital/main-supplement', ...ordered.slice(3).map(r => 'continuation/' + r.id)])
+assert.equal(eventRecords(buildRecordStream(volumes, membership, true)).length, volumes.length)
+assert.equal(eventRecords(buildRecordStream(volumes.filter(r => r.chapter === 'main'), membership)).length, 3)
 console.log('Record stream ordering, visibility, identity and annotation checks passed.')

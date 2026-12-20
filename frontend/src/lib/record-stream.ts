@@ -24,6 +24,18 @@ export function recordPageKey(page: string) {
 
 export type RecordStreamPage = { page: string; records: RecordItem[] }
 
+export function recordChapter(value: string | null) {
+  return value === 'main' || value === 'continuation' ? value : ''
+}
+
+export function recordYear(record: RecordItem) {
+  return record.date.slice(0, 4) || 'unknown'
+}
+
+export function yearLabel(year: string) {
+  return year === 'unknown' ? '日期待考' : `${year} 年`
+}
+
 /** Use the reviewed member order; legacy rows still have a single physical page. */
 export function buildRecordStream(
   records: readonly RecordItem[],
@@ -88,9 +100,24 @@ export function buildRecordStream(
     }))
 }
 
-export function compareEventDates(left: RecordItem, right: RecordItem) {
+function eventTime(record: RecordItem) {
+  if (record.chapter !== 'continuation' || record.date.length !== 10) return ''
+  const time = /^(\d|[01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(record.time)
+  return time ? `${time[1]?.padStart(2, '0')}:${time[2]}:${time[3] || '00'}` : ''
+}
+
+function compareEventPosition(
+  left: RecordItem,
+  right: RecordItem,
+  leftDate: string,
+  rightDate: string,
+) {
   return (
+    Number(left.chapter === 'continuation') - Number(right.chapter === 'continuation') ||
+    Number(!leftDate) - Number(!rightDate) ||
+    leftDate.localeCompare(rightDate) ||
     left.date.localeCompare(right.date) ||
+    eventTime(left).localeCompare(eventTime(right)) ||
     (left.withinDayOrder ?? left.recordIndex) - (right.withinDayOrder ?? right.recordIndex) ||
     Number(left.hidden) - Number(right.hidden) ||
     (left.recordType || 'record').localeCompare(right.recordType || 'record') ||
@@ -98,8 +125,12 @@ export function compareEventDates(left: RecordItem, right: RecordItem) {
   )
 }
 
+export function compareEventDates(left: RecordItem, right: RecordItem) {
+  return compareEventPosition(left, right, left.date, right.date)
+}
+
 export function eventRecords(pages: readonly RecordStreamPage[]) {
-  const records = [...new Set(pages.flatMap((page) => page.records))]
+  const records = [...new Set(orderedRecordStream(pages))]
   if (!records.some((record) => record.archiveId)) return records
   const pageDates = new Map<RecordItem, string>()
   for (const page of pages) {
@@ -107,10 +138,8 @@ export function eventRecords(pages: readonly RecordStreamPage[]) {
     for (const record of page.records)
       if (record.recordType && !record.date) pageDates.set(record, date)
   }
-  return records.sort(
-    (a, b) =>
-      (a.date || pageDates.get(a) || '').localeCompare(b.date || pageDates.get(b) || '') ||
-      compareEventDates(a, b),
+  return records.sort((a, b) =>
+    compareEventPosition(a, b, a.date || pageDates.get(a) || '', b.date || pageDates.get(b) || ''),
   )
 }
 

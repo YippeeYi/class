@@ -122,6 +122,26 @@ try {
   )
   const { fixedTimelineChartScale } = await vite.ssrLoadModule('/src/lib/timeline.ts')
   const { buildPieSectorPaths } = await vite.ssrLoadModule('/src/lib/stats.ts')
+  const school = (id, date, extra = {}) => ({
+    id, archiveId: id, content: `[[quote:q${id}|校内原话${id}]]`, author: 'p1',
+    chapter: 'main', recordKind: 'entry', date, hidden: false, attachments: [], ...extra,
+  })
+  const sources = [
+    ...[1, 2, 3, 4].map(i => school(String(i), '2021-10-0' + i)),
+    school('year', '2021'), school('month', '2021-10'),
+    school('after', '2031-04-11', { chapter: 'continuation' }),
+    school('private', '2021-10-11', { hidden: true }),
+    school('routine', '2021-10-12', { recordKind: 'date_entry' }),
+  ]
+  const ordinaryQuiz = buildQuestions(sources, [], sources.slice(-3).map(r => ({
+    id: 'q' + r.id, recordFile: r.id, quote: '不参与题库' + r.id,
+  })))
+  assert.ok(ordinaryQuiz.some(q => q.type === 'choice' && q.content === 'quote'))
+  assert.ok(ordinaryQuiz.some(q => q.content === 'date'))
+  assert.doesNotMatch(JSON.stringify(ordinaryQuiz), /不参与题库|校内原话(after|private|routine)/)
+  for (const question of ordinaryQuiz.filter(q => q.content === 'date')) {
+    for (const date of [question.answer, ...question.choices]) assert.match(date, /^2021-10-0[1-4]$/)
+  }
   const runtimeQuestions = [
     { id: 'a-person-choice', sourceId: 'a', content: 'person', type: 'choice' },
     { id: 'a-person-fill', sourceId: 'a', content: 'person', type: 'fill' },

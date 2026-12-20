@@ -30,6 +30,7 @@ import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { extractAuthorIds, extractParticipantIds, stripMarkup } from '@/lib/markup'
 import { recordStableKey } from '@/lib/record-identity'
 import { orderRecords } from '@/lib/record-order'
+import { compareEventDates, recordChapter } from '@/lib/record-stream'
 import { loadSupplementalRecords } from '@/services/data'
 import type { Person, RecordItem } from '@/types/domain'
 
@@ -113,7 +114,8 @@ export function PersonPage() {
   const [params] = useSearchParams()
   const id = params.get('id') || ''
   const [mode, setMode] = useState('participated')
-  const [criteria, setCriteria] = useState<RecordCriteria>(EMPTY_RECORD_CRITERIA)
+  const chapter = recordChapter(params.get('chapter'))
+  const [criteria, setCriteria] = useState<RecordCriteria>({ ...EMPTY_RECORD_CRITERIA, chapter })
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('descending')
   const resource = useArchive()
   const supplementalResource = useAsyncData(
@@ -124,6 +126,7 @@ export function PersonPage() {
     [resource.full],
   )
   const person = resource.data?.people.find((item) => item.id === id || item.archiveId === id)
+  const personKey = person?.id || id
   const personTitleName = person ? stripMarkup(person.name || '').trim() : ''
   usePersonDocumentTitle(personTitleName)
   const relatedSources = useMemo(
@@ -131,18 +134,20 @@ export function PersonPage() {
     [resource.data?.records, supplementalResource.data],
   )
   const participatedRecords = useMemo(
-    () => relatedSources.filter((record) => participantIds(record).includes(id)),
-    [id, relatedSources],
+    () => relatedSources.filter((record) => participantIds(record).includes(personKey)),
+    [personKey, relatedSources],
   )
   const authoredRecords = useMemo(
-    () => relatedSources.filter((record) => authorIds(record).includes(id)),
-    [id, relatedSources],
+    () => relatedSources.filter((record) => authorIds(record).includes(personKey)),
+    [personKey, relatedSources],
   )
   const allRelated = mode === 'authored' ? authoredRecords : participatedRecords
   const related = useMemo(
     () =>
-      orderRecords(filterRecords(allRelated, criteria, hideProfanity), recordOrder, (left, right) =>
-        recordStableKey(left).localeCompare(recordStableKey(right)),
+      orderRecords(
+        filterRecords(allRelated, criteria, hideProfanity),
+        recordOrder,
+        compareEventDates,
       ),
     [allRelated, criteria, hideProfanity, recordOrder],
   )
@@ -150,9 +155,9 @@ export function PersonPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: same-route person links must reset view-local controls when the URL id changes.
   useEffect(() => {
     setMode('participated')
-    setCriteria(EMPTY_RECORD_CRITERIA)
+    setCriteria({ ...EMPTY_RECORD_CRITERIA, chapter })
     setRecordOrder('descending')
-  }, [id])
+  }, [id, chapter])
 
   const displayName = person ? stripMarkup(person.name || person.id) || person.id : '人物资料'
   const heading = (
@@ -237,7 +242,7 @@ export function PersonPage() {
               value={mode}
               onValueChange={(value) => {
                 setMode(value)
-                setCriteria(EMPTY_RECORD_CRITERIA)
+                setCriteria({ ...EMPTY_RECORD_CRITERIA, chapter: criteria.chapter })
               }}
             >
               <SegmentedTabsList

@@ -380,11 +380,16 @@ export function buildQuestions(records: RecordItem[], people: Person[], quotes: 
   )
   const ordinary = eligible.filter((record) => !record.recordType || record.recordType === 'record')
   const authors = normalizedUnique(ordinary.map((record) => record.author).filter(Boolean))
-  const dates = normalizedUnique(ordinary.map((record) => record.date).filter(Boolean))
+  const dates = normalizedUnique(
+    ordinary.map((record) => record.date).filter((date) => date?.length === 10),
+  )
   const personLabels = buildPersonLabels(eligible, people)
   const replacementPeople = [...personLabels.entries()].map(([id, labels]) => ({ id, labels }))
+  const sources = new Set(eligible.map((record) => record.archiveId || record.id))
   const quoteOptions = normalizedUnique([
-    ...quotes.map((quote) => stripMarkup(quote.quote)),
+    ...quotes
+      .filter((quote) => sources.has(quote.recordFile))
+      .map((quote) => stripMarkup(quote.quote)),
     ...eligible.flatMap((record) =>
       extractMarkupReferences(record.content).quoteMarkers.map((marker) =>
         stripMarkup(marker.label),
@@ -489,7 +494,7 @@ export function buildQuestions(records: RecordItem[], people: Person[], quotes: 
         },
       })
     }
-    if (record.date && dates.length >= 4) {
+    if (record.date?.length === 10 && dates.length >= 4) {
       const choices = dateChoicePool(record.date, dates)
       if (choices.length === 4)
         questions.push({
