@@ -24,6 +24,7 @@ const data={class_people:[{id:'fixture',archive_id:id(30),name:'测试人物',al
   class_record_pages:[{page:'01',hidden:false,image_path:'images/record-pages/fixture.jpeg',start_file:null,end_file:null}],class_page_messages:[],class_archive_supplements:[]}
 const counts=[]
 const fixtureImage='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><rect width="80" height="120" fill="#588"/></svg>'
+const fixturePreview=fixtureImage.replaceAll('"80"','"40"').replaceAll('"120"','"60"')
 const ordinary=[]
 try {
   for(const [admin,width,extra] of [[false,390,false],[false,390,true],[false,1280,true],[true,1280,true],[true,390,true]]) {
@@ -87,7 +88,8 @@ try {
               body: bytes,
             })
           }
-          return route.fulfill({headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:fixtureImage})
+          const preview=url.searchParams.get('asset')?.startsWith('images/record-pages/previews/')
+          return route.fulfill({headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:preview?fixturePreview:fixtureImage})
         }
         if(key==='resolve_class_archive_file') {
           const {wanted, include_hidden}=req.postDataJSON()
@@ -218,7 +220,11 @@ try {
         const scan=page.getByRole('button',{name:/查看手写记录第 .* 页大图/})
         await scan.waitFor()
         const protectedPath=await scan.locator('img').getAttribute('src')
+        await scan.locator('img').evaluate(image=>image.decode())
+        assert.equal(await scan.locator('img').evaluate(image=>image.naturalWidth),40)
         await scan.click()
+        await page.waitForFunction(()=>document.querySelector('.image-viewer-image')?.naturalWidth===80)
+        assert.notEqual(await page.locator('.image-viewer-image').getAttribute('src'),protectedPath)
         const file=page.waitForEvent('download')
         await page.getByRole('button',{name:'下载原件',exact:true}).click()
         assert.equal(await fs.readFile(await (await file).path(),'utf8'),fixtureImage)

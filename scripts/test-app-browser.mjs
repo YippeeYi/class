@@ -1624,11 +1624,21 @@ try {
     await first.waitForFunction(() => localStorage.getItem('classRecord:businessVersion') === '1')
     const grantBefore = await first.evaluate(() => JSON.parse(localStorage.getItem('classRecord:inviteAccess')))
     const initialMediaHandle = await first.evaluate(async (origin) => {
-      const { signAssetUrl } = await import(origin + 'src/services/data.ts')
+      const { signAssetUrl, getCachedAssetUrl } = await import(origin + 'src/services/data.ts')
       const { preloadImageDimensions, preloadMediaManifest } = await import(origin + 'src/services/image-metadata.ts')
       await preloadMediaManifest()
-      const mediaHandle = await signAssetUrl('data/attachments/cache-proof.png')
-      await preloadImageDimensions('data/attachments/cache-proof.png')
+      const path = 'data/attachments/cache-proof.png'
+      const [small, large, source] = await Promise.all([
+        signAssetUrl(path, { variant:'preview', width:384 }),
+        signAssetUrl(path, { variant:'preview', width:960, quality:90 }),
+        signAssetUrl(path),
+      ])
+      if (!small || small !== large || small !== source || getCachedAssetUrl(path) !== source)
+        throw new Error('concurrent requests for the same protected image created redundant handles')
+      const mediaHandle = await signAssetUrl(path, { variant:'preview', forceRefresh:true })
+      if (mediaHandle === source || getCachedAssetUrl(path) !== mediaHandle || getCachedAssetUrl(path, 30))
+        throw new Error('forced refresh or independent handle lifetime was ignored')
+      await preloadImageDimensions(path)
       await (await caches.open('static-proof')).put('/static-proof', new Response('preserved'))
       window.__recordNode = document.querySelector('#record-r1')
       return mediaHandle

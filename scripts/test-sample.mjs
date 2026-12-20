@@ -43,6 +43,14 @@ try {
     const width = admin ? 1280 : code === 'DEMO' ? 390 : 768
     const context = await browser.newContext({ viewport:{width,height:800}, reducedMotion:'reduce' })
     const page = await context.newPage()
+    const fullReads = new Map()
+    const countMedia = request => {
+      const url = new URL(request.url, origin)
+      if (url.pathname !== '/functions/v1/archive-media' || request.method !== 'GET' || request.headers.range) return
+      const asset = url.searchParams.get('asset')
+      fullReads.set(asset, (fullReads.get(asset) || 0) + 1)
+    }
+    sample.server.on('request', countMedia)
     context.setDefaultTimeout(12000)
     context.on('request', request => {
       const url = new URL(request.url())
@@ -116,6 +124,11 @@ try {
       const next = page.getByText('回到老校门', {exact:true})
       await next.scrollIntoViewIfNeeded()
       await page.waitForFunction(() => [...document.querySelectorAll('main img')].some(img => img.complete && img.naturalWidth > 0))
+      const illustration = page.locator('main .record-surface').filter({has:next}).getByRole('button',{name:'查看大图'})
+      await illustration.press('Enter')
+      await page.locator('.image-viewer-image').evaluate(image => image.decode())
+      await page.getByRole('button',{name:'关闭大图'}).click()
+      assert.equal(fullReads.get('data/attachments/gate.svg'),1,'opening the illustration reuses its full image')
       await page.getByRole('button',{name:/附件 1/}).click()
       const download = page.waitForEvent('download')
       await page.getByText('当日行程.txt').click()
@@ -213,10 +226,14 @@ try {
           const photo = await open.locator('img').boundingBox()
           assert.deepEqual([photo.width,photo.height],[136,127])
         }
+        const previewSrc = await open.locator('img').getAttribute('src')
         await open.press('Enter')
         const viewer = page.getByRole('dialog',{name:title,exact:true})
         await viewer.getByRole('application').press('+')
         await viewer.getByText('125%',{exact:true}).waitFor()
+        const asset = route === 'map' ? 'images/private/meal-map.png' : 'data/attachments/qb.jpg'
+        assert.equal(fullReads.get(asset),1,'zooming ' + route + ' reuses its full image')
+        assert.equal(await viewer.locator('img').getAttribute('src'),previewSrc)
         await page.keyboard.press('Escape')
         await viewer.waitFor({state:'hidden'})
         await page.waitForFunction(el => document.activeElement === el,await open.elementHandle())
@@ -319,6 +336,7 @@ try {
       console.error({code, url:page.url(), errors, visible: (await page.locator('body').innerText()).slice(0,380)})
       throw error
     } finally {
+      sample.server.off('request', countMedia)
       await context.close()
     }
   }

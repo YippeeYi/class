@@ -556,16 +556,15 @@ function assetRequest(path: string, options: number | AssetSignOptions = {}) {
   const safePath = normalizePrivatePath(path)
   if (!safePath) return null
   const settings: AssetSignOptions = typeof options === 'number' ? { expiresIn: options } : options
-  const variant = settings.variant || 'original'
-  const width = Math.round(
-    Math.min(2048, Math.max(160, settings.width || DEFAULT_ASSET_PREVIEW_WIDTH)),
-  )
-  const quality = Math.round(
-    Math.min(92, Math.max(40, settings.quality || DEFAULT_ASSET_PREVIEW_QUALITY)),
-  )
+  // Only paper scans may have a separate registered preview. Width and quality
+  // hints do not change the protected object returned by the media service.
+  const variant =
+    settings.variant === 'preview' && safePath.startsWith('images/record-pages/')
+      ? 'preview'
+      : 'original'
   const configured = 180
   const expiresIn = Math.min(configured, Math.max(30, settings.expiresIn || configured))
-  const key = `asset:${safePath}:${expiresIn}:${variant}:${variant === 'preview' ? `${width}:${quality}` : 'source'}`
+  const key = `asset:${safePath}:${expiresIn}:${variant}`
   return { expiresIn, key, safePath, variant }
 }
 
@@ -615,7 +614,7 @@ export async function signAssetUrl(path: string, options: number | AssetSignOpti
         throw new Error('媒体不可用。')
       objectPath = data
     }
-    if (variant === 'preview' && safePath.startsWith('images/record-pages/')) {
+    if (variant === 'preview') {
       const { data, error } = await client
         .rpc('get_class_scan_preview', { wanted: objectPath })
         .abortSignal(signal)
