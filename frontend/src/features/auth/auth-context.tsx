@@ -13,6 +13,7 @@ import {
   LAST_VISIT_KEY,
   REDIRECT_KEY,
 } from '@/features/auth/auth-storage'
+import { pendingPageReturn } from '@/lib/history-traversal'
 import { clearAllSiteState } from '@/services/site-cache'
 import { clearSupabaseClients, getSupabase } from '@/services/supabase'
 
@@ -173,6 +174,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const validate = async () => {
       try {
+        if (pendingPageReturn) {
+          await pendingPageReturn
+          if (!active || getStoredAccessToken() !== candidate.token) return
+        }
         const { data, error } = await getSupabase(candidate.token).rpc('refresh_invite_access', {
           input_token: candidate.token,
         })

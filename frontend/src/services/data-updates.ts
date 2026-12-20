@@ -1,4 +1,5 @@
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
+import { pendingPageReturn } from '@/lib/history-traversal'
 import { acceptDataVersion, DATA_VERSION_KEY, getDataVersion } from '@/services/data-revision'
 import { getSupabase } from '@/services/supabase'
 
@@ -35,7 +36,8 @@ export function checkDataVersion(token: string) {
   return promise
 }
 
-export function ensureInitialDataVersion() {
+export function ensureInitialDataVersion(): Promise<void> {
+  if (pendingPageReturn) return pendingPageReturn.then(ensureInitialDataVersion)
   const token = getStoredAccessToken()
   if (!token) return Promise.resolve()
   if (initial?.token !== token) initial = { token, promise: checkDataVersion(token) }

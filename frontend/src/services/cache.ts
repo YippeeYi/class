@@ -1,4 +1,5 @@
 import { ACCESS_KEY } from '@/features/auth/auth-storage'
+import { pendingPageReturn } from '@/lib/history-traversal'
 import { getDataVersion, subscribeDataVersion } from '@/services/data-revision'
 import { ensureInitialDataVersion, isDataVersionVerified } from '@/services/data-updates'
 
@@ -236,6 +237,10 @@ export async function loadCached<T>({
         }
       }
       try {
+        if (pendingPageReturn) {
+          await pendingPageReturn
+          assertCurrent()
+        }
         const data = await loader()
         assertCurrent()
         const entry = { time: Date.now(), data, version }

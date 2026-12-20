@@ -29,7 +29,14 @@ const memoryStorage = () => {
   const entries = new Map()
   return { getItem: (key) => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value), removeItem: (key) => entries.delete(key), clear: () => entries.clear(), entries }
 }
-globalThis.window = { addEventListener() {} }
+globalThis.window = Object.assign(new EventTarget(), { navigation: new EventTarget() })
+function traverse(sameDocument = false) {
+  const controller = new AbortController()
+  window.navigation.dispatchEvent(Object.assign(new Event('navigate'), {
+    destination: { sameDocument }, navigationType: 'traverse', signal: controller.signal,
+  }))
+  return controller
+}
 let versionRequests = 0
 let finishVersion
 const versionReady = new Promise((resolve) => { finishVersion = resolve })
@@ -81,7 +88,11 @@ try {
   const { loadCached, clearRuntimeCache } = await vite.ssrLoadModule('/src/services/cache.ts')
   let requests = 0
   const loader = async () => { requests += 1; return ['loaded'] }
+  const leaving = traverse()
   const initialReads = Promise.all(Array.from({ length: 10 }, () => loadCached({ key: 'shared', loader })))
+  await new Promise(setImmediate)
+  assert.equal(versionRequests, 0, 'a departing document must not initiate the revision check')
+  leaving.abort()
   await new Promise(setImmediate)
   assert.equal(requests, 0, 'business reads wait for the single initial revision result')
   assert.equal(versionRequests, 1, 'simultaneous readers share one version request')
@@ -89,7 +100,26 @@ try {
   const values = await initialReads
   assert.equal(requests, 1, 'concurrent IndexedDB misses must make one request')
   assert.equal(values.length, 10)
+  traverse(true)
+  assert.deepEqual(await loadCached({ key: 'shared', loader }), ['loaded'], 'same-document history must stay interactive')
+  traverse()
+  let resumed = false
+  const restored = loadCached({ key: 'restored', business: false, persistent: false, loader: async () => {
+    resumed = true
+    return ['resumed']
+  } })
+  await new Promise(setImmediate)
+  assert.equal(resumed, false, 'metadata reads pause during cross-document history traversal')
+  window.dispatchEvent(new Event('pageshow'))
+  assert.deepEqual(await restored, ['resumed'])
+  traverse()
+  const invalidated = loadCached({ key: 'revoked', persistent: false, loader: () => assert.fail('revoked read ran') })
+  const revoked = assert.rejects(invalidated, /访问范围已改变/)
+  await new Promise(setImmediate)
   clearRuntimeCache()
+  window.dispatchEvent(new Event('pageshow'))
+  await revoked
+  console.log('History traversal cancellation, restoration, same-page navigation and revoked reads passed.')
   let resolveNetwork
   const pending = loadCached({ key: 'teardown', persistent: false, loader: () => new Promise((resolve) => { resolveNetwork = resolve }) })
   const pendingRejected = assert.rejects(pending, /访问范围已改变/)
