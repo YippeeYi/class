@@ -289,4 +289,5 @@ export function useReadingPosition<T>(state: T, ready: boolean, restore: (saved:
       entry.scrollY = window.scrollY
     }
   }, [checking, key, pathname, positions, ready, state])
+  return Boolean(saved)
 }

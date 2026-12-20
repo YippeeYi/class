@@ -23,6 +23,16 @@ async function read(event, handle) {
   const range = event.request.headers.get('range')
   if (range) headers.set('range', range)
   try {
-    return await fetch(access.url, {method:event.request.method, headers, cache:'no-store', credentials:'omit', redirect:'error', signal:event.request.signal})
+    const upstream = await fetch(access.url, {method:event.request.method, headers, cache:'no-store', credentials:'omit', redirect:'error', signal:event.request.signal})
+    if (!upstream.ok || !upstream.headers.get('Content-Type')?.startsWith('video/')) return upstream
+    // WebKit uses the response URL for subsequent ranges. Keep the opaque handle
+    // so every seek comes back through this worker for the current page's grant.
+    const video = new Response(upstream.body, upstream)
+    // Reapply the Edge protections that CORS does not expose to the worker.
+    video.headers.set('Cache-Control', 'private, no-store')
+    video.headers.set('X-Content-Type-Options', 'nosniff')
+    video.headers.set('Content-Security-Policy', "sandbox; default-src 'none'")
+    video.headers.set('Vary', 'Origin, Range')
+    return video
   } catch { return absent() }
 }

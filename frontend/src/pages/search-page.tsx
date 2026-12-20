@@ -127,7 +127,7 @@ export function SearchPage() {
   const materialsResource = useAsyncData(() => loadMaterials())
   const { hideProfanity } = useContentPreferences()
 
-  useReadingPosition(
+  const returning = useReadingPosition(
     { query, chapter, recordOrder, types },
     Boolean(resource.data) && !supplementalResource.loading && !materialsResource.loading,
     (saved) => {
@@ -278,7 +278,7 @@ export function SearchPage() {
               onChange={(event) => setQuery(event.target.value)}
               placeholder="输入人名、日期、原话、记录或资料内容"
               aria-label="搜索档案"
-              autoFocus
+              autoFocus={!returning}
             />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">

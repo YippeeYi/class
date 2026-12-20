@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
 import { startSample } from './preview-sample.mjs'
 
-const browser = await chromium.launch({headless:true, executablePath:await findSystemChromium()})
+const engine = process.env.CLASS_RECORD_BROWSER === 'webkit' ? webkit : chromium
+const browser = await engine.launch({
+  headless:true, executablePath:engine === chromium ? await findSystemChromium() : undefined,
+})
 const sample = await startSample()
 const origin = new URL(sample.url).origin
 const errors = []
@@ -56,6 +59,35 @@ try {
       }
       await count(6)
       await fit()
+      if (sample.video) {
+        const video = page.locator('main video')
+        await video.scrollIntoViewIfNeeded()
+        await page.waitForFunction(() => document.querySelector('main video')?.videoWidth === 640)
+        const probe = await video.evaluate(async media => {
+          const response = await fetch(media.currentSrc, { headers:{Range:'bytes=0-1'} })
+          return {
+            src:media.currentSrc, url:response.url, status:response.status,
+            range:response.headers.get('content-range'), cache:response.headers.get('cache-control'),
+            length:(await response.arrayBuffer()).byteLength,
+          }
+        })
+        assert.ok(probe.src.startsWith(sample.url + '_archive_media/'))
+        assert.equal(probe.url, probe.src, 'WebKit must keep requesting ranges through the protected handle')
+        assert.equal(probe.status, 206)
+        assert.equal(probe.length, 2)
+        assert.match(probe.range, /^bytes 0-1\/[1-9]\d*$/)
+        assert.match(probe.cache, /no-store/)
+        await video.evaluate(async media => {
+          media.muted = true
+          await media.play()
+          media.pause()
+          media.currentTime = media.duration * 0.7
+        })
+        await page.waitForFunction(() => {
+          const media = document.querySelector('main video')
+          return media && !media.seeking && Math.abs(media.duration * 0.7 - media.currentTime) < 0.2
+        })
+      }
       const next = page.getByText('回到老校门', {exact:true})
       await next.scrollIntoViewIfNeeded()
       await page.waitForFunction(() => [...document.querySelectorAll('main img')].some(img => img.complete && img.naturalWidth > 0))
@@ -65,6 +97,7 @@ try {
       assert.equal((await download).suggestedFilename(), '当日行程.txt')
       await page.goto(sample.url + 'search?q=记录')
       await page.locator('#search-record').waitFor()
+      assert.equal(await page.getByLabel('搜索档案').evaluate(input => document.activeElement === input), true)
       const item = page.locator('main a[href*="#record-"]').last()
       await item.scrollIntoViewIfNeeded()
       const offset = await page.evaluate(() => scrollY)
@@ -72,6 +105,7 @@ try {
       await item.click()
       await page.getByRole('group',{name:'记录跳转操作'}).getByRole('button',{name:'返回'}).click()
       await page.locator('#search-record').waitFor()
+      assert.equal(await page.getByLabel('搜索档案').evaluate(input => document.activeElement === input), false)
       await page.waitForFunction(y => Math.abs(scrollY - y) <= 3, offset)
       await page.goto(sample.url + 'records')
       await count(17)
@@ -120,7 +154,7 @@ try {
   assert.equal(await reload.count(), 0)
   await retry.close()
   assert.deepEqual(errors, [])
-  console.log('Sample preview passed: loopback only, three roles, auth, retry, date filters, restricted timeline, media, reading position. Film:', sample.video)
+  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, restricted timeline, media, reading position. Film:', sample.video)
 } finally {
   await browser.close()
   sample.server.close()

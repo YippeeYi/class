@@ -80,6 +80,7 @@ try {
               status: range ? 206 : 200,
               headers: {
                 ...headers, 'content-type':'video/mp4', 'cache-control':'private, no-store',
+                'access-control-expose-headers':'Content-Length, Content-Range, Accept-Ranges',
                 'accept-ranges':'bytes', 'content-length':String(bytes.length),
                 ...(range ? {'content-range':`bytes ${start}-${end}/${fixtureVideo.length}`} : {}),
               },
@@ -158,6 +159,7 @@ try {
           await video.scrollIntoViewIfNeeded()
           await page.waitForFunction(() => document.querySelector('main video')?.readyState>=2)
           const position=await video.evaluate(async media=>{
+            const response=await fetch(media.currentSrc, {headers:{Range:'bytes=0-1'}})
             media.muted=true
             await media.play()
             media.pause()
@@ -166,8 +168,15 @@ try {
               media.addEventListener('seeked',resolve,{once:true})
               media.currentTime=target
             })
-            return {target,actual:media.currentTime}
+            return {target,actual:media.currentTime,local:response.url===media.currentSrc,
+              range:response.headers.get('content-range'), bytes:(await response.arrayBuffer()).byteLength,
+              csp:response.headers.get('content-security-policy'), cache:response.headers.get('cache-control')}
           })
+          assert.ok(position.local)
+          assert.equal(position.range,'bytes 0-1/'+fixtureVideo.length)
+          assert.equal(position.bytes,2)
+          assert.match(position.csp,/sandbox/)
+          assert.match(position.cache,/private, no-store/)
           assert.ok(position.target>0 && Math.abs(position.target-position.actual)<0.2)
           assert.ok(videoRanges>0)
         }
