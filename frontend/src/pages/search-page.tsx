@@ -1,15 +1,15 @@
-import { BookOpenText, FileText, MessageSquareQuote, Search, Users } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, BookOpenText, FileText, MessageSquareQuote, Users } from 'lucide-react'
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
+import { ArchiveSearchInput } from '@/components/archive/archive-search-input'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { FilterToggle } from '@/components/archive/filter-toggle'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
 import { PageHeading } from '@/components/archive/page-heading'
+import { RecordChapterTabs } from '@/components/archive/record-chapter-tabs'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { useAsyncData } from '@/hooks/use-async-data'
@@ -23,6 +23,7 @@ import {
   scoreSearchResult as score,
 } from '@/lib/search-index'
 import { loadMaterials, loadSupplementalRecords } from '@/services/data'
+import '@/styles/search.css'
 
 const labels: Record<SearchType, string> = {
   record: '记录',
@@ -32,66 +33,85 @@ const labels: Record<SearchType, string> = {
 }
 const icons = { record: BookOpenText, person: Users, quote: MessageSquareQuote, material: FileText }
 
-function Snippet({ text, query }: { text: string; query: string }) {
+function Snippet({
+  text,
+  query,
+  excerpt = false,
+}: {
+  text: string
+  query: string
+  excerpt?: boolean
+}) {
   const plain = text.replace(/\s+/g, ' ').trim()
   const needle = normalizeText(query)
   const index = needle ? plain.toLocaleLowerCase('zh-CN').indexOf(needle) : -1
-  const start = index >= 0 ? Math.max(0, index - 34) : 0
-  const end =
-    index >= 0 ? Math.min(plain.length, index + needle.length + 56) : Math.min(96, plain.length)
+  const start = excerpt ? Math.max(0, index - 34) : 0
+  const end = excerpt
+    ? Math.min(plain.length, index >= 0 ? index + needle.length + 56 : 96)
+    : plain.length
   const before = plain.slice(start, index >= 0 ? index : end)
   const match = index >= 0 ? plain.slice(index, index + needle.length) : ''
   const after = index >= 0 ? plain.slice(index + needle.length, end) : ''
   return (
     <>
-      {start > 0 && '···'}
+      {start > 0 && '…'}
       {before}
       {match && <mark>{match}</mark>}
       {after}
-      {end < plain.length && '···'}
+      {end < plain.length && '…'}
     </>
   )
 }
 
-function ResultCard({ result, query }: { result: SearchResult; query: string }) {
-  const Icon = icons[result.type]
+const actions = {
+  record: '跳转到原记录',
+  quote: '跳转到原记录',
+  person: '查看人物',
+  material: '打开资料',
+}
+
+const SearchRow = memo(function SearchRow({
+  result,
+  query,
+}: {
+  result: SearchResult
+  query: string
+}) {
   const navigate = useNavigate()
   const content = (
-    <Card>
-      <CardContent className="flex gap-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted">
-          <Icon className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-2">
-            <strong className="text-sm">{result.title}</strong>
-            <Badge variant="outline">{labels[result.type]}</Badge>
-            {result.type === 'record' || result.type === 'quote' ? (
-              <span className="record-source-action ml-auto inline-flex items-center gap-1.5 text-meta font-medium text-primary">
-                <BookOpenText className="size-3.5" />
-                跳转到原记录
-              </span>
-            ) : result.type === 'material' ? (
-              <span className="record-source-action ml-auto inline-flex items-center gap-1.5 text-meta font-medium text-primary">
-                <FileText className="size-3.5" />
-                打开资料
-              </span>
-            ) : null}
-          </div>
-          <p className="mb-1 text-meta text-muted-foreground">{result.meta || result.id}</p>
-          <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">
-            <Snippet text={result.text} query={query} />
-          </p>
-        </div>
-      </CardContent>
-    </Card>
+    <>
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <h3 className="text-base font-semibold leading-6">
+          <Snippet text={result.title} query={query} />
+        </h3>
+        {result.href && (
+          <span className="flex shrink-0 items-center gap-1 text-meta font-medium leading-6 text-primary">
+            <span className="search-row-action record-source-action">{actions[result.type]}</span>
+            <ArrowUpRight className="size-4" aria-hidden="true" />
+          </span>
+        )}
+      </div>
+      <p className="text-meta tabular-nums text-muted-foreground">
+        <Snippet text={result.meta} query={query} />
+      </p>
+      {result.text && result.text !== result.title && (
+        <p className="mt-1.5 text-data">
+          <Snippet text={result.text} query={query} excerpt />
+        </p>
+      )}
+    </>
   )
-  if (!result.href) return <div aria-disabled="true">{content}</div>
+  if (!result.href)
+    return (
+      <div className="search-row" aria-disabled="true">
+        {content}
+      </div>
+    )
   const anchor = result.href.split('#')[1]
   return (
     <Link
       to={result.href}
-      className={interactiveSurfaceVariants({ kind: 'card' })}
+      className={`${interactiveSurfaceVariants({ kind: 'item' })} search-row`}
       onClick={(event) => {
         if (!anchor || isModifiedRecordClick(event)) return
         prepareRecordJump(anchor)
@@ -102,12 +122,21 @@ function ResultCard({ result, query }: { result: SearchResult; query: string }) 
       {content}
     </Link>
   )
+})
+
+function jumpToGroup(type: SearchType) {
+  const target = document.getElementById(`search-${type}`)
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
 }
 
 export function SearchPage() {
   const [params, setParams] = useSearchParams()
-  const [query, setQuery] = useState(() => params.get('q') || '')
-  const [debouncedQuery, setDebouncedQuery] = useState(query)
+  const next = params.get('q') || ''
+  const [query, setQuery] = useState(next)
+  const [privateQuery, setPrivateQuery] = useState(next)
+  const lastSyncedQuery = useRef(next)
+  const currentQuery = query.trim() ? query : ''
   const [types, setTypes] = useState<Set<SearchType>>(
     new Set(['record', 'person', 'quote', 'material']),
   )
@@ -116,6 +145,7 @@ export function SearchPage() {
     recordChapter(params.get('chapter')),
   )
   const resource = useArchive()
+  const debouncedQuery = resource.fullRequested ? privateQuery : next
   const chapter = resource.fullRequested ? privateChapter : recordChapter(params.get('chapter'))
   const supplementalResource = useAsyncData(
     async () => [
@@ -132,28 +162,29 @@ export function SearchPage() {
     Boolean(resource.data) && !supplementalResource.loading && !materialsResource.loading,
     (saved) => {
       setQuery(saved.query)
-      setDebouncedQuery(saved.query)
+      setPrivateQuery(saved.query)
       setPrivateChapter(saved.chapter)
       setRecordOrder(saved.recordOrder)
       setTypes(saved.types)
     },
   )
   useEffect(() => {
-    if (resource.fullRequested) return
-    const next = params.get('q') || ''
+    // A chapter change or our own delayed URL update can commit after the next keystroke.
+    if (resource.fullRequested || lastSyncedQuery.current === next) return
+    lastSyncedQuery.current = next
     setQuery(next)
-    setDebouncedQuery(next)
-  }, [params, resource.fullRequested])
+  }, [next, resource.fullRequested])
   const updateSearch = useCallback(
     (nextChapter: string) => {
       if (resource.fullRequested) {
         setPrivateChapter(nextChapter)
         return
       }
+      lastSyncedQuery.current = currentQuery
       setParams(
         (current) => {
           const next = new URLSearchParams(current)
-          if (query.trim()) next.set('q', query)
+          if (currentQuery) next.set('q', currentQuery)
           else next.delete('q')
           if (nextChapter) next.set('chapter', nextChapter)
           else next.delete('chapter')
@@ -162,17 +193,16 @@ export function SearchPage() {
         { replace: true },
       )
     },
-    [query, resource.fullRequested, setParams],
+    [currentQuery, resource.fullRequested, setParams],
   )
   useEffect(() => {
-    if (resource.fullRequested ? query === debouncedQuery : query === (params.get('q') || ''))
-      return
+    if (currentQuery === debouncedQuery) return
     const timer = window.setTimeout(() => {
-      setDebouncedQuery(query)
-      if (!resource.fullRequested) updateSearch(chapter)
+      if (resource.fullRequested) setPrivateQuery(currentQuery)
+      else updateSearch(chapter)
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [chapter, debouncedQuery, params, query, resource.fullRequested, updateSearch])
+  }, [chapter, currentQuery, debouncedQuery, resource.fullRequested, updateSearch])
 
   const index = useMemo<SearchResult[]>(() => {
     if (!resource.data) return []
@@ -234,65 +264,85 @@ export function SearchPage() {
       />
     )
   else if (!debouncedQuery.trim())
-    body = <EmptyState title={`已索引 ${index.length} 个条目，输入关键词开始搜索`} />
-  else if (!total) body = <EmptyState title="没有找到匹配条目" />
+    body = (
+      <EmptyState
+        title={`已索引 ${index.length} 个条目，输入关键词开始搜索`}
+        description="可按姓名、日期、原话或资料内容查找。"
+      />
+    )
+  else if (!total)
+    body = <EmptyState title="没有找到匹配条目" description="试试更短的关键词，或放宽筛选范围。" />
   else
     body = (
       <div className="grid gap-5">
-        <p className="text-sm text-muted-foreground">找到 {total} 个结果</p>
-        {grouped.map((group) => (
-          <section key={group.type} aria-labelledby={`search-${group.type}`}>
-            <h2
-              id={`search-${group.type}`}
-              className="mb-3 font-heading text-section-title font-semibold"
-            >
-              {labels[group.type]}{' '}
-              <span className="text-sm font-normal text-muted-foreground">
-                {group.items.length}
-              </span>
-            </h2>
-            <div className="grid gap-3">
-              {group.items.map((result) => (
-                <ResultCard
-                  key={`${result.type}-${result.id}`}
-                  result={result}
-                  query={debouncedQuery}
-                />
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="text-sm tabular-nums text-muted-foreground" role="status">
+            找到 {total} 个结果
+          </p>
+          {grouped.length > 1 && (
+            <nav className="flex flex-wrap gap-1" aria-label="跳转到搜索结果分组">
+              {grouped.map(({ type, items }) => (
+                <Button
+                  key={type}
+                  variant="ghost"
+                  className="min-h-9 px-2 text-primary"
+                  aria-label={`跳到${labels[type]}结果`}
+                  onClick={() => jumpToGroup(type)}
+                >
+                  {labels[type]}{' '}
+                  <span className="text-meta font-normal tabular-nums">{items.length}</span>
+                </Button>
               ))}
-            </div>
-          </section>
-        ))}
+            </nav>
+          )}
+        </div>
+        {grouped.map(({ type, items }) => {
+          const Icon = icons[type]
+          return (
+            <section key={type} aria-labelledby={`search-${type}`} className="min-w-0">
+              <h2
+                id={`search-${type}`}
+                tabIndex={-1}
+                className="mb-3 flex scroll-mt-20 items-center gap-2 font-heading text-section-title font-semibold"
+              >
+                <Icon className="size-5 text-primary" aria-hidden="true" />
+                {labels[type]}{' '}
+                <span className="font-sans text-sm font-normal tabular-nums text-muted-foreground">
+                  {items.length}
+                </span>
+              </h2>
+              <ul className="divide-y border-y border-(--rule) bg-(--paper)">
+                {items.map((result) => (
+                  <li key={result.id}>
+                    <SearchRow result={result} query={debouncedQuery} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
       </div>
     )
 
   return (
-    <div>
+    <div className="search-index">
       <PageHeading title="搜索" />
-      <Card className="mb-6">
-        <CardContent>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="h-12 pl-10 text-base"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="输入人名、日期、原话、记录或资料内容"
-              aria-label="搜索档案"
-              autoFocus={!returning}
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {['', 'main', 'continuation'].map((value, index) => (
-              <FilterToggle
-                key={value}
-                pressed={chapter === value}
-                onPressedChange={() => updateSearch(value)}
-              >
-                {['全部篇章', '正篇', '续篇'][index]}
-              </FilterToggle>
-            ))}
+      <search className="search-tools">
+        <ArchiveSearchInput
+          label="搜索档案"
+          clearLabel="清空搜索"
+          value={query}
+          onValueChange={setQuery}
+          placeholder="搜索姓名、日期、原话或资料"
+          autoFocus={!returning}
+        />
+        <div className="search-options">
+          <RecordChapterTabs value={chapter} onValueChange={updateSearch} />
+          <fieldset className="flex min-w-0 gap-1.5">
+            <legend className="sr-only">结果类型</legend>
             {(['record', 'person', 'quote', 'material'] as const).map((type) => (
               <FilterToggle
+                className="min-h-9 flex-1 px-2"
                 key={type}
                 pressed={types.has(type)}
                 onPressedChange={() => toggle(type)}
@@ -300,16 +350,16 @@ export function SearchPage() {
                 {labels[type]}
               </FilterToggle>
             ))}
-            {types.has('record') && (
-              <RecordOrderToggle
-                value={recordOrder}
-                onValueChange={setRecordOrder}
-                ariaLabel="搜索记录结果显示顺序"
-              />
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          </fieldset>
+          {types.has('record') && (
+            <RecordOrderToggle
+              value={recordOrder}
+              onValueChange={setRecordOrder}
+              ariaLabel="搜索记录结果显示顺序"
+            />
+          )}
+        </div>
+      </search>
       <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
         {body}
       </div>

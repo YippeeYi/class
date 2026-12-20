@@ -60,13 +60,27 @@ try {
   ]
   const index = buildSearchIndex({
     records,
-    people: [],
+    people: [
+      { id: 'person1', name: '名字', alias: '小名', aliases: ['小名','另一名字'], role: 'student', bio: '简介' },
+      { id: 'person2', name: '名字二', alias: '', aliases: [], role: 'teacher', subject: '地理', bio: '' },
+    ],
     quotes: [],
     materials: [{ id: 'm1', title: '校史专题', content: '校园历史正文' }],
     hideProfanity: true,
   })
   const record = index.find((item) => item.type === 'record')
   const material = index.find((item) => item.type === 'material')
+  const [student, teacher] = index.filter((item) => item.type === 'person')
+  assert.equal(student.meta, '同学')
+  assert.equal(student.text, '小名、另一名字 · 简介')
+  assert.ok(scoreSearchResult(student, 'student') > 0)
+  assert.ok(scoreSearchResult(student, '同学') > 0)
+  assert.equal(teacher.meta, '老师 · 地理')
+  assert.ok(scoreSearchResult(teacher, '地理') > 0)
+  assert.ok(scoreSearchResult(teacher, 'teacher') > 0)
+  assert.ok(scoreSearchResult(record, '2026-01-01') > 0)
+  assert.equal(record.title, '2026-01-01')
+  assert.ok(!record.meta.includes(record.title), 'avoid a duplicate date below the date heading')
   assert.ok(record.text.includes('***'))
   assert.ok(!record.text.includes('他妈的'))
   assert.ok(record.text.includes('正常姓名'), 'markup labels must stay searchable')

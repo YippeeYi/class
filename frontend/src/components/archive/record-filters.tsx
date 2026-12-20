@@ -1,8 +1,8 @@
-import { BookOpen, Search, Send, X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { FilterToggle } from '@/components/archive/filter-toggle'
-import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
+import { RecordChapterTabs } from '@/components/archive/record-chapter-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -12,11 +12,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tabs } from '@/components/ui/tabs'
 import { normalizeText, unique } from '@/lib/archive'
 import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
-import { recordChapter, yearLabel } from '@/lib/record-stream'
+import { yearLabel } from '@/lib/record-stream'
 import type { RecordItem } from '@/types/domain'
 import '@/features/records/reading.css'
 
@@ -39,12 +38,6 @@ export const EMPTY_RECORD_CRITERIA: RecordCriteria = {
   excludeDaily: false,
   query: '',
 }
-
-const chapters = [
-  { value: 'all', label: '全部篇章' },
-  { value: 'main', label: '正篇', icon: BookOpen },
-  { value: 'continuation', label: '续篇', icon: Send },
-] as const
 
 function dateFields(record: RecordItem) {
   const [year, month, day] = record.date.split('-')
@@ -151,10 +144,9 @@ export function RecordFilters({
   return (
     <section aria-label="筛选记录" className="record-filters">
       <div className="record-filter-bar">
-        <Tabs
-          value={value.chapter || 'all'}
-          onValueChange={(next) => {
-            const chapter = recordChapter(next)
+        <RecordChapterTabs
+          value={value.chapter}
+          onValueChange={(chapter) => {
             const compatible =
               !chapter ||
               records.some((record) => {
@@ -168,15 +160,7 @@ export function RecordFilters({
               })
             update(compatible ? { chapter } : { chapter, year: '', month: '', day: '' })
           }}
-        >
-          <SegmentedTabsList
-            value={value.chapter || 'all'}
-            items={chapters}
-            ariaLabel="篇章"
-            className="w-full"
-            triggerClassName="min-h-8.5 px-2"
-          />
-        </Tabs>
+        />
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input

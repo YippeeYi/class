@@ -1,15 +1,13 @@
-import { Search, X } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
+import { ArchiveSearchInput } from '@/components/archive/archive-search-input'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { FilterToggle } from '@/components/archive/filter-toggle'
 import { textLinkClassName } from '@/components/archive/interaction'
 import { PageHeading } from '@/components/archive/page-heading'
 import { RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -223,7 +221,6 @@ function PeopleSection({
 
 export function PeoplePage() {
   const resource = useArchive()
-  const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [role, setRole] = useState<Role | 'all'>('all')
   const [orders, setOrders] = useState<Record<Role, PeopleOrder>>({
@@ -275,33 +272,12 @@ export function PeoplePage() {
                 triggerClassName="min-h-8.5 px-3"
               />
             </Tabs>
-            <div className="relative min-w-0">
-              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                ref={input}
-                className="h-10 bg-card px-9 text-base"
-                placeholder="搜索姓名、别名或 ID"
-                aria-label="搜索姓名、别名或 ID"
-                autoComplete="off"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="清空人物搜索"
-                  className="absolute top-0 right-0 size-10"
-                  onClick={() => {
-                    setQuery('')
-                    input.current?.focus()
-                  }}
-                >
-                  <X />
-                </Button>
-              )}
-            </div>
+            <ArchiveSearchInput
+              label="搜索姓名、别名或 ID"
+              clearLabel="清空人物搜索"
+              value={query}
+              onValueChange={setQuery}
+            />
             <p className="sr-only" role="status">
               找到 {total} 人
             </p>

@@ -1,4 +1,4 @@
-import { normalizeText } from '@/lib/archive'
+import { normalizeText, personRole, roleLabels, unique } from '@/lib/archive'
 import { extractMarkupReferences, stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
@@ -60,20 +60,18 @@ export function buildSearchIndex({
     ...[...records].sort(compareEventDates).map((record, index) => {
       const content = visiblePlainText(record.content, hideProfanity)
       const chapter = record.chapter === 'continuation' ? '续篇' : '正篇'
+      const title = recordDisplayTitle(record)
       const date = record.date || (!record.recordType && '日期待考')
       const attachmentNames = record.attachments.map((attachment) => attachment.name || '')
       const meta =
-        [chapter, date, record.time, record.author && `记录人 ${record.author}`]
+        [chapter, date !== title && date, record.time, record.author && `记录人 ${record.author}`]
           .filter(Boolean)
           .join(' · ') || recordTypeLabel(record)
       return searchableResult(
         {
           type: 'record' as const,
           id: recordStableKey(record),
-          title: [
-            record.title || recordDisplayTitle(record),
-            record.recordType && recordTypeLabel(record),
-          ]
+          title: unique([title, record.recordType && recordTypeLabel(record)])
             .filter(Boolean)
             .join(' · '),
           meta,
@@ -97,20 +95,24 @@ export function buildSearchIndex({
     ...people.map((person) => {
       const title = visiblePlainText(person.name || person.alias || person.id, hideProfanity)
       const bio = visiblePlainText(person.bio, hideProfanity)
-      const aliases = [person.alias, ...person.aliases]
-        .map((value) => visiblePlainText(value, hideProfanity))
-        .filter(Boolean)
+      const aliases = unique(
+        [person.alias, ...person.aliases]
+          .map((value) => visiblePlainText(value, hideProfanity))
+          .filter((value) => value && value !== title),
+      )
+      const role = roleLabels[personRole(person.role)]
+      const subject = visiblePlainText(person.subject, hideProfanity)
       return searchableResult(
         {
           type: 'person' as const,
           id: person.id,
           title,
-          meta: person.role ? `身份 ${person.role}` : '人物条目',
+          meta: [role, subject].filter(Boolean).join(' · '),
           text: [aliases.join('、'), bio].filter(Boolean).join(' · '),
           href: `/person?id=${encodeURIComponent(person.id)}`,
           sortKey: title,
         },
-        [title, ...aliases, person.role, person.subject, bio],
+        [title, ...aliases, role, person.role, subject, bio],
       )
     }),
     ...quotes.map((quote) => {
