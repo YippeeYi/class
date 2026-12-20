@@ -47,10 +47,11 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
     }
   }
   return (
-    <span className="inline-grid gap-1">
+    <span className="inline-grid min-w-0 max-w-full gap-1">
       <Button
         variant="outline"
         size="sm"
+        className="h-auto min-h-8 min-w-0 whitespace-normal wrap-anywhere"
         disabled={loading}
         aria-busy={loading || undefined}
         onClick={open}
@@ -82,6 +83,7 @@ export const RecordCard = memo(function RecordCard({
 }) {
   const typeLabel = record.recordType ? recordTypeLabel(record) : ''
   const anchor = recordAnchor(record)
+  const digital = record.sourceKind === 'digital'
   const annotation = recordAnnotation(record.annotation)
   const [copyStatus, setCopyStatus] = useState('')
   const copyLink = async () => {
@@ -102,7 +104,7 @@ export const RecordCard = memo(function RecordCard({
         className="record-surface group/record scroll-mt-24 gap-0 py-0"
       >
         <CardHeader className="border-b border-border/60 pt-3 !pb-3">
-          {record.title && <h3 className="font-semibold">{record.title}</h3>}
+          {record.title && <h3 className="min-w-0 font-semibold wrap-anywhere">{record.title}</h3>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-meta leading-5 text-muted-foreground">
             {record.importance === 'important' && <Badge variant="default">重要</Badge>}
             {record.hidden && <Badge variant="outline">私藏</Badge>}
@@ -138,7 +140,7 @@ export const RecordCard = memo(function RecordCard({
               record.attachments.length > 0 ||
               showSourceAction ||
               record.archiveId) && (
-              <span className="ml-auto inline-flex items-center gap-1.5">
+              <span className="ml-auto inline-flex max-w-full flex-wrap items-center gap-1.5">
                 {annotation && (
                   <RecordAnnotation
                     annotation={annotation}
@@ -180,7 +182,7 @@ export const RecordCard = memo(function RecordCard({
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`在书面记录中查看${recordDisplayTitle(record)}`}
+                          aria-label={`${digital ? '阅读数字书页' : '在书面记录中查看'}${recordDisplayTitle(record)}`}
                           className="record-source-action text-muted-foreground"
                           onClick={(event) => onSourceAction(record, event.currentTarget)}
                         />
@@ -188,7 +190,7 @@ export const RecordCard = memo(function RecordCard({
                     >
                       <BookOpenText className="size-4" />
                     </TooltipTrigger>
-                    <TooltipContent>跳转到原记录</TooltipContent>
+                    <TooltipContent>{digital ? '阅读数字书页' : '跳转到原记录'}</TooltipContent>
                   </Tooltip>
                 )}
               </span>

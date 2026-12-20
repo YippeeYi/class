@@ -1,5 +1,5 @@
 import { UserRound } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -22,8 +22,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
-import { useArchive } from '@/features/archive/archive-context'
+import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
+import { RecordSectionHeading } from '@/features/records/record-directory'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { usePersonDocumentTitle } from '@/hooks/use-document-title'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
@@ -113,7 +114,8 @@ export function PersonPage() {
   const { hideProfanity } = useContentPreferences()
   const [params] = useSearchParams()
   const id = params.get('id') || ''
-  const [mode, setMode] = useState('participated')
+  const initialMode = params.get('mode') === 'authored' ? 'authored' : 'participated'
+  const [mode, setMode] = useState(initialMode)
   const chapter = recordChapter(params.get('chapter'))
   const [criteria, setCriteria] = useState<RecordCriteria>({ ...EMPTY_RECORD_CRITERIA, chapter })
   const [recordOrder, setRecordOrder] = useState<RecordOrder>('descending')
@@ -152,12 +154,29 @@ export function PersonPage() {
     [allRelated, criteria, hideProfanity, recordOrder],
   )
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: same-route person links must reset view-local controls when the URL id changes.
+  useReadingPosition(
+    { mode, criteria, recordOrder },
+    Boolean(person) && !supplementalResource.loading,
+    (saved) => {
+      setMode(saved.mode)
+      setCriteria(saved.criteria)
+      setRecordOrder(saved.recordOrder)
+    },
+  )
+
+  const lastPerson = useRef({ id, chapter, initialMode })
   useEffect(() => {
-    setMode('participated')
+    if (
+      lastPerson.current.id === id &&
+      lastPerson.current.chapter === chapter &&
+      lastPerson.current.initialMode === initialMode
+    )
+      return
+    lastPerson.current = { id, chapter, initialMode }
+    setMode(initialMode)
     setCriteria({ ...EMPTY_RECORD_CRITERIA, chapter })
     setRecordOrder('descending')
-  }, [id, chapter])
+  }, [id, chapter, initialMode])
 
   const displayName = person ? stripMarkup(person.name || person.id) || person.id : '人物资料'
   const heading = (
@@ -237,7 +256,7 @@ export function PersonPage() {
           <span className="text-sm font-normal text-muted-foreground">{related.length}</span>
         </h2>
         <div className="flex flex-wrap items-center gap-2">
-          {authoredRecords.length > 0 && (
+          {(authoredRecords.length > 0 || mode === 'authored') && (
             <Tabs
               value={mode}
               onValueChange={(value) => {
@@ -278,7 +297,12 @@ export function PersonPage() {
       )}
       <div className="grid gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
         {related.length ? (
-          related.map((record) => <RecordCard record={record} key={recordStableKey(record)} />)
+          related.map((record, index) => (
+            <Fragment key={recordStableKey(record)}>
+              <RecordSectionHeading records={related} index={index} />
+              <RecordCard record={record} />
+            </Fragment>
+          ))
         ) : (
           <EmptyState title="暂时没有相关记录" />
         )}

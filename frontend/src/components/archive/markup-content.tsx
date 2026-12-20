@@ -12,7 +12,7 @@ import {
 import { Link, useNavigate } from 'react-router'
 
 import { MediaRenderer } from '@/components/archive/media-renderer'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
@@ -27,6 +27,7 @@ import {
 import { normalizeMarkup } from '@/lib/markup-layout'
 import { filterProfanity } from '@/lib/profanity'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
+import { cn } from '@/lib/utils'
 
 const LatexRenderer = lazy(() =>
   import('@/components/archive/latex-renderer').then(({ LatexRenderer }) => ({
@@ -425,28 +426,27 @@ export function MarkupContent({
                   ? `/quotes#quote-${node.id}`
                   : ''
         return (
-          <Button
+          <Link
             key={key}
-            variant="link"
-            size="xs"
-            nativeButton={false}
-            render={<Link to={target} />}
-            className={`markup-link inline h-auto min-h-0 whitespace-normal rounded-none border-0 px-0 py-0 align-baseline text-[1em] leading-[inherit] font-[inherit] select-text focus-visible:border-transparent ${node.kind}-link`}
+            to={target}
+            className={cn(
+              buttonVariants({ variant: 'link', size: 'xs' }),
+              `markup-link inline h-auto min-h-0 whitespace-normal rounded-none border-0 px-0 py-0 align-baseline text-[1em] leading-[inherit] font-[inherit] select-text focus-visible:border-transparent ${node.kind}-link`,
+            )}
             onClick={(event) => {
-              if (node.kind !== 'record') return
+              if (node.kind !== 'record' || isModifiedRecordClick(event)) return
               if (onRecordReference) {
                 event.preventDefault()
                 onRecordReference(node.id, event.currentTarget)
                 return
               }
               prepareRecordJump(recordTarget)
-              if (isModifiedRecordClick(event)) return
               event.preventDefault()
               navigate(recordClientHref(target))
             }}
           >
             {mathContent === undefined ? renderNodes(node.children, key) : mathContent}
-          </Button>
+          </Link>
         )
       }
       if (node.type === 'annotation')

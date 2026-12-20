@@ -335,7 +335,7 @@ assert.doesNotMatch(writtenRecordPages, /value=\{String\(safeIndex\)\}/, 'the wr
 assert.match(writtenRecordPages, /value=\{page\.page\}[\s\S]*item\.page === value[\s\S]*value=\{item\.page\}/, 'the written page selector must use the real page identity end to end')
 assert.match(recordFilters, /filterProfanity\([\s\S]*stripMarkup\(record\.content\)[\s\S]*hideProfanity/, 'record-list search must index only filtered record body text')
 assert.doesNotMatch(recordFilters, /record\.author[\s\S]*recordBodySearchTextCache/, 'record-list search must not index author metadata')
-assert.match(recordFilters, /placeholder="仅搜索记录正文"/, 'record-list search must explain its body-only scope')
+assert.match(recordFilters, /placeholder="搜索记录正文或标题"/, 'record-list search must explain that titles and body text match')
 assert.match(records, /observedLocationKey/, 'same-page record links must refresh the pending jump')
 assert.match(
   records,

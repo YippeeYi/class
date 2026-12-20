@@ -43,7 +43,7 @@ assert.doesNotMatch(
   /RecordOrderToggle/,
   'written mode must never expose a reversible order control',
 )
-assert.match(writtenPages, /stream\.find/, 'written pages must use the canonical record stream')
+assert.match(writtenPages, /new Map\(stream\.map[\s\S]*relatedPages\.get\(record\)/, 'written pages must use canonical membership for all related scans')
 assert.match(
   person,
   /<RecordOrderToggle[\s\S]*人物相关记录显示顺序/,
@@ -87,7 +87,7 @@ assert.match(page, /useState<'list' \| 'written'>\('list'\)/, 'every ordinary re
 assert.match(page, /const permittedView = hidden \? nextView : 'list'/, 'the URL must not bypass the administrator-only written view')
 assert.match(page, /actions=\{[\s\S]*hidden \? \([\s\S]*<RecordViewControls/, 'mode controls must render only inside the unlocked administrator interface')
 assert.match(page, /loadRecordStreamData\(hidden\)/, 'the unlocked interface must load the entire authorized stream')
-assert.match(page, /onSourceAction=\{hidden \? navigateToWrittenSource : undefined\}[\s\S]*showSourceAction=\{hidden && paperRecords.has\(record\)\}/, 'written-source actions require full mode and an actual paper membership')
+assert.match(page, /onSourceAction=\{hidden \? navigateToWrittenSource : undefined\}[\s\S]*showSourceAction=\{\s*hidden && \(paperRecords.has\(record\) \|\| record.sourceKind === 'digital'\)\s*\}/, 'only verified readers may open an actual paper membership or a digital leaf')
 assert.doesNotMatch(page, /decodeURIComponent/, 'record pages must not decode malformed hashes during render')
 assert.match(navigation, /function decodeRecordHash[\s\S]*catch[\s\S]*return ''/, 'record hashes need a non-throwing decoder')
 assert.doesNotMatch(
@@ -97,7 +97,7 @@ assert.doesNotMatch(
 )
 assert.match(
   page,
-  /recordNavigation = useRef\([\s\S]*origin:\s*\{[\s\S]*view: state\.view,[\s\S]*pageIndex: state\.pageIndex,[\s\S]*criteria: \{ \.\.\.state\.criteria \}[\s\S]*scrollY:/,
+  /recordNavigation = useRef\([\s\S]*origin:\s*\{[\s\S]*view: state\.view,[\s\S]*pageKey: state\.pageKey,[\s\S]*criteria: \{ \.\.\.state\.criteria \}[\s\S]*scrollY:/,
   'internal record jumps must capture the complete origin state without destabilizing card callbacks',
 )
 assert.match(page, /pendingReturn/, 'returning from an internal jump must restore the previous scroll position')
@@ -124,7 +124,7 @@ assert.match(card, /record-source-action/, 'record source actions must remain qu
 assert.match(writtenPages, /showSourceAction=\{false\}/, 'written-mode cards must not show a redundant source action')
 assert.match(
   page,
-  /navigateToWrittenSource = useCallback[\s\S]*origin:[\s\S]*view: state\.view,[\s\S]*criteria: \{ \.\.\.state\.criteria \}[\s\S]*setView\('written'\)/,
+  /openWritten && hidden \? 'written'[\s\S]*origin:[\s\S]*pageKey: state\.pageKey,[\s\S]*criteria: \{ \.\.\.state\.criteria \}[\s\S]*replaceRouteState\(targetView, targetCriteria\)[\s\S]*navigateToWrittenSource = useCallback[\s\S]*navigateToRecord\(target\.archiveId \|\| target\.id, source, true\)/,
   'list source actions must preserve their in-page origin before switching to written mode',
 )
 assert.match(

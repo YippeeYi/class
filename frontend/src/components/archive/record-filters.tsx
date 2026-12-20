@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { FilterToggle } from '@/components/archive/filter-toggle'
+import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -12,9 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tabs } from '@/components/ui/tabs'
 import { normalizeText, unique } from '@/lib/archive'
 import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
+import { recordChapter, yearLabel } from '@/lib/record-stream'
 import type { RecordItem } from '@/types/domain'
 
 export type RecordCriteria = {
@@ -28,12 +31,31 @@ export type RecordCriteria = {
 }
 
 export const EMPTY_RECORD_CRITERIA: RecordCriteria = {
+  chapter: '',
   year: '',
   month: '',
   day: '',
   important: false,
   excludeDaily: false,
   query: '',
+}
+
+const chapters = [
+  { value: 'all', label: '全部篇章' },
+  { value: 'main', label: '正篇' },
+  { value: 'continuation', label: '续篇' },
+] as const
+
+function dateFields(record: RecordItem) {
+  const [year, month, day] = record.date.split('-')
+  if (!year && record.recordType) return ['', '', '']
+  return [year || 'unknown', year ? month || 'unknown' : '', month ? day || 'unknown' : '']
+}
+
+function dateLabel(value: string, suffix: string) {
+  if (suffix === '年') return yearLabel(value)
+  if (value === 'unknown') return suffix === '月' ? '月日待考' : '日期待考'
+  return `${value} ${suffix}`
 }
 
 const recordBodySearchTextCache = new WeakMap<RecordItem, Map<boolean, string>>()
@@ -69,7 +91,7 @@ export function filterRecords(
         : /-00(?:\.json)?$/.test(record.fileName))
     )
       return false
-    const [year, month, day] = record.date.split('-')
+    const [year, month, day] = dateFields(record)
     if (criteria.year && year !== criteria.year) return false
     if (criteria.month && month !== criteria.month) return false
     if (criteria.day && day !== criteria.day) return false
@@ -88,8 +110,11 @@ export function RecordFilters({
 }) {
   const { years, months, days } = useMemo(() => {
     const dates = records
-      .filter((record) => !record.recordType)
-      .map((record) => record.date.split('-'))
+      .filter(
+        (record) =>
+          !record.recordType && (!value.chapter || (record.chapter || 'main') === value.chapter),
+      )
+      .map(dateFields)
     return {
       years: unique(
         dates
@@ -119,43 +144,44 @@ export function RecordFilters({
           .filter((item): item is string => Boolean(item)),
       ).sort(),
     }
-  }, [records, value.day, value.month, value.year])
+  }, [records, value.chapter, value.day, value.month, value.year])
   const active = Object.values(value).some(Boolean)
   const update = (patch: Partial<RecordCriteria>) => onChange({ ...value, ...patch })
 
   return (
     <Card className="mb-6 gap-0 bg-card/90 py-0">
       <CardContent className="flex flex-col gap-3 p-4">
+        <Tabs
+          value={value.chapter || 'all'}
+          onValueChange={(next) => {
+            const chapter = recordChapter(next)
+            const compatible =
+              !chapter ||
+              records.some((record) => {
+                if ((record.chapter || 'main') !== chapter) return false
+                const [year, month, day] = dateFields(record)
+                return (
+                  (!value.year || value.year === year) &&
+                  (!value.month || value.month === month) &&
+                  (!value.day || value.day === day)
+                )
+              })
+            update(compatible ? { chapter } : { chapter, year: '', month: '', day: '' })
+          }}
+        >
+          <SegmentedTabsList value={value.chapter || 'all'} items={chapters} ariaLabel="篇章" />
+        </Tabs>
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-9"
             value={value.query}
             onChange={(event) => update({ query: event.target.value })}
-            placeholder="仅搜索记录正文"
-            aria-label="搜索记录正文"
+            placeholder="搜索记录正文或标题"
+            aria-label="搜索记录正文或标题"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={value.chapter || 'all'}
-            onValueChange={(next) => update({ chapter: next === 'all' ? '' : next || '' })}
-          >
-            <SelectTrigger aria-label="篇章" className="w-32">
-              <SelectValue>
-                {value.chapter === 'main'
-                  ? '正篇'
-                  : value.chapter === 'continuation'
-                    ? '续篇'
-                    : '全部篇章'}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部篇章</SelectItem>
-              <SelectItem value="main">正篇</SelectItem>
-              <SelectItem value="continuation">续篇</SelectItem>
-            </SelectContent>
-          </Select>
           {(
             [
               ['year', '全部年份', years, '年'],
@@ -169,13 +195,15 @@ export function RecordFilters({
               onValueChange={(next) => update({ [field]: next === '__all__' ? '' : next || '' })}
             >
               <SelectTrigger aria-label={String(allLabel)} className="w-36 bg-background/85">
-                <SelectValue>{value[field] ? `${value[field]} ${suffix}` : allLabel}</SelectValue>
+                <SelectValue>
+                  {value[field] ? dateLabel(value[field], suffix) : allLabel}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
                 <SelectItem value="__all__">{String(allLabel)}</SelectItem>
                 {options.map((option) => (
                   <SelectItem value={option} key={option}>
-                    {option} {String(suffix)}
+                    {dateLabel(option, suffix)}
                   </SelectItem>
                 ))}
               </SelectContent>

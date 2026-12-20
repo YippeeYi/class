@@ -1,4 +1,5 @@
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -18,27 +19,32 @@ import { Card, CardContent } from '@/components/ui/card'
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { useContentPreferences } from '@/features/preferences/content-preferences'
+import { ContinuationOptions, digitalPageLabel } from '@/features/records/record-directory'
 import { useBoundedImageRetry } from '@/hooks/use-bounded-image-retry'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { recordAnchor } from '@/lib/markup'
 import { recordStableKey } from '@/lib/record-identity'
-import { pageCaption, type RecordStreamPage, recordPageKey } from '@/lib/record-stream'
+import {
+  pageCaption,
+  type RecordStreamPage,
+  recordPageKey,
+  recordYear,
+  yearLabel,
+} from '@/lib/record-stream'
 import { clampScrollTop, clampWindowScrollTop } from '@/lib/viewport-scroll'
 import { rememberImageDimensions, useImageDimensions } from '@/services/image-metadata'
 import type { RecordItem, RecordPage } from '@/types/domain'
 
 export function WrittenRecordPages({
-  pages,
+  pages: visiblePages,
   stream,
   matched,
-  activeFilter,
   pageIndex,
   onPageChange,
   onRecordReference,
@@ -48,27 +54,29 @@ export function WrittenRecordPages({
   pages: RecordPage[]
   stream: RecordStreamPage[]
   matched: RecordItem[]
-  activeFilter: boolean
   pageIndex: number
   onPageChange: (next: number) => void
   onRecordReference: (recordId: string, source: HTMLElement) => void
   jumpActionTarget?: string
   jumpActions?: ReactNode
 }) {
+  const { hideProfanity } = useContentPreferences()
   const members = useMemo(
     () => new Map(stream.map((group) => [group.page, group.records])),
     [stream],
   )
   const matches = useMemo(() => new Set(matched), [matched])
-  const visiblePages = useMemo(
-    () =>
-      activeFilter
-        ? pages.filter((page) =>
-            members.get(recordPageKey(page.page))?.some((record) => matches.has(record)),
-          )
-        : pages,
-    [activeFilter, matches, members, pages],
-  )
+  const relatedPages = useMemo(() => {
+    const pages = new Map<RecordItem, number[]>()
+    visiblePages.forEach((item, index) => {
+      for (const record of members.get(recordPageKey(item.page)) || []) {
+        const positions = pages.get(record) || []
+        if (positions.at(-1) !== index) positions.push(index)
+        pages.set(record, positions)
+      }
+    })
+    return pages
+  }, [members, visiblePages])
   const safeIndex = Math.max(0, Math.min(pageIndex, Math.max(0, visiblePages.length - 1)))
   const page = visiblePages[safeIndex]
   const pageIdentity = page?.page
@@ -203,17 +211,12 @@ export function WrittenRecordPages({
   const pageOption = (key: string) => {
     if (!key.includes('/')) return pageCaption(key)
     const record = members.get(key)?.[0]
-    const date = record?.date || '日期待考'
-    return record?.title ? `${date} · ${record.title}` : date
+    return record ? digitalPageLabel(record, hideProfanity) : pageCaption(key)
   }
-  const continuationYear = (key: string) => members.get(key)?.[0]?.date.slice(0, 4) || '日期待考'
-  const yearGroups = new Map<string, RecordPage[]>()
-  for (const item of visiblePages.filter((item) => item.page.startsWith('continuation/'))) {
-    const year = continuationYear(item.page)
-    const group = yearGroups.get(year) || []
-    group.push(item)
-    yearGroups.set(year, group)
-  }
+  const continuation = visiblePages.flatMap((item) =>
+    item.page.startsWith('continuation/') ? members.get(item.page) || [] : [],
+  )
+  const currentEntry = page.page.startsWith('continuation/') ? pageRecords[0] : undefined
   const previousPath = visiblePages[safeIndex - 1]?.imagePath || ''
   const nextPath = visiblePages[safeIndex + 1]?.imagePath || ''
 
@@ -221,6 +224,26 @@ export function WrittenRecordPages({
     <Card className="written-record-frame overflow-visible pt-0">
       <CardContent
         ref={contentRef}
+        role="region"
+        aria-label="书面阅读"
+        onKeyDown={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey ||
+            !(event.target instanceof HTMLElement) ||
+            !event.currentTarget.contains(event.target) ||
+            event.target.closest(
+              'input, textarea, select, video, [role="combobox"], [contenteditable="true"]',
+            )
+          )
+            return
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+          event.preventDefault()
+          changePage(safeIndex + (event.key === 'ArrowRight' ? 1 : -1))
+        }}
         data-digital={!page.imagePath || undefined}
         className="written-record-content"
       >
@@ -239,7 +262,11 @@ export function WrittenRecordPages({
               上一页
             </Button>
             <div className="order-1 col-span-2 flex min-w-0 flex-wrap items-center justify-center gap-2 sm:order-2 sm:col-span-1">
-              <strong className="text-center text-sm leading-5">
+              <strong
+                className="text-center text-sm leading-5"
+                aria-live="polite"
+                aria-atomic="true"
+              >
                 {pageCaption(page.page)} · {safeIndex + 1}/{visiblePages.length}
               </strong>
               <Select
@@ -259,24 +286,21 @@ export function WrittenRecordPages({
                     {(value) => pageOption(String(value || ''))}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent align="start">
+                <SelectContent
+                  align="start"
+                  alignItemWithTrigger={false}
+                  className="w-80 max-w-[calc(100vw-2rem)]"
+                >
                   {visiblePages
                     .filter((item) => !item.page.startsWith('continuation/'))
                     .map((item) => (
                       <SelectItem key={item.page} value={item.page}>
-                        {pageOption(item.page)}
+                        <span className="whitespace-normal wrap-anywhere">
+                          {pageOption(item.page)}
+                        </span>
                       </SelectItem>
                     ))}
-                  {[...yearGroups].map(([year, items]) => (
-                    <SelectGroup key={year}>
-                      <SelectLabel>{year === '日期待考' ? year : `${year} 年`}</SelectLabel>
-                      {items.map((item) => (
-                        <SelectItem key={item.page} value={item.page}>
-                          {pageOption(item.page)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  ))}
+                  <ContinuationOptions records={continuation} written />
                 </SelectContent>
               </Select>
             </div>
@@ -296,48 +320,62 @@ export function WrittenRecordPages({
           )}
         </div>
         <div
-          key={page.imagePath}
+          key={page.page}
           className="written-record-text grid content-start gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
         >
-          {page.page.startsWith('continuation/') && (
+          {currentEntry && (
             <header className="border-b py-6">
-              <h2 className="font-serif text-2xl">
-                续篇 · {continuationYear(page.page)}
-                {continuationYear(page.page) === '日期待考' ? '' : ' 年'}
-              </h2>
+              <h2 className="font-serif text-2xl">续篇 · {yearLabel(recordYear(currentEntry))}</h2>
+              {safeIndex > 0 && !visiblePages[safeIndex - 1]?.page.startsWith('continuation/') && (
+                <p className="mt-2 text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
+              )}
             </header>
           )}
           {pageRecords.map((record, index) => {
-            const first = stream.find((group) => group.records.includes(record))
-            if (
-              first &&
-              (first.page !== recordPageKey(page.page) || pageRecords.indexOf(record) < index)
-            )
+            const positions = relatedPages.get(record) || []
+            const first = positions[0]
+            if (first !== undefined && (first !== safeIndex || pageRecords.indexOf(record) < index))
               return (
                 <Button
                   variant="link"
-                  // biome-ignore lint/suspicious/noArrayIndexKey: positions distinguish repeated appearances of the same entity on a fixed paper page.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: distinct positions of a single entity on the same reviewed page.
                   key={index + recordStableKey(record)}
-                  onClick={() =>
-                    changePage(
-                      Math.max(
-                        0,
-                        visiblePages.findIndex((item) => recordPageKey(item.page) === first.page),
-                      ),
-                    )
+                  onClick={(event) =>
+                    first === safeIndex
+                      ? handleRecordReference(record.archiveId || record.id, event.currentTarget)
+                      : changePage(first)
                   }
                 >
                   接续 · 返回正文起页
                 </Button>
               )
             return (
-              <RecordCard
-                key={recordStableKey(record)}
-                record={record}
-                onRecordReference={handleRecordReference}
-                showSourceAction={false}
-                jumpActions={jumpActionTarget === recordAnchor(record) ? jumpActions : undefined}
-              />
+              <Fragment key={recordStableKey(record)}>
+                <RecordCard
+                  record={record}
+                  onRecordReference={handleRecordReference}
+                  showSourceAction={false}
+                  jumpActions={jumpActionTarget === recordAnchor(record) ? jumpActions : undefined}
+                />
+                {positions.length > 1 && (
+                  <nav
+                    className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground"
+                    aria-label="跨页原件"
+                  >
+                    接续于
+                    {positions.slice(1).map((position) => (
+                      <Button
+                        key={position}
+                        size="sm"
+                        variant="link"
+                        onClick={() => changePage(position)}
+                      >
+                        {pageCaption(visiblePages[position]?.page || '')}
+                      </Button>
+                    ))}
+                  </nav>
+                )}
+              </Fragment>
             )
           })}
           {!pageRecords.length && <EmptyState title="这张书面页没有对应的文字记录" />}

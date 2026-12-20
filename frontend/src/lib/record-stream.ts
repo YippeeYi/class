@@ -114,7 +114,7 @@ function compareEventPosition(
 ) {
   return (
     Number(left.chapter === 'continuation') - Number(right.chapter === 'continuation') ||
-    Number(!leftDate) - Number(!rightDate) ||
+    (left.chapter === 'continuation' ? Number(!leftDate) - Number(!rightDate) : 0) ||
     leftDate.localeCompare(rightDate) ||
     left.date.localeCompare(right.date) ||
     eventTime(left).localeCompare(eventTime(right)) ||

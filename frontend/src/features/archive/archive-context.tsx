@@ -4,6 +4,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,12 +13,15 @@ import { useLocation, useNavigate } from 'react-router'
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { setRecordNavigationScope } from '@/lib/record-navigation'
+import { clampWindowScrollTop } from '@/lib/viewport-scroll'
 import { clearDataCache, loadPeople, loadQuotes, loadRecords } from '@/services/data'
 import { getSupabase } from '@/services/supabase'
 import type { Person, Quote, RecordItem } from '@/types/domain'
 
 type ArchiveData = { records: RecordItem[]; people: Person[]; quotes: Quote[] }
+type ReadingPositions = Map<string, { key: string; state: unknown; scrollY: number }>
 type ArchiveContextValue = {
+  positions: ReadingPositions
   recordOrder: 'ascending' | 'descending'
   setRecordOrder: (order: 'ascending' | 'descending') => void
   full: boolean
@@ -54,8 +58,10 @@ function SessionArchive({ children }: { children: ReactNode }) {
     [],
   )
   const [fullVersion, setFullVersion] = useState('')
+  const [positions] = useState<ReadingPositions>(() => new Map())
   const changeScope = useCallback(
     (value: boolean) => {
+      positions.clear()
       window.dispatchEvent(new Event('classrecordcacheclearing'))
       clearDataCache()
       setRecordNavigationScope(value)
@@ -67,7 +73,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
       setPermission(value ? 'checking' : 'ordinary')
       setFullRequested(value)
     },
-    [navigate],
+    [navigate, positions],
   )
   useEffect(() => {
     if (!fullRequested) return
@@ -130,6 +136,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
     <ScopedArchive
       // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.
       key={full ? fullVersion : fullRequested ? 'checking' : 'ordinary'}
+      positions={positions}
       recordOrder={recordOrder}
       setRecordOrder={setRecordOrder}
       full={full}
@@ -143,6 +150,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
 
 function ScopedArchive({
   children,
+  positions,
   full,
   fullRequested,
   recordOrder,
@@ -150,6 +158,7 @@ function ScopedArchive({
   changeScope,
 }: {
   children: ReactNode
+  positions: ReadingPositions
   recordOrder: 'ascending' | 'descending'
   setRecordOrder: (order: 'ascending' | 'descending') => void
   full: boolean
@@ -211,6 +220,7 @@ function ScopedArchive({
 
   const value = useMemo(
     () => ({
+      positions,
       data,
       loading,
       error,
@@ -223,6 +233,7 @@ function ScopedArchive({
       changeScope,
     }),
     [
+      positions,
       data,
       ensure,
       error,
@@ -249,4 +260,33 @@ export function useArchiveSnapshot() {
   const archive = use(ArchiveContext)
   if (!archive) throw new Error('useArchiveSnapshot must be used inside ArchiveProvider')
   return archive
+}
+
+// One return position per reader in this tab. A pending permission check cannot
+// read or overwrite the verified reader's position, and changing scope clears it.
+export function useReadingPosition<T>(state: T, ready: boolean, restore: (saved: T) => void) {
+  const { positions, full, fullRequested } = useArchiveSnapshot()
+  const { key, pathname } = useLocation()
+  const checking = fullRequested && !full
+  const [saved] = useState(() => {
+    const entry = checking ? undefined : positions.get(pathname)
+    return entry?.key === key ? entry : undefined
+  })
+  const pending = useRef(saved)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only restore on entry, never on filter edits.
+  useLayoutEffect(() => {
+    if (saved) restore(saved.state as T)
+  }, [saved])
+  useLayoutEffect(() => {
+    if (checking || !ready) return
+    if (pending.current) {
+      window.scrollTo({ top: clampWindowScrollTop(pending.current.scrollY), behavior: 'instant' })
+      pending.current = undefined
+    }
+    const entry = { key, state, scrollY: 0 }
+    positions.set(pathname, entry)
+    return () => {
+      entry.scrollY = window.scrollY
+    }
+  }, [checking, key, pathname, positions, ready, state])
 }

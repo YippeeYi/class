@@ -53,8 +53,9 @@ export type PendingRecordJump = {
   createdAt: number
   origin?: {
     view: 'list' | 'written'
-    pageIndex: number
+    pageKey: string
     criteria: {
+      chapter?: string
       year: string
       month: string
       day: string
@@ -68,8 +69,43 @@ export type PendingRecordJump = {
 }
 
 let sensitiveMode = false
+let pendingPeriod: URLSearchParams | null = null
+
+export function recordPeriodLink(
+  full: boolean,
+  chapter: string,
+  year: string,
+  month = '',
+  day = '',
+) {
+  const period = new URLSearchParams()
+  if (chapter !== 'all') period.set('chapter', chapter)
+  period.set('year', year)
+  if (month) period.set('month', month)
+  if (day) period.set('day', day)
+  if (!full) return { to: `/records?${period}` }
+  return {
+    to: '/records',
+    onClick(event: MouseEvent | React.MouseEvent) {
+      if (sensitiveMode && !event.defaultPrevented && !isModifiedRecordClick(event))
+        pendingPeriod = period
+    },
+  }
+}
+
+export function consumeRecordPeriod() {
+  const period = pendingPeriod
+  pendingPeriod = null
+  return period
+}
+
 export function setRecordNavigationScope(full: boolean) {
+  // Measured jumps update the native fragment after the router commit.
+  if (sensitiveMode && !full && typeof window !== 'undefined' && recordHashTarget()) {
+    replaceRecordJumpHash('')
+  }
   sensitiveMode = full
+  pendingPeriod = null
   volatilePendingRecordJump = null
   try {
     window.sessionStorage.removeItem(JUMP_KEY)
