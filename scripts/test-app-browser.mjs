@@ -937,6 +937,20 @@ try {
     }
     authDelay = 0
     businessDelay = 0
+    // Enter can arrive between the first layout effect and its Strict Mode replay.
+    const early = await entryContext.newPage()
+    await early.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        const cover = document.querySelector('.guide-cover')
+        if (!cover) return
+        observer.disconnect()
+        cover.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      })
+      observer.observe(document, { childList: true, subtree: true })
+    })
+    await early.goto(origin)
+    await early.locator('.guide-body:focus').waitFor()
+    assert.equal(await early.locator('.guide-cover, #root[inert]').count(), 0, 'immediate entry releases the cover and its focus lock')
     await entryContext.close()
     const firstAccessContext = await contextFor({ authenticated: false })
     const firstAccess = await firstAccessContext.newPage()

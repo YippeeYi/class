@@ -118,7 +118,11 @@ export function HomePage() {
         easing: 'ease-in-out',
         fill: 'forwards',
       })
-      animation.onfinish = () => setPhase('guide')
+      const finish = () => {
+        if (cover.isConnected) setPhase('guide')
+      }
+      animation.onfinish = finish
+      animation.oncancel = finish
     }
     enterCoverRef.current = enter
     const onWheel = (event: WheelEvent) => {
