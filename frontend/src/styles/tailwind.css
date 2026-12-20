@@ -8,8 +8,11 @@
 @theme {
   --font-sans:
     "Geist Variable", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
-  --text-page-title: clamp(1.875rem, 1.3vw + 1.45rem, 2.35rem);
-  --text-page-title--line-height: 1.14;
+  --font-book:
+    "Iowan Old Style", "Palatino Linotype", "Songti SC", "STSong", "Noto Serif CJK SC",
+    "Source Han Serif SC", "SimSun", serif;
+  --text-page-title: clamp(1.75rem, 1.2vw + 1.3rem, 2.5rem);
+  --text-page-title--line-height: 1.24;
   --text-section-title: clamp(1.25rem, 0.45vw + 1.1rem, 1.5rem);
   --text-section-title--line-height: 1.3;
   --text-reading: clamp(1rem, 0.18vw + 0.98rem, 1.075rem);
@@ -23,7 +26,7 @@
 }
 
 @theme inline {
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-book);
   --font-sans:
     "Geist Variable", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
@@ -74,41 +77,44 @@
 }
 
 :root {
-  --background: oklch(0.976 0.011 76);
-  --foreground: oklch(0.24 0.018 55);
-  --card: oklch(0.995 0.006 78);
-  --card-foreground: oklch(0.24 0.018 55);
-  --popover: oklch(0.995 0.006 78);
-  --popover-foreground: oklch(0.24 0.018 55);
-  --primary: oklch(0.45 0.095 52);
-  --primary-foreground: oklch(0.985 0.008 78);
-  --secondary: oklch(0.925 0.025 76);
-  --secondary-foreground: oklch(0.31 0.035 58);
-  --muted: oklch(0.94 0.014 75);
-  --muted-foreground: oklch(0.52 0.025 58);
-  --accent: oklch(0.93 0.026 74);
-  --accent-foreground: oklch(0.31 0.035 58);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.87 0.024 72);
-  --input: oklch(0.86 0.025 72);
-  --ring: oklch(0.58 0.09 55);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.78rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(0.972 0.009 100);
+  --foreground: oklch(0.291 0.027 184);
+  --card: oklch(0.996 0.007 97);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.996 0.007 97);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.4 0.065 183);
+  --primary-foreground: oklch(0.996 0.008 99);
+  --secondary: oklch(0.933 0.012 138);
+  --secondary-foreground: oklch(0.363 0.041 181);
+  --muted: oklch(0.939 0.011 118);
+  --muted-foreground: oklch(0.49 0.023 169);
+  --accent: oklch(0.928 0.013 153);
+  --accent-foreground: oklch(0.335 0.051 183);
+  --destructive: oklch(0.513 0.168 30);
+  --border: oklch(0.872 0.015 132);
+  --input: oklch(0.813 0.022 148);
+  --ring: oklch(0.509 0.064 181);
+  --chart-1: oklch(0.461 0.075 181);
+  --chart-2: oklch(0.575 0.134 36);
+  --chart-3: oklch(0.62 0.053 239);
+  --chart-4: oklch(0.686 0.108 77);
+  --chart-5: oklch(0.662 0.058 134);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.951 0.011 123);
+  --sidebar-foreground: oklch(0.386 0.034 176);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(0.909 0.02 155);
+  --sidebar-accent-foreground: oklch(0.364 0.059 180);
+  --sidebar-border: oklch(0.879 0.018 135);
+  --sidebar-ring: var(--ring);
+  --seal: oklch(0.521 0.149 34);
+  --paper: color-mix(in oklch, var(--card) 95%, transparent);
+  --rule: color-mix(in oklch, var(--primary) 36%, var(--border));
   --elevation-subtle: 0 1px 2px oklch(0.22 0.016 55 / 7%);
   --elevation-raised: 0 2px 5px -3px oklch(0.22 0.016 55 / 12%);
-  --elevation-overlay: 0 4px 10px -5px oklch(0.18 0.012 55 / 16%);
+  --elevation-overlay: 0 8px 32px -10px rgb(25 47 42 / 22%), 0 3px 8px -4px rgb(25 47 42 / 10%);
   --interaction-duration-fast: 120ms;
   --interaction-duration-press-in: 82ms;
   --interaction-duration-release: 210ms;
@@ -137,6 +143,7 @@
 }
 
 .dark {
+  --seal: oklch(0.788 0.125 36);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -203,7 +210,7 @@
     overscroll-behavior-x: none;
     overscroll-behavior-y: none;
     line-height: 1.6;
-    letter-spacing: 0.005em;
+    letter-spacing: 0.012em;
     text-rendering: optimizeLegibility;
   }
   #root {
@@ -268,6 +275,9 @@
   p,
   li {
     text-wrap: pretty;
+  }
+  .lucide {
+    stroke-width: 1.75;
   }
   ::selection {
     background: color-mix(in oklch, var(--primary) 22%, transparent);
@@ -418,7 +428,17 @@ body :where([data-slot="button"], [data-slot="sidebar-menu-button"])[aria-busy="
    without restyling their variant at rest. */
 body [data-slot="button"]:not(:disabled, [aria-disabled="true"], [aria-busy="true"]):active,
 body [data-slot="select-trigger"]:not(:disabled):active {
-  background-color: var(--interaction-surface-pressed);
+  background-color: var(--button-press, var(--interaction-surface-pressed));
+}
+
+:where(a, [data-slot="button"]).bg-primary {
+  --button-press: color-mix(in oklch, var(--primary) 70%, var(--foreground));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :where(a, [data-slot="button"]).bg-primary:not(:disabled, :active):hover {
+    background-color: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+  }
 }
 
 body
@@ -515,6 +535,7 @@ body .app-segmented-control[data-segmented-control="true"] {
   gap: 0;
   overflow: hidden;
   padding: 3px;
+  background: color-mix(in oklch, var(--muted) 87%, var(--border));
 }
 
 body .app-segmented-control[data-segmented-control="true"] > .app-selection-indicator {
@@ -524,9 +545,10 @@ body .app-segmented-control[data-segmented-control="true"] > .app-selection-indi
   left: 0;
   width: var(--selection-width, 0px);
   height: var(--selection-height, 0px);
-  border: 1px solid color-mix(in oklch, var(--interaction-border-selected) 64%, transparent);
+  border: 1px solid var(--border);
   border-radius: var(--radius-concentric-inset);
-  background: var(--background);
+  background: var(--card);
+  box-shadow: var(--elevation-subtle);
   transform: translate3d(var(--selection-x, 0px), var(--selection-y, 0px), 0);
   transform-origin: top left;
   transition:
@@ -540,6 +562,8 @@ body
   > .app-segmented-trigger[data-slot="tabs-trigger"] {
   z-index: 2;
   min-width: 0;
+  min-height: 1.875rem;
+  color: color-mix(in oklch, var(--muted-foreground) 75%, var(--foreground));
   border-color: transparent;
   border-radius: var(--radius-concentric-inset);
   background: transparent;
@@ -549,9 +573,13 @@ body
 body
   .app-segmented-control[data-segmented-control="true"]
   > .app-segmented-trigger[data-slot="tabs-trigger"][data-active] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.app-segmented-trigger[data-slot="tabs-trigger"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 body
@@ -692,7 +720,7 @@ body
     [data-slot="context-menu-checkbox-item"],
     [data-slot="context-menu-radio-item"]
   ) {
-  min-height: 2rem;
+  min-height: 2.25rem;
   transition-property: color, background-color, opacity;
   transition-duration: var(--interaction-duration-fast);
   transition-timing-function: var(--interaction-ease-standard);
@@ -1714,9 +1742,22 @@ body .app-interactive-media:not(:disabled):active {
   background: transparent;
 }
 
-/* SidebarMenuButton keeps the official active, focus, tooltip and collapsed
-   semantics. One paint-only surface moves behind those buttons so navigation
-   changes share the same spatial language as compact Tabs. */
+.app-sidebar-imprint {
+  color: var(--sidebar-primary);
+}
+.app-sidebar-imprint svg {
+  width: 5.5rem;
+  height: auto;
+}
+@media (min-width: 48rem) and (max-height: 47rem) {
+  .app-sidebar-navigation-item {
+    height: 2.25rem;
+  }
+  .app-sidebar-navigation [data-slot="sidebar-group-label"] {
+    height: 1.5rem;
+  }
+}
+
 .app-sidebar-navigation {
   position: relative;
   isolation: isolate;
@@ -1735,8 +1776,7 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   height: var(--selection-height, 0px);
   margin: 0;
   padding: 0;
-  border: 1px solid color-mix(in oklch, var(--sidebar-primary) 18%, var(--sidebar-border));
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--sidebar-accent);
   list-style: none;
   transform: translate3d(var(--selection-x, 0px), var(--selection-y, 0px), 0);
@@ -1752,6 +1792,15 @@ body
   .app-sidebar-navigation
   .app-sidebar-navigation-item[data-slot="sidebar-menu-button"][data-active] {
   background: transparent;
+}
+
+.app-sidebar-navigation-item[data-active] > svg {
+  color: var(--sidebar-primary);
+}
+
+[data-collapsible="icon"] .app-sidebar-navigation-item > span,
+[data-collapsible="icon"] .app-sidebar-imprint svg {
+  display: none;
 }
 
 .app-sidebar-navigation-item[data-slot="sidebar-menu-button"] > span:last-child {
@@ -2434,12 +2483,12 @@ body [data-slot="switch-thumb"] {
 }
 
 [data-theme-preview] {
-  --appearance-preview-bg: oklch(0.976 0.011 76);
-  --appearance-preview-card: oklch(0.995 0.006 78 / 86%);
-  --appearance-preview-text: oklch(0.3 0.025 58);
-  --appearance-preview-muted: oklch(0.62 0.025 58);
-  --appearance-preview-accent: oklch(0.54 0.095 52);
-  --appearance-preview-border: oklch(0.82 0.024 72);
+  --appearance-preview-bg: oklch(0.972 0.009 100);
+  --appearance-preview-card: oklch(0.996 0.007 97);
+  --appearance-preview-text: oklch(0.291 0.027 184);
+  --appearance-preview-muted: oklch(0.49 0.023 169);
+  --appearance-preview-accent: oklch(0.4 0.065 183);
+  --appearance-preview-border: oklch(0.872 0.015 132);
 }
 [data-theme-preview="paper"] {
   --appearance-preview-bg: oklch(0.982 0.006 82);

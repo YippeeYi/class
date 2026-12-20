@@ -606,7 +606,7 @@ assert.match(
   /:not\(\[data-active\]\):hover \{[\s\S]*background: transparent;[\s\S]*color: var\(--sidebar-foreground\);[\s\S]*:not\(\[data-active\]\):hover[\s\S]*> span:last-child \{[\s\S]*font-weight: var\(--font-weight-medium\)/,
   'unselected sidebar hover must change only its text weight while preserving active styling',
 )
-assert.match(shell, /<SidebarRail \/>/, 'the sidebar edge must use the unmodified shadcn SidebarRail behavior')
+assert.match(shell, /<SidebarRail aria-label="展开或收起侧栏" title="展开或收起侧栏" \/>/, 'the sidebar edge must use the unmodified shadcn SidebarRail behavior')
 for (const component of [
   'SidebarProvider',
   'SidebarHeader',

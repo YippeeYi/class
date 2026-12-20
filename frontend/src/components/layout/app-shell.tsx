@@ -1,20 +1,29 @@
 import {
   BookOpenText,
-  BrainCircuit,
-  ChartNoAxesCombined,
-  FileText,
-  Image,
+  ChartColumn,
+  ContactRound,
+  Files,
+  Heart,
+  ListChecks,
   LogOut,
   Map as MapIcon,
   Maximize2,
-  MessageSquareQuote,
   Minimize2,
+  Palette,
+  Quote,
   Search,
-  Sparkles,
-  Users,
 } from 'lucide-react'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
+import { ChronicleLogo, ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { SelectionMotionLayer, useSelectionMotion } from '@/components/archive/selection-motion'
 import { PAGE_HEADER_ACTIONS_ID, PageHeaderProvider } from '@/components/layout/page-header'
 import {
@@ -65,16 +74,26 @@ import { preloadRoute } from '@/lib/route-preload'
 import { cn } from '@/lib/utils'
 
 const navigation = [
-  { to: '/records', label: NAVIGATION_PAGE_NAMES['/records'], icon: BookOpenText },
-  { to: '/people', label: NAVIGATION_PAGE_NAMES['/people'], icon: Users },
-  { to: '/quotes', label: NAVIGATION_PAGE_NAMES['/quotes'], icon: MessageSquareQuote },
-  { to: '/timeline', label: NAVIGATION_PAGE_NAMES['/timeline'], icon: ChartNoAxesCombined },
+  { to: '/records', label: NAVIGATION_PAGE_NAMES['/records'], icon: BookOpenText, section: '纪事' },
+  { to: '/people', label: NAVIGATION_PAGE_NAMES['/people'], icon: ContactRound },
+  { to: '/quotes', label: NAVIGATION_PAGE_NAMES['/quotes'], icon: Quote },
+  {
+    to: '/timeline',
+    label: NAVIGATION_PAGE_NAMES['/timeline'],
+    icon: ChartColumn,
+    section: '探索',
+  },
   { to: '/search', label: NAVIGATION_PAGE_NAMES['/search'], icon: Search },
-  { to: '/quiz', label: NAVIGATION_PAGE_NAMES['/quiz'], icon: BrainCircuit },
-  { to: '/materials', label: NAVIGATION_PAGE_NAMES['/materials'], icon: FileText },
+  { to: '/quiz', label: NAVIGATION_PAGE_NAMES['/quiz'], icon: ListChecks },
+  { to: '/materials', label: NAVIGATION_PAGE_NAMES['/materials'], icon: Files },
   { to: '/map', label: NAVIGATION_PAGE_NAMES['/map'], icon: MapIcon },
-  { to: '/backgrounds', label: NAVIGATION_PAGE_NAMES['/backgrounds'], icon: Image },
-  { to: '/credits', label: NAVIGATION_PAGE_NAMES['/credits'], icon: Sparkles },
+  {
+    to: '/backgrounds',
+    label: NAVIGATION_PAGE_NAMES['/backgrounds'],
+    icon: Palette,
+    section: '附页',
+  },
+  { to: '/credits', label: NAVIGATION_PAGE_NAMES['/credits'], icon: Heart },
 ]
 
 const FULLSCREEN_STORAGE_KEY = 'classRecord:keepFullscreen'
@@ -164,39 +183,36 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
 
   return (
     <Sidebar collapsible="icon" className="app-sidebar">
-      <SidebarHeader>
+      <SidebarHeader className="px-4 pt-5 pb-3 group-data-[collapsible=icon]:px-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
               tooltip="编日史"
+              aria-label="编日史"
+              className="app-sidebar-imprint gap-3 rounded-lg hover:bg-transparent"
               onPointerEnter={() => preloadNavigationTarget('/')}
               onFocus={() => preloadNavigationTarget('/')}
               render={<Link to="/" />}
             >
-              <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground">
-                编
-              </span>
-              <span className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-heading font-semibold">编日史</span>
-                <span className="truncate text-xs text-sidebar-foreground/70">Class Archive</span>
-              </span>
+              <ChronicleLogo className="group-data-[collapsible=icon]:size-8" />
+              <ChronicleWordmark />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>主要导航</SidebarGroupLabel>
+      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
+        <SidebarGroup className="px-4 group-data-[collapsible=icon]:px-2">
           <SidebarGroupContent>
             <SidebarMenu
               ref={navigationMotion.ref}
-              className="app-sidebar-navigation"
+              className="app-sidebar-navigation gap-1"
+              aria-label="主要导航"
               data-no-active={activeIndex < 0 ? 'true' : undefined}
             >
               <SelectionMotionLayer listItem />
-              {navigation.map(({ to, label, icon: Icon }) => {
+              {navigation.map(({ to, label, icon: Icon, section }, index) => {
                 const isActive = isNavigationActive(activePath, to)
                 const destination =
                   normalizeAppPathname(location.pathname) === to
@@ -208,11 +224,17 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
                     : to
 
                 return (
-                  <SidebarMenuItem key={to}>
+                  <SidebarMenuItem key={to} className={cn(section && index > 0 && 'mt-4')}>
+                    {section && (
+                      <SidebarGroupLabel className="px-3 tracking-[0.2em] text-sidebar-foreground/85 group-data-[collapsible=icon]:hidden">
+                        {section}
+                      </SidebarGroupLabel>
+                    )}
                     <SidebarMenuButton
                       isActive={isActive}
                       tooltip={label}
-                      className="app-sidebar-navigation-item"
+                      aria-label={label}
+                      className="app-sidebar-navigation-item h-11 gap-3 rounded-lg px-3 text-data tracking-[0.08em] [&_svg]:size-[1.125rem] group-data-[collapsible=icon]:[&_svg]:size-4"
                       onPointerEnter={() => preloadNavigationTarget(to)}
                       onFocus={() => preloadNavigationTarget(to)}
                       render={<NavLink to={destination} />}
@@ -228,30 +250,39 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
-        <SidebarSeparator />
+      <SidebarFooter className="px-4 pb-4 group-data-[collapsible=icon]:px-2">
+        <SidebarSeparator className="mx-0" />
         <SidebarMenu>
           <SidebarMenuItem>
             <AlertDialog>
               <AlertDialogTrigger
                 render={
-                  <SidebarMenuButton tooltip="移除访问权限">
+                  <SidebarMenuButton
+                    tooltip="移除访问权限"
+                    aria-label="移除访问权限"
+                    className="h-11 gap-3 px-3 text-sidebar-foreground/90"
+                  >
                     <LogOut />
                     <span>移除访问权限</span>
                   </SidebarMenuButton>
                 }
               />
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>移除本机访问权限？</AlertDialogTitle>
-                  <AlertDialogDescription>
+              <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto shadow-lg">
+                <AlertDialogHeader className="gap-3 p-1">
+                  <AlertDialogTitle className="text-xl font-semibold">
+                    移除本机访问权限？
+                  </AlertDialogTitle>
+                  <AlertDialogDescription className="leading-6">
                     这会清除本机保存的访问凭证、档案缓存和私有图片缓存；下次访问需要新的邀请码。
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel disabled={clearing}>取消</AlertDialogCancel>
+                  <AlertDialogCancel className="min-h-11 px-5" disabled={clearing}>
+                    取消
+                  </AlertDialogCancel>
                   <AlertDialogAction
                     variant="destructive"
+                    className="min-h-11 px-5"
                     disabled={clearing}
                     aria-busy={clearing || undefined}
                     onClick={() => void clearAccess()}
@@ -265,7 +296,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-      <SidebarRail />
+      <SidebarRail aria-label="展开或收起侧栏" title="展开或收起侧栏" />
     </Sidebar>
   )
 }
@@ -379,7 +410,10 @@ export function AppShell() {
   return (
     <PageHeaderProvider registerTitle={registerTitle}>
       <TooltipProvider>
-        <SidebarProvider className="min-w-0 max-w-full">
+        <SidebarProvider
+          style={{ '--sidebar-width': 'clamp(12rem, 17vw, 15rem)' } as CSSProperties}
+          className="min-w-0 max-w-full"
+        >
           <RouteScrollManager />
           <CloseMobileSidebar key={location.pathname} />
           <a
@@ -397,16 +431,16 @@ export function AppShell() {
           >
             <header
               className={cn(
-                'app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-border/70 px-3 sm:px-4',
+                'app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b px-2 sm:px-4 lg:gap-3 lg:px-6',
               )}
             >
-              <SidebarTrigger />
+              <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
                   <BreadcrumbItem className="min-w-0">
                     <BreadcrumbLink
                       render={<Link to="/" />}
-                      className="truncate font-heading text-base font-semibold text-foreground sm:text-lg"
+                      className="truncate font-heading text-base font-semibold tracking-[0.08em] text-primary sm:text-lg"
                     >
                       编日史
                     </BreadcrumbLink>
@@ -448,7 +482,7 @@ export function AppShell() {
               />
               {document.fullscreenEnabled && (
                 <Button
-                  className="shrink-0"
+                  className="size-10 shrink-0 max-sm:ml-auto"
                   data-fullscreen-toggle
                   variant="ghost"
                   size="icon-sm"
@@ -467,10 +501,10 @@ export function AppShell() {
               id="page-content"
               tabIndex={-1}
               className={cn(
-                'mx-auto w-full min-w-0 max-w-full px-4 sm:px-6 lg:px-8',
+                'mx-auto w-full min-w-0 max-w-full px-3.5 sm:px-6 lg:px-9',
                 isViewportLocked
                   ? 'h-[calc(100dvh-4rem)] min-h-0 max-w-[96rem] overflow-hidden py-4 sm:py-5 lg:py-6'
-                  : 'min-h-[calc(100svh-4rem)] py-6 pb-12 sm:py-7 sm:pb-16 lg:py-8',
+                  : 'min-h-[calc(100svh-4rem)] pt-4 pb-10 sm:pt-6 sm:pb-12 lg:pt-8',
                 !isViewportLocked && (isWideContent ? 'max-w-[90rem]' : 'max-w-6xl'),
               )}
             >

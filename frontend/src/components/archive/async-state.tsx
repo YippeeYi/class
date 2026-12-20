@@ -1,4 +1,4 @@
-import { AlertCircle, Inbox, RotateCcw } from 'lucide-react'
+import { BookDashed, CircleAlert, RotateCcw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -14,9 +14,18 @@ import { Skeleton } from '@/components/ui/skeleton'
 export function PageSkeleton({ rows = 4 }: { rows?: number }) {
   const placeholders = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
   return (
-    <div className="grid gap-4" role="status" aria-label="正在加载" aria-busy="true">
+    <div
+      className="grid divide-y rounded-lg bg-(--paper) px-5"
+      role="status"
+      aria-label="正在加载"
+      aria-busy="true"
+    >
       {placeholders.slice(0, rows).map((key) => (
-        <Skeleton className="h-28 w-full" key={key} />
+        <div key={key} className="grid gap-3 py-6" aria-hidden="true">
+          <Skeleton className="mb-1 h-4 w-1/4 rounded-sm" />
+          <Skeleton className="h-3 w-full rounded-sm" />
+          <Skeleton className="h-3 w-4/5 rounded-sm" />
+        </div>
       ))}
     </div>
   )
@@ -30,17 +39,17 @@ export function ErrorState({
   onRetry?: () => void
 }) {
   return (
-    <Empty className="border bg-card/88">
+    <Empty className="gap-5 rounded-lg border-y border-solid bg-(--paper) py-10" role="alert">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <AlertCircle />
+        <EmptyMedia className="text-destructive">
+          <CircleAlert className="size-7" />
         </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyTitle className="text-lg font-semibold tracking-wide">{title}</EmptyTitle>
         <EmptyDescription>请检查网络连接后重试。</EmptyDescription>
       </EmptyHeader>
       {onRetry && (
         <EmptyContent>
-          <Button variant="outline" onClick={onRetry}>
+          <Button className="min-h-10 px-5" variant="outline" onClick={onRetry}>
             <RotateCcw data-icon="inline-start" />
             重试
           </Button>
@@ -58,12 +67,12 @@ export function EmptyState({
   description?: string
 }) {
   return (
-    <Empty className="border bg-card/88">
+    <Empty className="rounded-lg bg-(--paper) py-12" role="status">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Inbox />
+        <EmptyMedia className="text-primary">
+          <BookDashed className="size-8" />
         </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyTitle className="text-lg font-semibold tracking-wide">{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
     </Empty>

@@ -158,7 +158,7 @@ export const backgrounds: Array<{
     label: '纸本',
     category: '基础',
     description: '温暖纸色与细线纹理，适合长时间阅读。',
-    swatch: 'linear-gradient(90deg, #8b6f5c, #d1b58a)',
+    swatch: 'linear-gradient(90deg, #10534b, #a7c3b1)',
     credit: { label: '编日史内置渐变' },
   },
   {
@@ -343,7 +343,7 @@ function backgroundLayerStyle(id: BackgroundId): CSSProperties {
       }
     : {
         backgroundImage:
-          'radial-gradient(circle at 50% 20%, transparent 0, transparent 32%, color-mix(in oklch, var(--background) 24%, transparent) 100%), repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in oklch, var(--primary) 4%, transparent) 32px), radial-gradient(circle at 85% 10%, color-mix(in oklch, var(--primary) 17%, transparent), transparent 34%), radial-gradient(circle at 8% 88%, color-mix(in oklch, var(--secondary) 58%, transparent), transparent 38%), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--secondary) 54%, var(--background)))',
+          'repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in oklch, var(--primary) 4%, transparent) 32px), linear-gradient(155deg, var(--background), color-mix(in oklch, var(--secondary) 32%, var(--background)))',
       }
 }
 

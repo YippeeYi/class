@@ -1,15 +1,19 @@
 import { type ReactNode, useEffect } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
+import { ChronicleLogo } from '@/components/archive/chronicle-logo'
 import { Spinner } from '@/components/ui/spinner'
 import { useAuth } from '@/features/auth/auth-context'
 
 export function AccessChecking() {
   return (
     <div className="grid min-h-svh place-items-center bg-background">
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        <Spinner className="size-5" />
-        正在验证访问权限…
+      <div role="status" className="grid justify-items-center gap-5 text-sm text-muted-foreground">
+        <ChronicleLogo className="size-12" />
+        <span className="flex items-center gap-2">
+          <Spinner className="size-4" />
+          正在验证访问权限…
+        </span>
       </div>
     </div>
   )
