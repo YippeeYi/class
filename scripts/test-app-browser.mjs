@@ -38,6 +38,20 @@ const config = { configFile: path.join(frontend, 'vite.config.ts'), root: fronte
 const vite = process.env.CLASS_RECORD_PREVIEW ? await preview(config) : await createServer(config)
 if ('listen' in vite) await vite.listen()
 const origin = vite.resolvedUrls.local[0]
+
+async function switchTheme(page, theme) {
+  await page.evaluate(async ({ source, theme }) => {
+    if (source) {
+      const { setThemePreset } = await import(source)
+      setThemePreset(theme)
+    } else {
+      // A static build exposes the appearance event, never the TypeScript modules.
+      window.dispatchEvent(new CustomEvent('classrecord:appearance', { detail: { background: 'default', theme } }))
+    }
+  }, { source: process.env.CLASS_RECORD_PREVIEW ? null : origin + 'src/components/layout/background-root.tsx', theme })
+  await page.waitForFunction(theme => document.documentElement.dataset.themePreset === theme, theme)
+}
+
 const engine = process.env.CLASS_RECORD_BROWSER === 'webkit' ? webkit : chromium
 const browser = await engine.launch({ headless: true, ...(engine === chromium ? { executablePath: await findSystemChromium() } : {}) })
 const problems = []
@@ -417,11 +431,7 @@ try {
   assert.ok(await jumpPanel.evaluate((element) => Math.abs(element.parentElement.parentElement.getBoundingClientRect().bottom - element.parentElement.previousElementSibling.getBoundingClientRect().bottom) < 1), 'jump actions do not enlarge the record wrapper')
   await page.screenshot({ path: '/tmp/class-record-jump-desktop.png' })
   const lightJumpSurface = await jumpPanel.evaluate((element) => getComputedStyle(element).backgroundColor)
-  await page.evaluate(async (base) => {
-    const { setThemePreset } = await import(base + 'src/components/layout/background-root.tsx')
-    setThemePreset('ink')
-  }, origin)
-  await page.waitForFunction(() => document.documentElement.dataset.themePreset === 'ink')
+  await switchTheme(page, 'ink')
   await jumpPanel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
   assert.notEqual(await jumpPanel.evaluate((element) => getComputedStyle(element).backgroundColor), lightJumpSurface, 'jump actions follow the dark theme surface')
   await page.waitForFunction(() =>
@@ -429,11 +439,7 @@ try {
     getComputedStyle(document.body).color,
   )
   await page.screenshot({ path: '/tmp/class-record-jump-dark.png' })
-  await page.evaluate(async (base) => {
-    const { setThemePreset } = await import(base + 'src/components/layout/background-root.tsx')
-    setThemePreset('auto')
-  }, origin)
-  await page.waitForFunction(() => document.documentElement.dataset.themePreset === 'auto')
+  await switchTheme(page, 'auto')
   await jumpPanel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
   await page.evaluate(() => window.scrollBy({ top: -2, behavior: 'instant' }))
   assert.equal(await jumpPanel.count(), 1, 'programmatic scroll does not close jump actions')
@@ -590,10 +596,12 @@ try {
     releaseDimensions()
     await quiz.waitForFunction(() => !document.body.innerText.includes('正在准备隐藏题库与图片尺寸'))
     assert.equal(await secretFilter.isDisabled(), false, 'hidden questions unlock after dimensions are ready')
-    assert.deepEqual(await quiz.evaluate(async (base) => {
-      const { getImageDimensions } = await import(base + 'src/services/image-metadata.ts')
-      return getImageDimensions('images/quiz/test.png')
-    }, origin), { width: 800, height: 600 })
+    if (!process.env.CLASS_RECORD_PREVIEW) {
+      assert.deepEqual(await quiz.evaluate(async (base) => {
+        const { getImageDimensions } = await import(base + 'src/services/image-metadata.ts')
+        return getImageDimensions('images/quiz/test.png')
+      }, origin), { width: 800, height: 600 })
+    }
     await secretFilter.click()
     for (const label of ['记录人', '记录时间', '人名', '名言']) {
       await quiz.getByRole('button', { name: label, exact: true }).click()
@@ -883,7 +891,7 @@ try {
     await firstAccess.getByRole('button', { name: '进入档案' }).click()
     await firstAccess.locator('.guide-cover').waitFor()
     assert.equal(await firstAccess.locator('.guide-body').count(), 0, 'a new grant opens at the logo')
-    await firstAccess.keyboard.press('Enter')
+    await firstAccess.getByRole('button', { name: '进入导览内容' }).click()
     await firstAccess.locator('.guide-content').waitFor()
     await firstAccessContext.close()
     console.log('Home entry passed: new grant, slow validation, slow data, cached reload and no pre-entry guide mount.')
@@ -908,8 +916,10 @@ try {
       const setting = home.getByRole('switch', { name: '隐藏所有记录中的脏话' })
       const logo = home.locator('[data-guide-logo]')
       await logo.waitFor()
-      assert.equal(await logo.locator('img').count(), 1)
-      assert.ok((await logo.locator('img').getAttribute('src')).endsWith('/logo-guide-preview.png'))
+      assert.equal(await logo.getByRole('img', { name: '编日史' }).count(), 1)
+      assert.ok(await logo.locator('svg path').count() >= 3)
+      await home.locator('.guide-print').evaluate(image => image.decode())
+      assert.ok((await home.locator('.guide-print').getAttribute('src')).endsWith('/images/campus.webp'))
       assert.equal(await home.locator('.guide-body').count(), 0, 'the logo phase has no guide body')
       await home.keyboard.press('Enter')
       await home.locator('.guide-cover').waitFor({ state: 'detached' })
@@ -944,7 +954,11 @@ try {
           const hint = await home.locator('.guide-scroll-hint').boundingBox()
           const masthead = await home.locator('.guide-masthead').boundingBox()
           assert.ok(cover.y === 0 && cover.height >= 899, 'opaque cover fills the viewport')
-          assert.ok(brand.y > 100 && Math.abs(brand.y + brand.height / 2 - 450) <= 40, 'masthead is centered with a safe top margin')
+          const imprint = await home.locator('.guide-imprint').boundingBox()
+          const center = (brand.y + brand.height / 2 - masthead.y) / masthead.height
+          assert.ok(brand.y > 100 && center > 0.32 && center < 0.5, 'wordmark stays in the open sky with a safe top margin')
+          assert.ok(Math.abs(brand.x + brand.width / 2 - width / 2) < 1 && imprint.y + imprint.height < masthead.y + masthead.height * 0.61)
+          assert.ok(hint.height >= 44 && hint.y > masthead.y + masthead.height, 'the visible entry has room for touch')
           assert.ok(masthead.width >= Math.min(width * 0.75, 1088) && masthead.width <= width - 32, 'long rules retain side margins')
           assert.ok(hint.y > brand.y + brand.height && hint.y + hint.height < 880)
           assert.equal(await home.locator('#root').evaluate(e => e.inert), true, 'covered content cannot receive focus')

@@ -67,7 +67,7 @@ export const themePresets: Array<{
     category: '自动',
     description: '从当前背景提取强调色，保持图片与界面自然呼应。',
     mode: 'auto',
-    themeColor: '#f5f0e8',
+    themeColor: '#f7f6ef',
   },
   {
     id: 'paper',

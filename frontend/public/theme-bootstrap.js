@@ -19,7 +19,7 @@
   ])
   const darkThemes = new Set(['ink', 'midnight', 'pine', 'aurora'])
   const themeColors = {
-    auto: '#f5f0e8',
+    auto: '#f7f6ef',
     paper: '#f8f5ef',
     mist: '#eef5f7',
     apricot: '#faf1e7',

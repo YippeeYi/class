@@ -30,8 +30,9 @@ async function waitForMarkupLayoutReady(
       error.message += `\nBrowser page errors: ${pageErrors.join('; ') || 'none'}\nBrowser console problems: ${consoleProblems.join('; ') || 'none'}`
       throw error
     })
-  const coverLogo = page.locator('.guide-cover [data-guide-logo] img')
-  assert.ok((await coverLogo.getAttribute('src')).endsWith('/logo-guide-preview.png'))
+  const coverLogo = page.locator('.guide-cover [data-guide-logo] svg')
+  assert.equal(await coverLogo.getAttribute('aria-label'), '编日史')
+  assert.ok((await coverLogo.boundingBox()).width > 100)
   await page.locator('.guide-cover').focus()
   await page.keyboard.press('Enter')
   await page.locator('.guide-cover').waitFor({ state: 'detached' })

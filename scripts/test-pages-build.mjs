@@ -48,6 +48,18 @@ try {
   for (const match of index.matchAll(/(?:src|href)="(\/class\/[^"?#]+)"/g)) {
     assert.equal((await fetch(origin + match[1])).status, 200, match[1])
   }
+  const manifest = await (await fetch(origin + '/class/chronicle.webmanifest')).json()
+  assert.equal(manifest.start_url, './')
+  assert.equal(manifest.scope, './')
+  for (const icon of manifest.icons) {
+    const full = new URL(icon.src, origin + '/class/chronicle.webmanifest')
+    assert.ok(full.href.startsWith(origin + '/class/'))
+    const response = await fetch(full)
+    assert.equal(response.status, 200, icon.src)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    if (icon.type === 'image/png') assert.equal(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, icon.sizes)
+    if (icon.type === 'image/svg+xml') assert.match(bytes.toString(), /viewBox="0 0 64 64"/)
+  }
   for (const asset of ['private-assets/content/records','private-exports/migration-snapshots','data/record','images/record-pages','games/merge-qb/01.png']) {
     assert.equal((await fetch(origin+'/class/'+asset)).status,404,'private sources are excluded')
   }

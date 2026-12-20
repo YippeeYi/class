@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 
 import { ErrorState } from '@/components/archive/async-state'
+import { ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { GuideInfo } from '@/components/archive/guide-panel'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -268,30 +269,31 @@ export function HomePage() {
           >
             <div className="guide-cover-page">
               <div className="guide-masthead">
-                <h1 className="guide-brand" data-guide-logo>
-                  <img
-                    src={`${import.meta.env.BASE_URL}logo-guide-preview.png`}
-                    alt="编日史"
-                    width={480}
-                    height={214}
-                    fetchPriority="high"
-                    draggable={false}
-                  />
-                </h1>
-              </div>
-              <div className="guide-scroll-hint">
-                <p>
-                  <span>向下滚动查看内容</span>
-                  <ChevronDown className="size-4" aria-hidden="true" />
-                </p>
+                <img
+                  className="guide-print"
+                  src={`${import.meta.env.BASE_URL}images/campus.webp`}
+                  alt=""
+                  width={2061}
+                  height={763}
+                  fetchPriority="high"
+                  draggable={false}
+                />
+                <div className="guide-imprint">
+                  <h1 className="guide-brand" data-guide-logo>
+                    <ChronicleWordmark />
+                  </h1>
+                  <p>班级共同记忆档案</p>
+                </div>
               </div>
               <Button
                 type="button"
-                variant="outline"
-                className="guide-cover-access"
+                variant="ghost"
+                className="guide-scroll-hint"
+                aria-label="进入导览内容"
                 onClick={() => enterCoverRef.current()}
               >
-                进入导览内容
+                <span>向下滚动查看内容</span>
+                <ChevronDown className="size-4" aria-hidden="true" />
               </Button>
             </div>
           </section>,
