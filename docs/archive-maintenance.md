@@ -14,12 +14,15 @@ npm run archive -- record new
 
 ```sh
 npm run archive -- record new --body '<正文文本路径>' --date '<事件年月或日期>' --title '<标题>'
+npm run archive -- record new --body '<正文文本路径>' --date '<完整事件日期>' --time '<时:分>' --written '<编写日期>' --author '<人物身份>' --note '<出处>'
 npm run archive -- record new --chapter main --source digital
 npm run archive -- record new --chapter continuation --hidden
 npm run archive -- record new --chapter main --source paper --hidden
 ```
 
 事件日期可以写成年、年月或完整日期，缺乏依据时留为 `null`。实际编写日期填入 `written_date`。作者、标题及出处均据实填写。数字补录依据事件所属时期选择篇章。编排用 `within_day_order` 指定同日位置；同日、同范围已有记录时顺次安排。日期本身构成原日记条目的记录使用 `record_kind: date_entry`。数字记录无需纸页关系。
+
+新建时，工具按编辑器最终保存的事件日期与可见范围自动续排。手工指定 `--order` 时，重复位置会被拒绝。仅知年份或月份时保留原精度，不填假定的日期或时刻。查找可用 `npm run archive -- find 日期待考`，也可按出处、编写日期或记录类型查找。
 
 ## 查找和修改
 

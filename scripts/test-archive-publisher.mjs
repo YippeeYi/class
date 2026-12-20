@@ -201,6 +201,33 @@ try {
   assert.equal(cleared.raw.annotation,null)
   assert.deepEqual(cleared.raw.extras,{kept:true})
 
+  const textFile = path.join(temp, 'continuation.txt')
+  fs.writeFileSync(textFile, `合成正文 [[record:${key}|前文]]`)
+  const addEntry = (...args) => readJson(run(editor, ['record','new','--body',textFile,...args]).trim())
+  const undated = addEntry('--written','2051-02-03','--note','合成出处')
+  assert.equal(undated.record_date, null)
+  assert.equal(undated.chapter, 'continuation')
+  assert.equal(undated.source_kind, 'digital')
+  assert.ok(run(editor, ['find','日期待考']).includes(undated.id))
+  assert.ok(run(editor, ['find','合成出处']).includes(undated.id))
+  const precise = addEntry('--date','2052-02-29','--time','09:30','--author',person,'--order','4')
+  assert.equal(precise.time, '09:30')
+  const script = path.join(temp,'record-editor')
+  fs.writeFileSync(script, `#!/usr/bin/env node
+    const fs = require('node:fs')
+    const file = process.argv[2], draft = JSON.parse(fs.readFileSync(file))
+    draft.record_date = '2052-02-29'
+    draft.content = '从编辑器保存的本地条目'
+    fs.writeFileSync(file,JSON.stringify(draft))
+  `, { mode: 0o700 })
+  const saved = readJson(run(editor,['record','new','--editor',script]).trim())
+  assert.equal(saved.within_day_order, 5, 'editor changes to the event date must use the final date for ordering')
+  run(editor,['record','new','--body',textFile,'--date','2052-02-29','--order','4'],1)
+  run(editor,['record','new','--body',textFile,'--date','2051-02-29'],1)
+  assert.equal(addEntry('--date','2053','--hidden').hidden,true)
+  assert.equal(addEntry('--chapter','main','--date','2019-05').chapter,'main')
+  run(editor,['references','check'])
+
   console.log('Archive publishing passed: editor, no-write plan, immutable uploads, lost response, safe resume, SHA-256 backup and targeted rollback.')
 } finally {
   fs.rmSync(temp, { recursive: true, force: true })

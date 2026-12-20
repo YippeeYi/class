@@ -10,7 +10,7 @@ process.umask(0o077)
 const {positionals,values}=parseArgs({allowPositionals:true,options:{
   root:{type:'string',default:'private-assets'},chapter:{type:'string',default:'continuation'},
   source:{type:'string',default:'digital'},kind:{type:'string',default:'entry'},hidden:{type:'boolean'},
-  date:{type:'string'},written:{type:'string'},author:{type:'string'},title:{type:'string'},
+  date:{type:'string'},time:{type:'string'},written:{type:'string'},author:{type:'string'},title:{type:'string'},
   body:{type:'string'},note:{type:'string'},order:{type:'string'},editor:{type:'string'}
 }})
 const [kind, action, arg]=positionals
@@ -65,7 +65,8 @@ async function main() {
       const displayFields=[row.id,row.title,row.name,row.chapter,row.record_date,row.author,row.content,row.bio,
         group==='records'?null:entry?.alias,group==='records'?null:entry?.file]
       if(group==='records') {
-        displayFields.push(row.hidden?'隐藏':'普通',row.chapter==='continuation'?'续篇':'正篇')
+        displayFields.push(row.hidden?'隐藏':'普通',row.chapter==='continuation'?'续篇':'正篇',
+          row.record_date ? null : '日期待考',row.written_date,row.source_note,row.record_kind)
         displayFields.push(...[row.author,...references.participantIds,...references.extraAuthorIds].map(key=>peopleByKey.get(key)))
       }
       if(displayFields.some(value=>typeof value==='string' && value.toLowerCase().includes(q))) {
@@ -127,16 +128,15 @@ async function main() {
     const id=randomUUID()
     const file=action==='new'?path.join(content,'records',id+'.json'):resolveRecord(arg)
     const before=action==='new'?null:fs.readFileSync(file,'utf8')
-    let order=Number(values.order ?? 0)
-    if (before===null && values.order===undefined) {
-      const day=values.date||null
-      for(const name of fs.readdirSync(path.join(content,'records')).filter(n=>n.endsWith('.json'))) {
-        const r=readJson(path.join(content,'records',name))
-        if(r.record_date===day && r.hidden===!!values.hidden) order=Math.max(order,r.within_day_order+1)
-      }
-    }
+    const others=fs.readdirSync(path.join(content,'records'))
+      .filter(name=>name.endsWith('.json') && name!==path.basename(file))
+      .map(name=>readJson(path.join(content,'records',name)))
+    const sameDay=(date,hidden)=>others.filter(row=>(row.record_date??null)===(date??null) && row.hidden===hidden)
+    const nextOrder=rows=>rows.reduce((next,row)=>Math.max(next,row.within_day_order+1),0)
+    const order=Number(values.order ?? nextOrder(sameDay(values.date,!!values.hidden)))
     const draft=before===null?{id,chapter:values.chapter,source_kind:values.source,record_kind:values.kind,
       hidden:!!values.hidden,record_date:values.date||null,written_date:values.written||null,within_day_order:order,
+      ...(values.time ? {time:values.time} : {}),
       title:values.title||null,author:values.author||null,source_note:values.note||null,content:values.body?fs.readFileSync(values.body,'utf8'):''}:JSON.parse(before)
     const edited=['hide','unhide'].includes(action)?{...draft,hidden:action==='hide'}:
       action==='new' && values.body?draft:editDraft(draft)
@@ -146,13 +146,12 @@ async function main() {
       if (typeof edited.annotation==='string') edited.annotation=projectMarkup(edited.annotation,'unwrap-quotes')
     }
     assertRecord(edited)
-    const collisions=fs.readdirSync(path.join(content,'records'))
-      .filter(name=>name.endsWith('.json') && name!==path.basename(file))
-      .map(name=>readJson(path.join(content,'records',name)))
-      .filter(row=>(row.record_date??null)===(edited.record_date??null) && row.hidden===edited.hidden)
-    if (collisions.some(row=>row.within_day_order===edited.within_day_order)) {
-      if (action !== 'hide' && action !== 'unhide') throw Error('同一日期及可见范围已使用此编排序号')
-      edited.within_day_order=Math.max(...collisions.map(row=>row.within_day_order))+1
+    const collisions=sameDay(edited.record_date,edited.hidden)
+    // Use the saved event date and scope, which can differ from the initial draft.
+    const automatic = action==='new' && values.order===undefined && edited.within_day_order===order
+    if (automatic || collisions.some(row=>row.within_day_order===edited.within_day_order)) {
+      if (!automatic && action !== 'hide' && action !== 'unhide') throw Error('同一日期及可见范围已使用此编排序号')
+      edited.within_day_order=nextOrder(collisions)
       assertRecord(edited)
     }
     atomic(file,edited,before)
