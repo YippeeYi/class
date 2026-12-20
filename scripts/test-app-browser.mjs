@@ -164,7 +164,8 @@ const assertWrittenPageStart = async (page) => {
   })
   assert.ok(geometry.scrollY > 0 && Math.abs(geometry.content.top - geometry.topbar.bottom) < 1, 'pagination resets to the real sticky threshold, not the document top or the old depth')
   assert.ok(Math.abs(geometry.first.top - geometry.text.top) < 1, 'the new page starts at its first record')
-  const headerBottom = page.viewportSize().width >= 1024 ? geometry.controls.bottom : (geometry.image?.bottom ?? geometry.controls.bottom)
+  const sideBySide = geometry.image && geometry.image.right <= geometry.text.left
+  const headerBottom = sideBySide ? geometry.controls.bottom : (geometry.image?.bottom ?? geometry.controls.bottom)
   assert.ok(geometry.text.top >= headerBottom, 'the first record starts beneath the sticky header in the existing responsive layout')
   assert.ok(geometry.first.top < page.viewportSize().height, 'the new page visibly starts with its first record beneath the sticky region')
   return geometry.scrollY
@@ -182,12 +183,19 @@ const assertWrittenSticky = async (page) => {
     body.textContent = '长书面记录正文，用于检查连续滚动时页面选择和图片的整体吸顶。'.repeat(800)
     card.append(body)
   })
-  for (const [width, height] of [[320, 568], [390, 844], [768, 900], [1280, 900], [1280, 568]]) {
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [768, 900], [1280, 900], [1280, 568]]) {
     await beginWrittenScroll(page)
     await page.setViewportSize({ width, height })
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForTimeout(100)
     const frameTop = await page.locator('.written-record-frame').evaluate(frame => frame.getBoundingClientRect().top + scrollY)
+    const pageControls = await page.locator('.written-record-controls').evaluate(controls =>
+      [...controls.querySelectorAll('button')].map(button => {
+        const box = button.getBoundingClientRect()
+        return { y: box.y, width: box.width, height: box.height, clipped: button.scrollWidth > button.clientWidth + 1 }
+      }))
+    assert.equal(pageControls.length, 3)
+    assert.ok(pageControls.every(button => !button.clipped && button.width >= 40 && button.height >= 40 && Math.abs(button.y - pageControls[0].y) < 1), 'page turns and the directory share a row with full touch targets')
     let fixedTop
     let previousTextTop
     for (const distance of [100, 500, 1000]) {
@@ -203,7 +211,10 @@ const assertWrittenSticky = async (page) => {
       })
       assert.ok(Math.abs(geometry.sticky.top - geometry.topbar.bottom) < 1, 'the whole written frame top sticks below the existing site navigation')
       assert.ok(geometry.controls.bottom <= geometry.image.top + 1 && (geometry.image?.bottom ?? geometry.controls.bottom) <= height, 'page controls and the image keep their order and fit within the viewport')
-      if (width < 1024) {
+      if (width >= 1024 || width === 568) {
+        assert.ok(geometry.image.right <= geometry.text.left, 'wide and landscape readers keep the scan beside the text')
+        assert.ok(geometry.text.width >= 250 && geometry.image.width >= 118, 'both panes have readable widths')
+      } else {
         const lineHeight = await page.locator('.written-record-text').evaluate(text => parseFloat(getComputedStyle(text).lineHeight))
         assert.ok(height - (geometry.image?.bottom ?? geometry.controls.bottom) >= lineHeight * 3, 'single-column written mode leaves readable text below the sticky scan')
       }
@@ -739,8 +750,9 @@ try {
     await mobileJumpPanel.waitFor({ state: 'detached' })
   }
   await touch.locator('[data-slot="sidebar-trigger"]').click()
-  const mobileMenu = touch.locator('[data-mobile="true"] .app-sidebar-navigation')
+  const mobileMenu = touch.locator('[data-mobile="true"]:not([data-starting-style]) .app-sidebar-navigation')
   await mobileMenu.getByRole('link', { name: '记录', exact: true }).waitFor()
+  await mobileMenu.locator('.app-selection-indicator').waitFor({ state: 'visible' })
   assert.ok(await mobileMenu.evaluate(menu => {
     const active = menu.querySelector('[data-active]').getBoundingClientRect()
     const selection = menu.querySelector('.app-selection-indicator').getBoundingClientRect()

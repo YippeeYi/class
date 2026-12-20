@@ -27,6 +27,7 @@ export function PageHeading(props: {
 
   return (
     <>
+      {!showTitleInContent && <h1 className="sr-only">{title}</h1>}
       {(showTitleInContent || description) && (
         <header className={cn('max-w-3xl', compact ? 'mb-3' : 'mb-5', className)}>
           {showTitleInContent && eyebrow && (

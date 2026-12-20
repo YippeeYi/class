@@ -1723,6 +1723,7 @@ body .app-interactive-media:not(:disabled):active {
 }
 
 .app-topbar {
+  container: topbar / inline-size;
   background: color-mix(in oklch, var(--background) 94%, transparent);
   -webkit-backdrop-filter: blur(10px) saturate(1.04);
   backdrop-filter: blur(10px) saturate(1.04);
@@ -1843,7 +1844,7 @@ body
 
 [data-background]:not([data-background="default"])
   .app-main-surface
-  [data-slot="card"]:not([class*="bg-card/"]) {
+  [data-slot="card"]:not([class*="bg-card/"], .record-surface) {
   background-color: color-mix(in oklch, var(--card) 88%, transparent);
 }
 
@@ -2014,6 +2015,7 @@ body [data-slot="switch-thumb"] {
 .record-surface {
   --record-rest-border: var(--border);
   border: 1px solid var(--record-rest-border);
+  box-shadow: none;
   transition-property: background-color, border-color;
 }
 

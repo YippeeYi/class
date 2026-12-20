@@ -1,5 +1,5 @@
-import { BookMarked } from 'lucide-react'
-import { useRef } from 'react'
+import { BookMarked, BookOpen, Send } from 'lucide-react'
+import { type ReactNode, useRef } from 'react'
 import {
   Select,
   SelectContent,
@@ -14,7 +14,15 @@ import { filterProfanity } from '@/lib/profanity'
 import { recordYear, yearLabel } from '@/lib/record-stream'
 import type { RecordItem } from '@/types/domain'
 
-export function RecordSectionHeading({ records, index }: { records: RecordItem[]; index: number }) {
+export function RecordSectionHeading({
+  records,
+  index,
+  children,
+}: {
+  records: RecordItem[]
+  index: number
+  children?: ReactNode
+}) {
   const record = records[index]
   if (!record) return null
   const continuation = record.chapter === 'continuation'
@@ -24,20 +32,24 @@ export function RecordSectionHeading({ records, index }: { records: RecordItem[]
     (records[0]?.chapter === 'continuation') !== (records.at(-1)?.chapter === 'continuation')
   const newYear =
     continuation && (start || (previous && recordYear(previous) !== recordYear(record)))
-  if (!newYear && !(mixed && start)) return null
+  const volume = start && (mixed || continuation)
+  if (!newYear && !volume) return null
+  const Icon = continuation ? Send : BookOpen
   return (
-    <header className="record-section-heading grid gap-2">
-      {mixed && start && (
-        <div className="border-y py-4">
-          <h2 className="font-serif text-xl">{continuation ? '续篇' : '正篇'}</h2>
-          {continuation && (
+    <header className="record-section-heading">
+      {volume && (
+        <div className="record-volume">
+          <h2 className="font-heading">
+            <Icon className="size-5" aria-hidden="true" />
+            {continuation ? '续篇' : '正篇'}
+          </h2>
+          {continuation && mixed && (
             <p className="text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
           )}
+          {children}
         </div>
       )}
-      {newYear && (
-        <h3 className="text-sm text-muted-foreground">{yearLabel(recordYear(record))}</h3>
-      )}
+      {newYear && <h3 className="record-year font-heading">{yearLabel(recordYear(record))}</h3>}
     </header>
   )
 }
@@ -72,8 +84,9 @@ export function ContinuationOptions({
         <SelectItem
           key={record.id}
           value={written ? `continuation/${record.archiveId}` : record.id}
+          className="min-h-10 leading-6 [&>span]:min-w-0 [&>span]:shrink"
         >
-          <span className="whitespace-normal wrap-anywhere">
+          <span className="min-w-0 whitespace-normal wrap-anywhere">
             {digitalPageLabel(record, hideProfanity)}
           </span>
         </SelectItem>
@@ -93,26 +106,29 @@ export function ContinuationDirectory({
   const entries = records.filter((record) => record.chapter === 'continuation')
   if (!entries.length) return null
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <span className="text-sm text-muted-foreground">续篇 · {entries.length} 条</span>
-      <Select
-        value={null}
-        onValueChange={(value) => {
-          if (value && trigger.current) onJump(value, trigger.current)
-        }}
+    <Select
+      value={null}
+      onValueChange={(value) => {
+        if (value && trigger.current) onJump(value, trigger.current)
+      }}
+    >
+      <SelectTrigger
+        ref={trigger}
+        id="continuation-directory"
+        aria-label="续篇目录"
+        className="ml-auto min-h-10 shrink-0 bg-card"
       >
-        <SelectTrigger ref={trigger} id="continuation-directory" aria-label="续篇目录">
-          <BookMarked className="size-4" />
-          续篇目录
-        </SelectTrigger>
-        <SelectContent
-          align="end"
-          alignItemWithTrigger={false}
-          className="w-80 max-w-[calc(100vw-2rem)]"
-        >
-          <ContinuationOptions records={entries} />
-        </SelectContent>
-      </Select>
-    </div>
+        <BookMarked className="size-4" />
+        续篇目录{' '}
+        <span className="text-meta tabular-nums text-muted-foreground">{entries.length} 条</span>
+      </SelectTrigger>
+      <SelectContent
+        align="end"
+        alignItemWithTrigger={false}
+        className="w-80 max-w-[calc(100vw-2rem)]"
+      >
+        <ContinuationOptions records={entries} />
+      </SelectContent>
+    </Select>
   )
 }

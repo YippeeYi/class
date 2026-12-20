@@ -1,17 +1,17 @@
 .written-record-frame {
-  --written-sticky-background: var(--card);
-}
-
-[data-background]:not([data-background="default"]) .written-record-frame {
-  --written-sticky-background: color-mix(in oklch, var(--card) 88%, transparent);
+  border-block: 1px solid var(--rule);
 }
 
 .written-record-content {
   /* Leave reading space below the sticky image in the single-column layout. */
-  --written-image-space: calc((100svh - 5rem - var(--written-controls-height, 5rem)) * 0.75);
+  --written-image-space: min(
+    25rem,
+    calc((100svh - 5rem - var(--written-controls-height, 4rem)) * 0.54)
+  );
   display: grid;
   align-items: start;
-  row-gap: 1.25rem;
+  row-gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .written-record-content[data-sticky-page] {
@@ -31,35 +31,85 @@
 
 .written-record-controls {
   position: relative;
-  padding-top: var(--card-spacing);
-  padding-bottom: 1.25rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline: calc(-1 * var(--card-spacing));
+  padding: 0.75rem var(--card-spacing);
   pointer-events: auto;
+  background-color: var(--card);
+  border-bottom: 1px solid var(--border);
 }
 
-.written-record-controls::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0 calc(-1 * var(--card-spacing));
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background-color: var(--written-sticky-background);
-  box-shadow: 0 -1px color-mix(in oklch, var(--foreground) 10%, transparent);
-  content: "";
+.written-page-choice {
+  justify-self: center;
+  justify-content: center;
+  gap: 0.75rem;
+  max-width: 100%;
+  width: min(100%, 19rem);
+  height: auto;
+  min-height: 2.625rem;
+  color: var(--primary);
+  background: var(--background);
+  white-space: normal;
 }
-
+.written-page-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.125rem 0.75rem;
+}
+.written-page-turn {
+  min-width: 2.625rem;
+  min-height: 2.625rem;
+}
+@media (max-width: 39.999rem) {
+  .written-record-frame {
+    --card-spacing: 0.625rem;
+  }
+  .written-page-turn {
+    padding-inline: 0.5rem;
+  }
+  .written-page-choice,
+  .written-page-caption {
+    gap: 0.25rem;
+  }
+}
+.written-record-text {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.written-record-text .record-surface {
+  padding-inline: clamp(0.5rem, 2cqi, 1.25rem);
+}
+.written-crossing {
+  border-block: 1px solid var(--border);
+  padding: 0.25rem 0.5rem;
+  color: var(--muted-foreground);
+  background: var(--background);
+}
+.written-imprint {
+  padding: 1.5rem 2% 1rem;
+  border-bottom: 1px solid var(--border);
+}
 .written-record-image {
   pointer-events: auto;
-  background-color: var(--written-sticky-background);
+  padding-top: 0.75rem;
+  background-color: var(--card);
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px), (min-width: 34rem) and (min-aspect-ratio: 3 / 2) and (max-height: 32rem) {
   .written-record-content,
   .written-record-sticky {
-    grid-template-columns: minmax(20rem, 42%) minmax(0, 1fr);
+    grid-template-columns: min(42%, 50svh) minmax(0, 1fr);
     column-gap: 1.25rem;
   }
 
   .written-record-content {
-    --written-image-space: calc(100svh - 5rem - var(--written-controls-height, 5rem));
+    --written-image-space: calc(100svh - 6rem - var(--written-controls-height, 4rem));
     grid-template-rows: var(--written-controls-height) auto;
     row-gap: 0;
   }
@@ -80,4 +130,7 @@
 
 .written-record-content[data-digital] .written-record-text {
   grid-column: 1 / -1;
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
 }

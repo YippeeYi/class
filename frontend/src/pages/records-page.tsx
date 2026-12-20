@@ -13,7 +13,7 @@ import {
 } from '@/components/archive/record-filters'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
@@ -695,9 +695,11 @@ export function RecordsPage() {
     />
   ) : undefined
   return (
-    <div>
+    <div className={view === 'list' ? 'record-index' : 'record-book'}>
       <PageHeading
         title="记录"
+        compact
+        className="record-index-actions"
         actions={
           hidden ? (
             <RecordViewControls
@@ -710,18 +712,28 @@ export function RecordsPage() {
               onRecordOrderChange={setRecordOrder}
             />
           ) : (
-            <RecordOrderToggle value={recordOrder} onValueChange={setRecordOrder} />
+            <>
+              {!loading && !recordsResource.error && (
+                <span className="text-sm text-muted-foreground tabular-nums" role="status">
+                  {filtered.length} 条记录
+                </span>
+              )}
+              <RecordOrderToggle value={recordOrder} onValueChange={setRecordOrder} />
+            </>
           )
         }
       />
       {hidden && (
-        <Alert className="mb-5">
+        <Alert className="record-scope mb-4">
           <Eye />
           <AlertTitle>隐藏记录模式</AlertTitle>
-          <AlertDescription className="flex items-center justify-between gap-3">
+          <AlertDescription>
             显示全部记录（含隐藏内容）；退出或刷新后恢复未隐藏记录。
+          </AlertDescription>
+          <AlertAction className="top-1/2 -translate-y-1/2">
             <Button
-              size="xs"
+              size="sm"
+              className="min-h-9 shrink-0"
               variant="outline"
               onClick={() => {
                 changeScope(false)
@@ -731,7 +743,7 @@ export function RecordsPage() {
             >
               退出
             </Button>
-          </AlertDescription>
+          </AlertAction>
         </Alert>
       )}
       {jumpError && (
@@ -754,17 +766,18 @@ export function RecordsPage() {
           setPageKey('')
         }}
       />
-      {!loading && !recordsResource.error && view === 'list' && (
-        <ContinuationDirectory records={filtered} onJump={navigateToRecord} />
-      )}
       {loading && <PageSkeleton rows={5} />}
       {recordsResource.error && <ErrorState title="记录加载失败" onRetry={recordsResource.retry} />}
       {!loading && !recordsResource.error && view === 'list' && (
-        <div className="grid gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+        <div className="record-register motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
           {filtered.length ? (
             filtered.map((record, index) => (
               <Fragment key={recordStableKey(record)}>
-                <RecordSectionHeading records={filtered} index={index} />
+                <RecordSectionHeading records={filtered} index={index}>
+                  {index === 0 && (
+                    <ContinuationDirectory records={filtered} onJump={navigateToRecord} />
+                  )}
+                </RecordSectionHeading>
                 <RecordCard
                   record={record}
                   onRecordReference={navigateToRecord}

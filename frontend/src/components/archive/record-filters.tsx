@@ -1,10 +1,9 @@
-import { Search, X } from 'lucide-react'
+import { BookOpen, Search, Send, X } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { FilterToggle } from '@/components/archive/filter-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -19,6 +18,7 @@ import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { recordChapter, yearLabel } from '@/lib/record-stream'
 import type { RecordItem } from '@/types/domain'
+import '@/features/records/reading.css'
 
 export type RecordCriteria = {
   chapter?: string
@@ -42,8 +42,8 @@ export const EMPTY_RECORD_CRITERIA: RecordCriteria = {
 
 const chapters = [
   { value: 'all', label: '全部篇章' },
-  { value: 'main', label: '正篇' },
-  { value: 'continuation', label: '续篇' },
+  { value: 'main', label: '正篇', icon: BookOpen },
+  { value: 'continuation', label: '续篇', icon: Send },
 ] as const
 
 function dateFields(record: RecordItem) {
@@ -149,8 +149,8 @@ export function RecordFilters({
   const update = (patch: Partial<RecordCriteria>) => onChange({ ...value, ...patch })
 
   return (
-    <Card className="mb-6 gap-0 bg-card/90 py-0">
-      <CardContent className="flex flex-col gap-3 p-4">
+    <section aria-label="筛选记录" className="record-filters">
+      <div className="record-filter-bar">
         <Tabs
           value={value.chapter || 'all'}
           onValueChange={(next) => {
@@ -169,19 +169,25 @@ export function RecordFilters({
             update(compatible ? { chapter } : { chapter, year: '', month: '', day: '' })
           }}
         >
-          <SegmentedTabsList value={value.chapter || 'all'} items={chapters} ariaLabel="篇章" />
+          <SegmentedTabsList
+            value={value.chapter || 'all'}
+            items={chapters}
+            ariaLabel="篇章"
+            className="w-full"
+            triggerClassName="min-h-8.5 px-2"
+          />
         </Tabs>
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="pl-9"
+            className="h-10 bg-card pl-9 text-base"
             value={value.query}
             onChange={(event) => update({ query: event.target.value })}
             placeholder="搜索记录正文或标题"
             aria-label="搜索记录正文或标题"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="record-date-selects">
           {(
             [
               ['year', '全部年份', years, '年'],
@@ -194,21 +200,28 @@ export function RecordFilters({
               value={value[field] || '__all__'}
               onValueChange={(next) => update({ [field]: next === '__all__' ? '' : next || '' })}
             >
-              <SelectTrigger aria-label={String(allLabel)} className="w-36 bg-background/85">
+              <SelectTrigger
+                aria-label={String(allLabel)}
+                className="min-h-10 w-full min-w-0 bg-card"
+              >
                 <SelectValue>
                   {value[field] ? dateLabel(value[field], suffix) : allLabel}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
-                <SelectItem value="__all__">{String(allLabel)}</SelectItem>
+                <SelectItem value="__all__" className="min-h-10">
+                  {String(allLabel)}
+                </SelectItem>
                 {options.map((option) => (
-                  <SelectItem value={option} key={option}>
+                  <SelectItem value={option} key={option} className="min-h-10">
                     {dateLabel(option, suffix)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           ))}
+        </div>
+        <div className="record-filter-actions">
           <FilterToggle
             pressed={value.important}
             onPressedChange={(pressed) => update({ important: pressed })}
@@ -228,7 +241,7 @@ export function RecordFilters({
             </Button>
           )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }

@@ -1,3 +1,4 @@
+import { BookMarked, ChevronLeft, ChevronRight, Maximize2, Send } from 'lucide-react'
 import {
   Fragment,
   type ReactNode,
@@ -13,16 +14,11 @@ import './written-record-pages.css'
 
 import { EmptyState } from '@/components/archive/async-state'
 import { ImageViewer } from '@/components/archive/image-viewer'
+import { mediaAffordanceClassName } from '@/components/archive/interaction'
 import { RecordCard } from '@/components/archive/record-card'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { ContinuationOptions, digitalPageLabel } from '@/features/records/record-directory'
@@ -221,7 +217,7 @@ export function WrittenRecordPages({
   const nextPath = visiblePages[safeIndex + 1]?.imagePath || ''
 
   return (
-    <Card className="written-record-frame overflow-visible pt-0">
+    <Card className="written-record-frame overflow-visible rounded-none pt-0 ring-0">
       <CardContent
         ref={contentRef}
         role="region"
@@ -249,68 +245,76 @@ export function WrittenRecordPages({
       >
         {page.imagePath && <PageImagePreloader previousPath={previousPath} nextPath={nextPath} />}
         <div ref={stickyRef} className="written-record-sticky">
-          <div
-            ref={controlsRef}
-            className="written-record-controls grid grid-cols-2 items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3"
-          >
+          <div ref={controlsRef} className="written-record-controls">
             <Button
               variant="outline"
-              className="order-2 w-full sm:order-1 sm:w-auto"
+              className="written-page-turn"
               disabled={safeIndex <= 0}
               onClick={() => changePage(safeIndex - 1)}
             >
-              上一页
+              <ChevronLeft aria-hidden="true" />
+              <span className="max-sm:sr-only">上一页</span>
             </Button>
-            <div className="order-1 col-span-2 flex min-w-0 flex-wrap items-center justify-center gap-2 sm:order-2 sm:col-span-1">
-              <strong
-                className="text-center text-sm leading-5"
-                aria-live="polite"
-                aria-atomic="true"
+            <Select
+              value={page.page}
+              onOpenChangeComplete={(open) => {
+                if (!open) {
+                  schedulePageReset.current?.()
+                }
+              }}
+              onValueChange={(value) => {
+                const nextIndex = visiblePages.findIndex((item) => item.page === value)
+                if (nextIndex >= 0) changePage(nextIndex)
+              }}
+            >
+              <SelectTrigger
+                aria-label="跳转书面页"
+                aria-describedby="written-page-caption"
+                title={pageOption(page.page)}
+                className="written-page-choice"
               >
-                {pageCaption(page.page)} · {safeIndex + 1}/{visiblePages.length}
-              </strong>
-              <Select
-                value={page.page}
-                onOpenChangeComplete={(open) => {
-                  if (!open) {
-                    schedulePageReset.current?.()
-                  }
-                }}
-                onValueChange={(value) => {
-                  const nextIndex = visiblePages.findIndex((item) => item.page === value)
-                  if (nextIndex >= 0) changePage(nextIndex)
-                }}
-              >
-                <SelectTrigger size="sm" aria-label="跳转书面页" className="w-28 bg-background/85">
-                  <SelectValue className="min-w-0 truncate">
-                    {(value) => pageOption(String(value || ''))}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent
-                  align="start"
-                  alignItemWithTrigger={false}
-                  className="w-80 max-w-[calc(100vw-2rem)]"
+                <BookMarked className="max-sm:hidden" aria-hidden="true" />
+                <span
+                  className="written-page-caption"
+                  id="written-page-caption"
+                  aria-live="polite"
+                  aria-atomic="true"
                 >
-                  {visiblePages
-                    .filter((item) => !item.page.startsWith('continuation/'))
-                    .map((item) => (
-                      <SelectItem key={item.page} value={item.page}>
-                        <span className="whitespace-normal wrap-anywhere">
-                          {pageOption(item.page)}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  <ContinuationOptions records={continuation} written />
-                </SelectContent>
-              </Select>
-            </div>
+                  <strong>{pageCaption(page.page)}</strong>{' '}
+                  <span className="whitespace-nowrap text-meta tabular-nums text-muted-foreground">
+                    {safeIndex + 1} / {visiblePages.length}
+                  </span>
+                </span>
+              </SelectTrigger>
+              <SelectContent
+                align="center"
+                alignItemWithTrigger={false}
+                className="w-80 max-w-[calc(100vw-2rem)]"
+              >
+                {visiblePages
+                  .filter((item) => !item.page.startsWith('continuation/'))
+                  .map((item) => (
+                    <SelectItem
+                      key={item.page}
+                      value={item.page}
+                      className="min-h-10 [&>span]:min-w-0 [&>span]:shrink"
+                    >
+                      <span className="whitespace-normal wrap-anywhere">
+                        {pageOption(item.page)}
+                      </span>
+                    </SelectItem>
+                  ))}
+                <ContinuationOptions records={continuation} written />
+              </SelectContent>
+            </Select>
             <Button
               variant="outline"
-              className="order-3 w-full sm:w-auto"
+              className="written-page-turn"
               disabled={safeIndex >= visiblePages.length - 1}
               onClick={() => changePage(safeIndex + 1)}
             >
-              下一页
+              <span className="max-sm:sr-only">下一页</span>
+              <ChevronRight aria-hidden="true" />
             </Button>
           </div>
           {page.imagePath && (
@@ -321,11 +325,14 @@ export function WrittenRecordPages({
         </div>
         <div
           key={page.page}
-          className="written-record-text grid content-start gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
+          className="written-record-text grid content-start motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
         >
           {currentEntry && (
-            <header className="border-b py-6">
-              <h2 className="font-serif text-2xl">续篇 · {yearLabel(recordYear(currentEntry))}</h2>
+            <header className="written-imprint">
+              <h2 className="flex items-center gap-3 font-heading text-xl font-semibold tracking-wide text-primary">
+                <Send className="size-5" aria-hidden="true" />
+                续篇 · {yearLabel(recordYear(currentEntry))}
+              </h2>
               {safeIndex > 0 && !visiblePages[safeIndex - 1]?.page.startsWith('continuation/') && (
                 <p className="mt-2 text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
               )}
@@ -359,7 +366,7 @@ export function WrittenRecordPages({
                 />
                 {positions.length > 1 && (
                   <nav
-                    className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground"
+                    className="written-crossing flex flex-wrap items-center gap-1 text-sm text-muted-foreground"
                     aria-label="跨页原件"
                   >
                     接续于
@@ -367,6 +374,7 @@ export function WrittenRecordPages({
                       <Button
                         key={position}
                         size="sm"
+                        className="min-h-10"
                         variant="link"
                         onClick={() => changePage(position)}
                       >
@@ -461,10 +469,16 @@ function SignedPageImage({ path, page }: { path: string; page: string }) {
         <Button
           type="button"
           variant="ghost"
-          className="h-auto w-full overflow-hidden rounded-lg border border-border/70 bg-transparent p-0 shadow-none group app-interactive-surface app-interactive-media"
+          className="relative h-auto w-full overflow-hidden rounded-sm border border-border/70 bg-transparent p-0 shadow-none group app-interactive-surface app-interactive-media"
           aria-label={`查看手写记录第 ${page} 页大图`}
         >
           {preview}
+          <span
+            aria-hidden="true"
+            className={`${mediaAffordanceClassName} absolute right-2 bottom-2 grid size-8 place-items-center rounded-md border bg-card/95 text-card-foreground`}
+          >
+            <Maximize2 />
+          </span>
         </Button>
       }
     />

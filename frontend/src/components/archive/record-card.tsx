@@ -1,6 +1,7 @@
 import {
   BookOpenText,
-  CalendarDays,
+  Check,
+  CircleAlert,
   Clock,
   Link as LinkIcon,
   Paperclip,
@@ -51,7 +52,7 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
       <Button
         variant="outline"
         size="sm"
-        className="h-auto min-h-8 min-w-0 whitespace-normal wrap-anywhere"
+        className="h-auto min-h-10 min-w-0 whitespace-normal wrap-anywhere"
         disabled={loading}
         aria-busy={loading || undefined}
         onClick={open}
@@ -97,22 +98,18 @@ export const RecordCard = memo(function RecordCard({
   }
 
   return (
-    <Collapsible className="relative min-w-0">
+    <Collapsible className="record-entry relative min-w-0">
       <Card
         id={anchor}
         tabIndex={-1}
         className="record-surface group/record scroll-mt-24 gap-0 py-0"
       >
-        <CardHeader className="border-b border-border/60 pt-3 !pb-3">
-          {record.title && <h3 className="min-w-0 font-semibold wrap-anywhere">{record.title}</h3>}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-meta leading-5 text-muted-foreground">
-            {record.importance === 'important' && <Badge variant="default">重要</Badge>}
-            {record.hidden && <Badge variant="outline">私藏</Badge>}
+        <CardHeader className="record-head">
+          <div className="record-dateline">
             {typeLabel && <Badge variant="secondary">{typeLabel}</Badge>}
             {record.date && (
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays className="size-3.5" />
-                {record.date}
+              <span className="record-date">
+                <time dateTime={record.date}>{record.date}</time>
                 {record.date.length === 4
                   ? ' · 月日待考'
                   : record.date.length === 7
@@ -120,87 +117,106 @@ export const RecordCard = memo(function RecordCard({
                     : ''}
               </span>
             )}
-            {!record.date && record.archiveId && !record.recordType && <span>日期待考</span>}
-            {record.time && (
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="size-3.5" />
-                {record.time}
-              </span>
+            {!record.date && record.archiveId && !record.recordType && (
+              <span className="record-date">日期待考</span>
             )}
-            {record.author && (
-              <Link
-                to={`/person?id=${encodeURIComponent(record.author)}`}
-                className={`${textLinkClassName} inline-flex items-center gap-1.5`}
-              >
-                <UserRound className="size-3.5" />
-                {record.author}
-              </Link>
-            )}
-            {(annotation ||
-              record.attachments.length > 0 ||
-              showSourceAction ||
-              record.archiveId) && (
-              <span className="ml-auto inline-flex max-w-full flex-wrap items-center gap-1.5">
-                {annotation && (
-                  <RecordAnnotation
-                    annotation={annotation}
-                    label={recordDisplayTitle(record)}
-                    onRecordReference={onRecordReference}
-                  />
-                )}
-                {record.attachments.length > 0 && (
-                  <CollapsibleTrigger
-                    render={
-                      <Button variant="ghost" size="xs">
-                        <Paperclip data-icon="inline-start" />
-                        附件 {record.attachments.length}
-                      </Button>
-                    }
-                  />
-                )}
-                {record.archiveId && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="复制记录链接"
-                    onClick={copyLink}
-                  >
-                    <LinkIcon className="size-4" />
-                  </Button>
-                )}
-                {copyStatus && (
-                  <span role="status" className="sr-only">
-                    {copyStatus}
-                  </span>
-                )}
-                {showSourceAction && onSourceAction && (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`${digital ? '阅读数字书页' : '在书面记录中查看'}${recordDisplayTitle(record)}`}
-                          className="record-source-action text-muted-foreground"
-                          onClick={(event) => onSourceAction(record, event.currentTarget)}
-                        />
-                      }
-                    >
-                      <BookOpenText className="size-4" />
-                    </TooltipTrigger>
-                    <TooltipContent>{digital ? '阅读数字书页' : '跳转到原记录'}</TooltipContent>
-                  </Tooltip>
-                )}
-              </span>
-            )}
+            {record.importance === 'important' && <Badge variant="default">重要</Badge>}
+            {record.hidden && <Badge variant="outline">私藏</Badge>}
           </div>
+          {(record.author || record.time) && (
+            <div className="record-attribution">
+              {record.time && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="size-3.5" />
+                  {record.time}
+                </span>
+              )}
+              {record.author && (
+                <Link
+                  to={`/person?id=${encodeURIComponent(record.author)}`}
+                  className={`${textLinkClassName} inline-flex min-w-0 items-center gap-1.5 wrap-anywhere`}
+                >
+                  <UserRound className="size-3.5 shrink-0" />
+                  {record.author}
+                </Link>
+              )}
+            </div>
+          )}
+          {(annotation ||
+            record.attachments.length > 0 ||
+            showSourceAction ||
+            record.archiveId) && (
+            <span className="record-actions">
+              {annotation && (
+                <RecordAnnotation
+                  annotation={annotation}
+                  label={recordDisplayTitle(record)}
+                  onRecordReference={onRecordReference}
+                />
+              )}
+              {record.attachments.length > 0 && (
+                <CollapsibleTrigger
+                  render={
+                    <Button variant="ghost" size="xs">
+                      <Paperclip data-icon="inline-start" />
+                      附件 {record.attachments.length}
+                    </Button>
+                  }
+                />
+              )}
+              {record.archiveId && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="复制记录链接"
+                  title={copyStatus || '复制记录链接'}
+                  onClick={copyLink}
+                  onBlur={() => setCopyStatus('')}
+                >
+                  {copyStatus === '已复制链接' ? (
+                    <Check className="size-4 text-primary" />
+                  ) : copyStatus ? (
+                    <CircleAlert className="size-4 text-destructive" />
+                  ) : (
+                    <LinkIcon className="size-4" />
+                  )}
+                </Button>
+              )}
+              {copyStatus && (
+                <span role="status" className="sr-only">
+                  {copyStatus}
+                </span>
+              )}
+              {showSourceAction && onSourceAction && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`${digital ? '阅读数字书页' : '在书面记录中查看'}${recordDisplayTitle(record)}`}
+                        className="record-source-action text-muted-foreground"
+                        onClick={(event) => onSourceAction(record, event.currentTarget)}
+                      />
+                    }
+                  >
+                    <BookOpenText className="size-4" />
+                  </TooltipTrigger>
+                  <TooltipContent>{digital ? '阅读数字书页' : '跳转到原记录'}</TooltipContent>
+                </Tooltip>
+              )}
+            </span>
+          )}
         </CardHeader>
-        <CardContent className="py-3">
+        <CardContent className="record-body">
+          {record.title && (
+            <h3 className="record-title font-heading wrap-anywhere">{record.title}</h3>
+          )}
           <MarkupContent content={record.content} onRecordReference={onRecordReference} />
           {(record.writtenDate || record.sourceNote) && (
-            <div className="mt-3 border-t pt-2 text-sm text-muted-foreground">
+            <div className="mt-3 border-t pt-2 text-sm leading-6 wrap-anywhere text-muted-foreground">
               {record.writtenDate && <p>编写于 {record.writtenDate}</p>}
               {record.sourceNote && <p>{record.sourceNote}</p>}
             </div>
