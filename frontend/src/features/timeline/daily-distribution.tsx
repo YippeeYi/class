@@ -7,11 +7,11 @@ import { buildPieSectorPaths } from '@/lib/stats'
 import type { RecordItem } from '@/types/domain'
 
 const dailyAuthorPalette = [
-  '#3978d4',
-  '#e56b36',
-  '#2ca46f',
-  '#d84f91',
-  '#16a6b6',
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
   '#d94b4b',
   '#7b61d1',
   '#d5a51f',

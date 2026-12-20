@@ -543,17 +543,47 @@ try {
     assert.equal(await page.getByText('页面发生意外错误', { exact: true }).count(), 0, route)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, route)
     if (route === 'timeline') {
-      const summary = page.locator('main section.mb-4.grid.gap-3').first()
-      const cards = summary.locator(':scope > [data-slot="card"]')
+      const summary = page.locator('main section[aria-label="篇章统计摘要"]')
+      const cards = summary.locator(':scope > article')
       await cards.first().waitFor()
       assert.equal(await cards.count(), 5)
-      for (const width of [1280, 1440, 1024, 390]) {
+      for (const width of [1280, 1440, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 })
         const rows = await cards.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
-        assert.equal(rows.slice(0, width >= 1280 ? 5 : width >= 1024 ? 3 : 1).every((top) => Math.abs(top - rows[0]) <= 1), true, `${width}px summary cards use the expected first row`)
+        const first = width >= 1024 ? 5 : 2
+        assert.equal(rows.filter((top) => Math.abs(top - rows[0]) <= 1).length, first, `${width}px summary first row`)
+        if (first < 5) assert.ok(rows.slice(first).every((top) => Math.abs(top - rows[first]) <= 1), `${width}px summary second row`)
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, `${width}px timeline has no horizontal overflow`)
       }
+      for (const [name, id] of [['跳到年度统计', 'timeline-year'], ['跳到月度统计', 'timeline-month'], ['每日分布', 'timeline-daily']]) {
+        await page.getByRole('button', { name, exact: true }).press('Enter')
+        await page.waitForFunction((id) => {
+          const target = document.activeElement
+          const top = target.getBoundingClientRect().top
+          return target.id === id && top >= 60 && top < innerHeight
+        }, id)
+      }
       await page.setViewportSize({ width: 1280, height: 900 })
+      const average = page.getByText('平均每条字数', { exact: true }).locator('..').locator('strong')
+      const count = Number(await summary.locator('strong').first().innerText())
+      const initialAverage = Number(await average.innerText())
+      await page.getByRole('tab', { name: '记录字数', exact: true }).click()
+      await summary.getByText('档案总字数', { exact: true }).waitFor()
+      const characters = Number(await summary.locator('strong').first().innerText())
+      assert.ok(characters > count)
+      assert.equal(initialAverage, Math.round(characters / count), 'count mode also shows the average length of a record')
+      assert.equal(Number(await average.innerText()), initialAverage, 'average length does not change with chart units')
+      const sectors = page.locator('main svg[aria-label="记录人占比"] path[tabindex="0"]')
+      assert.equal(await sectors.count(), 3)
+      await page.mouse.move(1, 1)
+      await sectors.first().focus()
+      const tooltip = page.getByText('占比', { exact: true })
+      await tooltip.waitFor()
+      assert.ok(await sectors.first().evaluate((el) => document.activeElement === el), 'updating the pie does not steal focus')
+      await page.keyboard.press('Tab')
+      await tooltip.waitFor({ state: 'detached' })
+      assert.ok(await page.getByRole('list', { name: '记录人占比图例' }).first().locator('button').first().evaluate((el) => document.activeElement === el))
+      assert.equal(await page.locator('main .share-ring path[id]').count(), 0, 'an author does not introduce duplicate element IDs')
     }
   }
   await page.goto(origin + 'search?q=正文')

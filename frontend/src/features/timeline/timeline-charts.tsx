@@ -1,8 +1,10 @@
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 
+import { EmptyState } from '@/components/archive/async-state'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   type ChartConfig,
   ChartContainer,
@@ -11,20 +13,12 @@ import {
 } from '@/components/ui/chart'
 import { countTimelineBy as countBy, type TimelineMetric } from '@/features/timeline/timeline-model'
 import { usePersistentHighlight } from '@/hooks/use-persistent-highlight'
+import { buildPieSectorPaths } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 import type { RecordItem } from '@/types/domain'
 
-const chartConfig = { value: { label: '数量', color: 'var(--chart-1)' } } satisfies ChartConfig
 const chartTooltipClassName =
   'w-40 min-w-40 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-fast)'
-const pieColors = [
-  'var(--chart-1)',
-  'var(--chart-2)',
-  'var(--chart-3)',
-  'var(--chart-4)',
-  'var(--chart-5)',
-  'var(--muted-foreground)',
-]
 
 type AuthorPieDatum = {
   id: string
@@ -35,12 +29,12 @@ type AuthorPieDatum = {
 
 function authorPieMiddleAngles(data: AuthorPieDatum[]) {
   const total = data.reduce((sum, item) => sum + item.value, 0)
-  let cursor = 0
+  let cursor = -90
   return new Map(
     data.map((item) => {
       const span = total ? (item.value / total) * 360 : 0
-      const middle = cursor - span / 2
-      cursor -= span
+      const middle = cursor + span / 2
+      cursor += span
       return [item.id, middle]
     }),
   )
@@ -120,12 +114,15 @@ function AuthorPieTooltip({
   useLayoutEffect(() => {
     const update = () => {
       if (!chartRef.current || !tooltipRef.current) return
+      const chart = chartRef.current.getBoundingClientRect()
       setPosition(
-        choosePieTooltipPosition(
-          chartRef.current.getBoundingClientRect(),
-          tooltipRef.current.getBoundingClientRect(),
-          middleAngle,
-        ),
+        chart.bottom <= 0 || chart.top >= window.innerHeight
+          ? null
+          : choosePieTooltipPosition(
+              chart,
+              tooltipRef.current.getBoundingClientRect(),
+              middleAngle,
+            ),
       )
     }
     update()
@@ -174,7 +171,7 @@ function AuthorPieTooltip({
                 className="size-2.5 shrink-0 rounded-sm"
                 style={{ backgroundColor: datum.color }}
               />
-              <span className="truncate">{datum.name}</span>
+              <span className="line-clamp-3 wrap-anywhere">{datum.name}</span>
             </div>
             <div className="flex items-center justify-between gap-3">
               <span className="text-muted-foreground">
@@ -200,6 +197,7 @@ export function buildAuthorPie(
   records: RecordItem[],
   metric: TimelineMetric,
   knownPeople: Map<string, string>,
+  colors: ReadonlyMap<string, string>,
 ) {
   const sorted = [
     ...countBy(records, (record) => [record.author || 'unknown'], metric).entries(),
@@ -207,22 +205,45 @@ export function buildAuthorPie(
   const entries = sorted.slice(0, 5)
   const remaining = sorted.slice(5).reduce((sum, [, value]) => sum + value, 0)
   if (remaining) entries.push(['__other__', remaining])
-  const config = Object.fromEntries(
-    entries.map(([id], index) => [
-      id,
-      {
-        label: id === '__other__' ? '其他' : knownPeople.get(id) || id,
-        color: pieColors[index] || 'var(--muted-foreground)',
-      },
-    ]),
-  ) as ChartConfig
-  const data: AuthorPieDatum[] = entries.map(([id, value], index) => ({
+  const data: AuthorPieDatum[] = entries.map(([id, value]) => ({
     id,
     name: id === '__other__' ? '其他' : knownPeople.get(id) || id,
     value,
-    color: pieColors[index] || 'var(--muted-foreground)',
+    color: colors.get(id) || 'var(--muted-foreground)',
   }))
+  const config = Object.fromEntries(
+    data.map((item, index) => [`author${index}`, { label: item.name, color: item.color }]),
+  ) satisfies ChartConfig
   return { config, data, totalAuthors: sorted.length }
+}
+
+export function AuthorDistributionChartPanel({
+  scope,
+  pie,
+  unit,
+  empty,
+}: {
+  scope: string
+  pie: ReturnType<typeof buildAuthorPie>
+  unit: string
+  empty: string
+}) {
+  return (
+    <Card className="timeline-panel timeline-authors">
+      <CardHeader>
+        <CardTitle>
+          {scope}记录人占比 · {unit === '条' ? '条数' : '字数'}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {pie.data.length ? (
+          <AuthorDistributionChart data={pie.data} config={pie.config} unit={unit} />
+        ) : (
+          <EmptyState title={empty} />
+        )}
+      </CardContent>
+    </Card>
+  )
 }
 
 export function AuthorDistributionChart({
@@ -239,61 +260,61 @@ export function AuthorDistributionChart({
   const [hoveredSectorId, setHoveredSectorId] = useState<string | null>(null)
   const chartRef = useRef<HTMLDivElement>(null)
   const total = data.reduce((sum, item) => sum + item.value, 0)
+  const paths = useMemo(
+    () => new Map(buildPieSectorPaths(data).map((sector) => [sector.id, sector.path])),
+    [data],
+  )
   const middleAngles = useMemo(() => authorPieMiddleAngles(data), [data])
-  const hoveredDatum = data.find((item) => item.id === hoveredSectorId) || null
+  const hoveredDatum = data.find((item) => item.id === hoveredSectorId && item.id === activeId)
   const resolvedActiveId = data.some((item) => item.id === activeId) ? activeId : null
 
   return (
-    <div className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-2.5 sm:grid-cols-[9.25rem_minmax(0,1fr)] sm:gap-[1.125rem]">
-      <div ref={chartRef} className="relative mx-auto size-[6.75rem] sm:size-[8.75rem]">
+    <div className="timeline-share grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-2.5 sm:grid-cols-[9.25rem_minmax(0,1fr)] sm:gap-[1.125rem]">
+      <div ref={chartRef} className="share-ring relative mx-auto size-[6.75rem] sm:size-[8.75rem]">
         <ChartContainer
           config={config}
           className="relative z-10 aspect-square size-full"
+          onPointerOver={(event) => {
+            const id = event.target instanceof SVGPathElement && event.target.dataset.sector
+            if (id) {
+              activatePointer(id)
+              setHoveredSectorId(id)
+            }
+          }}
+          onFocus={(event) => {
+            const id = event.target instanceof SVGPathElement && event.target.dataset.sector
+            if (id) {
+              activateFocus(id)
+              setHoveredSectorId(id)
+            }
+          }}
           onPointerLeave={() => {
             clearPointer()
             setHoveredSectorId(null)
           }}
           onBlur={clearFocusWhenLeaving}
         >
-          <PieChart>
-            <Pie
-              data={data}
-              dataKey="value"
-              nameKey="name"
-              innerRadius="59%"
-              outerRadius="95%"
-              cx="50%"
-              cy="50%"
-              paddingAngle={2}
-              strokeWidth={2}
-              isAnimationActive={false}
-            >
-              {data.map((item) => {
-                const subdued = resolvedActiveId !== null && resolvedActiveId !== item.id
-                return (
-                  <Cell
-                    key={item.id}
-                    fill={item.color}
-                    opacity={subdued ? 0.3 : 1}
-                    stroke="var(--background)"
-                    strokeWidth={resolvedActiveId === item.id ? 4 : 2}
-                    tabIndex={0}
-                    role="img"
-                    aria-label={`${item.name}：${item.value.toLocaleString()} ${unit}`}
-                    className="cursor-default outline-none transition-[opacity,stroke-width] duration-(--interaction-duration-standard) focus-visible:opacity-100"
-                    onPointerEnter={() => {
-                      activatePointer(item.id)
-                      setHoveredSectorId(item.id)
-                    }}
-                    onFocus={() => {
-                      activateFocus(item.id)
-                      setHoveredSectorId(item.id)
-                    }}
-                  />
-                )
-              })}
-            </Pie>
-          </PieChart>
+          <svg viewBox="0 0 40 40" aria-label="记录人占比" className="absolute inset-0 size-full">
+            {data.map((item) => {
+              const path = paths.get(item.id)
+              if (!path) return null
+              return (
+                <path
+                  key={item.id}
+                  d={path}
+                  fill={item.color}
+                  opacity={resolvedActiveId && resolvedActiveId !== item.id ? 0.3 : 1}
+                  stroke="var(--card)"
+                  strokeWidth={resolvedActiveId === item.id ? 1.1 : 0.7}
+                  data-sector={item.id}
+                  tabIndex={0}
+                  aria-label={`${item.name}：${item.value.toLocaleString()} ${unit}，占比 ${Math.round((item.value / total) * 100)}%`}
+                  className="cursor-default outline-none transition-[opacity,stroke-width] duration-(--interaction-duration-standard) focus-visible:stroke-foreground"
+                />
+              )
+            })}
+            <circle cx="50%" cy="50%" r="12" fill="var(--card)" />
+          </svg>
           {hoveredDatum && (
             <AuthorPieTooltip
               chartRef={chartRef}
@@ -305,13 +326,13 @@ export function AuthorDistributionChart({
           )}
         </ChartContainer>
         <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center text-center">
-          <strong className="font-heading text-xl leading-none tabular-nums">
+          <strong className="share-total font-heading text-xl leading-none tabular-nums">
             {total.toLocaleString()}
           </strong>
         </div>
       </div>
       <ul
-        className="grid min-w-0 list-none gap-1"
+        className="share-legend grid min-w-0 list-none gap-1"
         aria-label="记录人占比图例"
         onPointerLeave={clearPointer}
         onBlur={clearFocusWhenLeaving}
@@ -325,10 +346,11 @@ export function AuthorDistributionChart({
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  'h-auto w-full justify-between gap-3 px-2 py-1.5 text-meta',
+                  'h-auto min-h-9 w-full justify-between gap-2 px-2 py-1.5 text-meta whitespace-normal',
                   'aria-pressed:bg-muted aria-pressed:text-foreground dark:aria-pressed:bg-muted/50',
                 )}
                 aria-pressed={resolvedActiveId === item.id}
+                onClick={(event) => event.currentTarget.focus({ preventScroll: true })}
                 onPointerEnter={() => {
                   activatePointer(item.id)
                   setHoveredSectorId(null)
@@ -344,9 +366,9 @@ export function AuthorDistributionChart({
                     className="size-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: item.color }}
                   />
-                  <span className="truncate">{item.name}</span>
+                  <span>{item.name}</span>
                 </span>
-                <span className="shrink-0 text-muted-foreground">
+                <span className="text-muted-foreground tabular-nums">
                   {item.value.toLocaleString()} {unit} · {percentage}%
                 </span>
               </Button>
@@ -362,16 +384,22 @@ export function TimelineBarChart({
   data,
   xKey,
   scale,
+  unit,
   interval = 'preserveStartEnd',
 }: {
   data: Array<{ value: number; [key: string]: unknown }>
   xKey: 'label' | 'day'
+  unit: string
   scale: { max: number; ticks: number[] }
   interval?: number | 'preserveStartEnd'
 }) {
+  const chartConfig = {
+    value: { label: unit === '条' ? '记录条数' : '记录字数', color: 'var(--chart-1)' },
+  } satisfies ChartConfig
+  const showValues = data.length <= 5
   return (
-    <ChartContainer config={chartConfig} className="aspect-auto h-56 min-w-0 w-full">
-      <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+    <ChartContainer config={chartConfig} className="timeline-bars aspect-auto h-56 min-w-0 w-full">
+      <BarChart data={data} margin={{ top: showValues ? 24 : 8, right: 8, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey={xKey}
@@ -398,6 +426,7 @@ export function TimelineBarChart({
           fill="var(--color-value)"
           radius={[4, 4, 1, 1]}
           maxBarSize={28}
+          label={showValues && { position: 'top', fill: 'var(--foreground)', fontSize: 12 }}
           isAnimationActive={false}
         />
       </BarChart>

@@ -385,9 +385,11 @@ assert.match(search, /setQuery\(next\)/, 'search input must restore from URL cha
 assert.match(timeline, /params\.get\('year'\)/, 'timeline selection must restore from URL changes')
 assert.match(timeline, /AuthorDistributionChart/, 'the author distribution chart is missing')
 assert.ok(
-  (timelineCharts.match(/isAnimationActive=\{false\}/g) || []).length >= 3,
-  'pie and bar charts must avoid bespoke entrance motion',
+  (timelineCharts.match(/isAnimationActive=\{false\}/g) || []).length >= 2,
+  'bar charts and their tooltips must avoid bespoke entrance motion',
 )
+assert.match(timelineCharts, /buildPieSectorPaths\(data\)/, 'author rings must use the same contiguous sectors as daily pies')
+assert.doesNotMatch(timelineCharts, /<animate|<Pie\b|<Cell\b/, 'pie paths must remain stable during focus and highlight changes')
 assert.match(timeline, /整体记录人/, 'the global author distribution was lost during the React migration')
 assert.match(timeline, /全档案月度/, 'the chronological all-month trend is missing')
 assert.match(timeline, /yearAuthorPie/, 'the selected-year author distribution is missing')

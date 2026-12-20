@@ -1,4 +1,4 @@
-import { BookOpenText, CalendarDays, MessageSquareQuote, PenLine, Users } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
@@ -14,7 +14,7 @@ import { useArchive, useReadingPosition } from '@/features/archive/archive-conte
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { DailyDistributionCell, dailyAuthorColor } from '@/features/timeline/daily-distribution'
 import {
-  AuthorDistributionChart,
+  AuthorDistributionChartPanel,
   buildAuthorPie,
   TimelineBarChart,
 } from '@/features/timeline/timeline-charts'
@@ -33,11 +33,18 @@ import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import { prepareRecordJump, recordClientHref, recordPeriodLink } from '@/lib/record-navigation'
+import '@/features/timeline/timeline.css'
 
 const metricItems = [
   { value: 'count', label: '记录条数' },
   { value: 'characters', label: '记录字数' },
 ] as const
+function jumpToPeriod(id: string) {
+  const section = document.getElementById(id)
+  section?.focus({ preventScroll: true })
+  section?.scrollIntoView({ block: 'start' })
+}
+
 export function TimelinePage() {
   const { hideProfanity } = useContentPreferences()
   const resource = useArchive()
@@ -159,17 +166,26 @@ export function TimelinePage() {
     () => timelineMonthStats(selectedRecords, metric, knownQuotes, daysInMonth),
     [daysInMonth, knownQuotes, metric, selectedRecords],
   )
+  const authorColors = useMemo(
+    () =>
+      new Map(
+        [...new Set((resource.data?.records || []).map((record) => record.author || 'unknown'))]
+          .sort((a, b) => a.localeCompare(b))
+          .map((id, index) => [id, dailyAuthorColor(index)]),
+      ),
+    [resource.data?.records],
+  )
   const overallAuthorPie = useMemo(
-    () => buildAuthorPie(records, metric, knownPeople),
-    [knownPeople, metric, records],
+    () => buildAuthorPie(records, metric, knownPeople, authorColors),
+    [authorColors, knownPeople, metric, records],
   )
   const yearAuthorPie = useMemo(
-    () => buildAuthorPie(yearRecords, metric, knownPeople),
-    [knownPeople, metric, yearRecords],
+    () => buildAuthorPie(yearRecords, metric, knownPeople, authorColors),
+    [authorColors, knownPeople, metric, yearRecords],
   )
   const monthAuthorPie = useMemo(
-    () => buildAuthorPie(selectedRecords, metric, knownPeople),
-    [knownPeople, metric, selectedRecords],
+    () => buildAuthorPie(selectedRecords, metric, knownPeople, authorColors),
+    [authorColors, knownPeople, metric, selectedRecords],
   )
   const allMonths = useMemo(() => {
     return [...archivePeriods.byMonth.entries()]
@@ -185,15 +201,6 @@ export function TimelinePage() {
     daily.map((item) => item.value),
     metric,
     'day',
-  )
-  const dailyAuthorColors = useMemo(
-    () =>
-      new Map(
-        [...new Set(records.map((record) => record.author || 'unknown'))]
-          .sort((a, b) => a.localeCompare(b))
-          .map((id, index) => [id, dailyAuthorColor(index)]),
-      ),
-    [records],
   )
   const dailyAuthorLegend = useMemo(
     () => [...authors.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
@@ -222,70 +229,90 @@ export function TimelinePage() {
     prepareRecordJump(target.anchor)
     navigate(recordClientHref(target.href))
   }
-  const summaryStats = useMemo(
-    () => [
+  const summaryStats = useMemo(() => {
+    const undated = records.filter((record) => !dateParts(record)).length
+    return [
       {
         label: metric === 'count' ? '全部记录' : '档案总字数',
         value: metricValue(records, metric),
-        icon: BookOpenText,
       },
       {
         label: '有记录月份',
         value: archivePeriods.byMonth.size,
-        icon: CalendarDays,
       },
       {
-        label: `重要${unit}`,
+        label: metric === 'count' ? '重要记录' : '重要记录字数',
         value: metricValue(
           records.filter((record) => record.importance === 'important'),
           metric,
         ),
-        icon: PenLine,
       },
       {
         label: '活跃人物',
         value: new Set(records.flatMap((record) => recordMentions(record).peopleIds)).size,
-        icon: Users,
       },
-      { label: '名言', value: quoteTotal, icon: MessageSquareQuote },
-      ...(!records.every(dateParts)
-        ? [
-            {
-              label: '日期待考',
-              value: records.filter((record) => !dateParts(record)).length,
-              icon: CalendarDays,
-            },
-          ]
-        : []),
-    ],
-    [archivePeriods, metric, records, quoteTotal, unit],
-  )
+      { label: '名言', value: quoteTotal },
+      ...(undated ? [{ label: '日期待考', value: undated }] : []),
+    ]
+  }, [archivePeriods, metric, records, quoteTotal])
 
   return (
-    <div>
-      <PageHeading
-        title="统计"
-        actions={
-          <Tabs value={metric} onValueChange={(value) => setMetric(value as Metric)}>
-            <SegmentedTabsList value={metric} items={metricItems} ariaLabel="统计指标" />
-          </Tabs>
-        }
-      />
-      <Tabs
-        value={chapter}
-        onValueChange={(value) => selectPeriod(value || 'main')}
-        className="mb-5"
-      >
-        <SegmentedTabsList
-          value={chapter}
-          items={[
-            { value: 'main', label: '高中时期' },
-            { value: 'continuation', label: '毕业以后' },
-            { value: 'all', label: '全档案' },
-          ]}
-          ariaLabel="统计篇章"
+    <div className="timeline-page">
+      <div className="timeline-tools">
+        <Tabs value={chapter} onValueChange={(value) => selectPeriod(value || 'main')}>
+          <SegmentedTabsList
+            value={chapter}
+            items={[
+              { value: 'main', label: '高中时期' },
+              { value: 'continuation', label: '毕业以后' },
+              { value: 'all', label: '全档案' },
+            ]}
+            ariaLabel="统计篇章"
+            className="w-full"
+            triggerClassName="min-h-8.5"
+          />
+        </Tabs>
+        <PageHeading
+          title="统计"
+          className="mb-0"
+          actions={
+            <Tabs value={metric} onValueChange={(value) => setMetric(value as Metric)}>
+              <SegmentedTabsList
+                value={metric}
+                items={metricItems}
+                ariaLabel="统计指标"
+                className="w-full"
+                triggerClassName="min-h-8.5"
+              />
+            </Tabs>
+          }
         />
-      </Tabs>
+        {year && (
+          <nav aria-label="跳转到统计分区">
+            <Button
+              variant="ghost"
+              aria-label="跳到年度统计"
+              onClick={() => jumpToPeriod('timeline-year')}
+            >
+              {year} 年
+            </Button>
+            {selected && (
+              <>
+                <Button
+                  variant="ghost"
+                  aria-label="跳到月度统计"
+                  onClick={() => jumpToPeriod('timeline-month')}
+                >
+                  {selected.label}
+                </Button>
+                <Button variant="ghost" onClick={() => jumpToPeriod('timeline-daily')}>
+                  每日分布 <ArrowDown aria-hidden="true" />
+                </Button>
+              </>
+            )}
+          </nav>
+        )}
+      </div>
       {resource.loading && <PageSkeleton rows={5} />}
       {resource.error && <ErrorState title="统计加载失败" onRetry={resource.retry} />}
       {navigationError && (
@@ -299,91 +326,61 @@ export function TimelinePage() {
       )}
       {resource.data && records.length > 0 && (
         <div className="min-w-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
-          <section className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {summaryStats.map(({ label, value, icon: Icon }) => (
-              <Card key={label} className="gap-0 bg-card/78 py-0">
-                <CardContent className="flex items-center gap-3 px-4 py-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <Icon className="size-[1.125rem]" />
-                  </span>
-                  <div className="min-w-0">
-                    {label === '日期待考' ? (
-                      <Link
-                        className="text-meta underline underline-offset-4"
-                        {...recordPeriodLink(resource.full, chapter, 'unknown')}
-                      >
-                        {label}
-                      </Link>
-                    ) : (
-                      <p className="truncate text-meta text-muted-foreground">{label}</p>
-                    )}
-                    <strong className="font-heading text-2xl leading-none tabular-nums">
-                      {value.toLocaleString()}
-                    </strong>
-                  </div>
-                </CardContent>
-              </Card>
+          <section aria-label="篇章统计摘要" className="timeline-totals">
+            {summaryStats.map(({ label, value }) => (
+              <article key={label}>
+                {label === '日期待考' ? (
+                  <Link
+                    className="app-text-link"
+                    {...recordPeriodLink(resource.full, chapter, 'unknown')}
+                  >
+                    {label}
+                  </Link>
+                ) : (
+                  <p>{label}</p>
+                )}
+                <strong>{value.toLocaleString()}</strong>
+              </article>
             ))}
           </section>
-          <div className="mb-5 grid min-w-0 gap-4 lg:grid-cols-[minmax(20rem,.82fr)_minmax(0,1.38fr)]">
-            <Card className="min-w-0 gap-0 bg-card/80 py-0">
-              <CardHeader className="border-b px-4 py-3">
-                <CardTitle>整体记录人{metric === 'count' ? '记录条数' : '记录字数'}占比</CardTitle>
-              </CardHeader>
-              <CardContent className="min-w-0 p-4">
-                {overallAuthorPie.data.length ? (
-                  <AuthorDistributionChart
-                    data={overallAuthorPie.data}
-                    config={overallAuthorPie.config}
-                    unit={unit}
-                  />
-                ) : (
-                  <EmptyState title="暂无整体记录人数据" />
-                )}
-              </CardContent>
-            </Card>
-            <Card className="min-w-0 gap-0 bg-card/80 py-0">
-              <CardHeader className="border-b px-4 py-3">
+          <section className="timeline-pair" aria-label="篇章统计">
+            <Card className="timeline-panel">
+              <CardHeader>
                 <CardTitle>
                   {chapter === 'all' ? '全档案月度' : chapter === 'main' ? '正篇月度' : '续篇月度'}
                   {metric === 'count' ? '记录' : '字数'}趋势
                 </CardTitle>
               </CardHeader>
-              <CardContent className="min-w-0 p-4">
+              <CardContent>
                 {allMonths.length ? (
-                  <TimelineBarChart data={allMonths} xKey="label" scale={overallMonthScale} />
+                  <TimelineBarChart
+                    data={allMonths}
+                    xKey="label"
+                    scale={overallMonthScale}
+                    unit={unit}
+                  />
                 ) : (
                   <EmptyState title="没有可绘制的月份" description="目前没有月份已知的记录。" />
                 )}
               </CardContent>
             </Card>
-          </div>
+            <AuthorDistributionChartPanel
+              scope="整体"
+              pie={overallAuthorPie}
+              unit={unit}
+              empty="暂无整体记录人数据"
+            />
+          </section>
           {years.length ? (
             <>
               <section
-                className="mb-5 grid min-w-0 gap-4 lg:grid-cols-[minmax(20rem,.82fr)_minmax(0,1.38fr)]"
+                id="timeline-year"
+                tabIndex={-1}
+                className="timeline-pair"
                 aria-label="年度统计与年份选择"
               >
-                <Card className="min-w-0 gap-0 bg-card/80 py-0">
-                  <CardHeader className="border-b px-4 py-3">
-                    <CardTitle>
-                      {year} 年记录人{metric === 'count' ? '记录条数' : '记录字数'}占比
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="min-w-0 p-4">
-                    {yearAuthorPie.data.length ? (
-                      <AuthorDistributionChart
-                        data={yearAuthorPie.data}
-                        config={yearAuthorPie.config}
-                        unit={unit}
-                      />
-                    ) : (
-                      <EmptyState title="本年没有记录人数据" />
-                    )}
-                  </CardContent>
-                </Card>
-                <Card className="min-w-0 gap-0 bg-card/80 py-0">
-                  <CardHeader className="flex-col items-start gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <Card className="timeline-panel">
+                  <CardHeader className="period-head">
                     <div>
                       <CardTitle>选择年份</CardTitle>
                       <p className="mt-1 text-meta text-muted-foreground">
@@ -391,7 +388,7 @@ export function TimelinePage() {
                       </p>
                       {yearRecords.some((record) => !dateParts(record)?.month) && (
                         <Link
-                          className="text-meta underline underline-offset-4"
+                          className="app-text-link text-meta"
                           {...recordPeriodLink(resource.full, chapter, year, 'unknown')}
                         >
                           月日待考{' '}
@@ -400,7 +397,7 @@ export function TimelinePage() {
                       )}
                     </div>
                     <Button
-                      className="shrink-0"
+                      className="min-h-9 shrink-0"
                       size="sm"
                       variant="outline"
                       nativeButton={false}
@@ -409,52 +406,41 @@ export function TimelinePage() {
                       查看本年记录
                     </Button>
                   </CardHeader>
-                  <CardContent className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-3">
+                  <CardContent className="period-choices timeline-years">
                     {years.map((item) => (
                       <Button
                         key={item}
                         type="button"
                         variant={year === item ? 'default' : 'outline'}
-                        className="h-[4.5rem] min-w-0 flex-col gap-1 px-2"
+                        className="h-auto min-h-16 min-w-0 flex-col gap-0.5 px-1"
                         aria-pressed={year === item}
                         onClick={() => selectPeriod(chapter, item)}
                       >
                         <span>{item} 年</span>
-                        <span className="max-w-full truncate text-meta opacity-70">
+                        <span className="max-w-full text-meta font-normal whitespace-normal tabular-nums">
                           {yearTotals.get(item)?.toLocaleString()} {unit}
                         </span>
                       </Button>
                     ))}
                   </CardContent>
                 </Card>
+                <AuthorDistributionChartPanel
+                  scope={`${year} 年`}
+                  pie={yearAuthorPie}
+                  unit={unit}
+                  empty="本年没有记录人数据"
+                />
               </section>
               {selected ? (
                 <>
                   <section
-                    className="mb-5 grid min-w-0 gap-4 lg:grid-cols-[minmax(20rem,.82fr)_minmax(0,1.38fr)]"
+                    id="timeline-month"
+                    tabIndex={-1}
+                    className="timeline-pair"
                     aria-label="月度统计与月份选择"
                   >
-                    <Card className="min-w-0 gap-0 bg-card/80 py-0">
-                      <CardHeader className="border-b px-4 py-3">
-                        <CardTitle>
-                          {year} 年 {month} 月记录人{metric === 'count' ? '记录条数' : '记录字数'}
-                          占比
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="min-w-0 p-4">
-                        {monthAuthorPie.data.length ? (
-                          <AuthorDistributionChart
-                            data={monthAuthorPie.data}
-                            config={monthAuthorPie.config}
-                            unit={unit}
-                          />
-                        ) : (
-                          <EmptyState title="本月没有记录人数据" />
-                        )}
-                      </CardContent>
-                    </Card>
-                    <Card className="min-w-0 gap-0 bg-card/80 py-0">
-                      <CardHeader className="flex-col items-start gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <Card className="timeline-panel">
+                      <CardHeader className="period-head">
                         <div>
                           <CardTitle>选择月份</CardTitle>
                           <p className="mt-1 text-meta text-muted-foreground">
@@ -462,7 +448,7 @@ export function TimelinePage() {
                           </p>
                           {selectedRecords.some((record) => !dateParts(record)?.day) && (
                             <Link
-                              className="text-meta underline underline-offset-4"
+                              className="app-text-link text-meta"
                               {...recordPeriodLink(resource.full, chapter, year, month, 'unknown')}
                             >
                               日期待考{' '}
@@ -472,7 +458,7 @@ export function TimelinePage() {
                           )}
                         </div>
                         <Button
-                          className="shrink-0"
+                          className="min-h-9 shrink-0"
                           size="sm"
                           variant="outline"
                           nativeButton={false}
@@ -483,34 +469,43 @@ export function TimelinePage() {
                           查看本月记录
                         </Button>
                       </CardHeader>
-                      <CardContent className="grid grid-cols-3 gap-2 p-4 sm:grid-cols-4">
+                      <CardContent className="period-choices timeline-months">
                         {monthly.map((item) => (
                           <Button
                             key={item.key}
                             type="button"
                             variant={month === item.key ? 'default' : 'outline'}
                             disabled={!item.records.length}
-                            className="h-[4.5rem] min-w-0 flex-col gap-1 px-1.5"
+                            className="h-auto min-h-16 min-w-0 flex-col gap-0.5 px-1"
                             aria-pressed={month === item.key}
                             onClick={() => selectPeriod(chapter, year, item.key)}
                           >
                             <span>{item.label}</span>
-                            <span className="max-w-full truncate text-meta opacity-70">
+                            <span className="max-w-full text-meta font-normal whitespace-normal tabular-nums">
                               {item.value.toLocaleString()} {unit}
                             </span>
                           </Button>
                         ))}
                       </CardContent>
                     </Card>
+                    <AuthorDistributionChartPanel
+                      scope={`${year} 年 ${month} 月`}
+                      pie={monthAuthorPie}
+                      unit={unit}
+                      empty="本月没有记录人数据"
+                    />
                   </section>
                   <section
-                    className="mb-5 grid gap-px overflow-hidden rounded-xl border border-border/70 bg-border/70 sm:grid-cols-2 lg:grid-cols-4"
+                    className="timeline-month-stats"
                     aria-label={`${year} 年 ${month} 月统计摘要`}
                   >
                     {[
-                      ['本月统计', metricValue(selectedRecords, metric)],
                       [
-                        '重要记录',
+                        metric === 'count' ? '本月记录' : '本月字数',
+                        metricValue(selectedRecords, metric),
+                      ],
+                      [
+                        metric === 'count' ? '重要记录' : '重要记录字数',
                         metricValue(
                           selectedRecords.filter((record) => record.importance === 'important'),
                           metric,
@@ -522,15 +517,13 @@ export function TimelinePage() {
                       ['记录人', authors.size],
                       ['高频名言', quotes.size],
                       [
-                        '平均每条',
-                        selectedRecords.length
-                          ? Math.round(
-                              metricValue(selectedRecords, metric) / selectedRecords.length,
-                            )
-                          : 0,
+                        '平均每条字数',
+                        Math.round(
+                          metricValue(selectedRecords, 'characters') / selectedRecords.length,
+                        ),
                       ],
                     ].map(([label, value]) => (
-                      <article key={String(label)} className="bg-card/88 px-4 py-3">
+                      <article key={String(label)}>
                         <p className="text-meta text-muted-foreground">{label}</p>
                         <strong className="font-heading text-xl leading-tight tabular-nums">
                           {Number(value).toLocaleString()}
@@ -538,21 +531,27 @@ export function TimelinePage() {
                       </article>
                     ))}
                   </section>
-                  <Card className="mb-5 min-w-0 gap-0 bg-card/80 py-0">
-                    <CardHeader className="border-b px-4 py-3">
+                  <Card className="timeline-panel timeline-daily">
+                    <CardHeader>
                       <CardTitle>
                         {year} 年 {month} 月每日{metric === 'count' ? '记录' : '字数'}柱形图
                       </CardTitle>
                     </CardHeader>
-                    <CardContent className="min-w-0 p-4">
-                      <TimelineBarChart data={daily} xKey="day" scale={dailyScale} interval={2} />
+                    <CardContent>
+                      <TimelineBarChart
+                        data={daily}
+                        xKey="day"
+                        scale={dailyScale}
+                        interval={2}
+                        unit={unit}
+                      />
                     </CardContent>
                   </Card>
-                  <Card className="mb-5 min-w-0 gap-0 bg-card/80 py-0">
-                    <CardHeader className="border-b px-4 py-3">
+                  <Card id="timeline-daily" tabIndex={-1} className="timeline-panel timeline-daily">
+                    <CardHeader>
                       <CardTitle>每日记录分布</CardTitle>
                     </CardHeader>
-                    <CardContent className="min-w-0 p-4">
+                    <CardContent>
                       <div className="grid grid-cols-4 gap-1 sm:grid-cols-7 lg:grid-cols-10 2xl:grid-cols-14">
                         {daily.map((item) => (
                           <DailyDistributionCell
@@ -563,14 +562,14 @@ export function TimelinePage() {
                             year={year}
                             month={month}
                             unit={unit}
-                            colors={dailyAuthorColors}
+                            colors={authorColors}
                             activeAuthor={resolvedActiveDailyAuthor}
                           />
                         ))}
                       </div>
                       {dailyAuthorLegend.length > 0 && (
                         <ul
-                          className="mt-3 flex list-none flex-wrap gap-1.5 border-t pt-3"
+                          className="daily-legend mt-3 flex list-none flex-wrap gap-1.5 border-t pt-3"
                           aria-label="记录人占比图例"
                           onPointerLeave={clearDailyAuthorPointer}
                           onBlur={clearDailyAuthorFocusWhenLeaving}
@@ -581,14 +580,17 @@ export function TimelinePage() {
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-8 gap-2 px-2 text-meta aria-pressed:bg-muted aria-pressed:text-foreground dark:aria-pressed:bg-muted/50"
+                                className="h-auto min-h-9 gap-2 px-2 text-meta whitespace-normal aria-pressed:bg-muted aria-pressed:text-foreground dark:aria-pressed:bg-muted/50"
                                 aria-pressed={resolvedActiveDailyAuthor === id}
                                 onPointerEnter={() => activateDailyAuthorPointer(id)}
                                 onFocus={() => activateDailyAuthorFocus(id)}
+                                onClick={(event) =>
+                                  event.currentTarget.focus({ preventScroll: true })
+                                }
                               >
                                 <i
-                                  className="size-2.5 rounded-full"
-                                  style={{ backgroundColor: dailyAuthorColors.get(id) }}
+                                  className="size-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: authorColors.get(id) }}
                                   aria-hidden="true"
                                 />
                                 {knownPeople.get(id) || id}
@@ -599,7 +601,7 @@ export function TimelinePage() {
                       )}
                     </CardContent>
                   </Card>
-                  <div className="grid gap-4 lg:grid-cols-3">
+                  <div className="timeline-top">
                     {[
                       {
                         title: '活跃人物',
@@ -625,16 +627,16 @@ export function TimelinePage() {
                         onSelect: openQuoteSource,
                       },
                     ].map((group) => (
-                      <Card key={group.title} className="gap-0 bg-card/80 py-0">
-                        <CardHeader className="border-b px-4 py-3">
+                      <Card key={group.title} className="timeline-panel">
+                        <CardHeader>
                           <CardTitle>{group.title}</CardTitle>
                         </CardHeader>
-                        <CardContent className="flex flex-wrap gap-2 p-4">
+                        <CardContent>
                           {group.values.length ? (
                             group.values.map(([id, value]) => {
                               const content = (
                                 <>
-                                  {group.label(id)}{' '}
+                                  <span>{group.label(id)}</span>
                                   <Badge variant="secondary">
                                     {value.toLocaleString()} {unit}
                                   </Badge>
@@ -643,7 +645,7 @@ export function TimelinePage() {
                               return group.onSelect ? (
                                 <Button
                                   key={id}
-                                  variant="outline"
+                                  variant="ghost"
                                   size="sm"
                                   onClick={() => group.onSelect?.(id)}
                                 >
@@ -652,7 +654,7 @@ export function TimelinePage() {
                               ) : (
                                 <Button
                                   key={id}
-                                  variant="outline"
+                                  variant="ghost"
                                   size="sm"
                                   nativeButton={false}
                                   render={<Link to={group.href?.(id) || '/'} />}
