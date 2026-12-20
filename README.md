@@ -271,6 +271,8 @@ npm run check              # doctor + db:check + content:audit + typecheck + lin
 
 `npm test` 覆盖安全边界、私有图片、签名/重试、门禁、三级缓存、插图尺寸、标记 AST、记录身份与跳转、滚动边界、记录视图、答题/统计算法、搜索、尾斜杠路由和静态 UI/部署契约。`test:layout` 和 `test:app` 需要兼容的 Playwright Chromium，CI 会显式安装后执行。`test:app` 使用隔离的测试接口响应，不修改真实档案；可用 `CLASS_RECORD_BROWSER=webkit npm run test:app` 复验 WebKit。`content:audit` 与完整 `check` 需要 Git 忽略的私密源数据，CI 单独执行不依赖私密数据的检查。
 
+默认的 `test:app` 给每个浏览器会话分配独立的本机测试接口，保留真实的媒体 Service Worker。用 `CLASS_RECORD_PREVIEW=1 npm run test:app` 可以复验静态版。Chromium 会读取已构建的 `frontend/dist` 并拦截数据请求。WebKit 的 Service Worker 请求可能绕过页面拦截，因此 `CLASS_RECORD_BROWSER=webkit CLASS_RECORD_PREVIEW=1 npm run test:app` 会在临时目录构建连接本机测试接口的版本，退出时清理。
+
 构建后运行 `npm run test:archive-browser`，在静态产物上验收续篇、双权限、原件与移动视口。验收 `/class/` 时，构建与专项测试均使用相同的 GitHub Pages 环境变量。
 
 可选在线安全检查：

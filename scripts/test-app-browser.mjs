@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { text } from 'node:stream/consumers'
 import { chromium, webkit } from 'playwright'
-import { createServer, preview } from 'vite'
+import { build, createServer, preview } from 'vite'
 import { frontend } from './test-react-helpers.mjs'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
 import qbAsset from '../frontend/src/lib/qb-asset.json' with { type: 'json' }
@@ -34,8 +36,61 @@ const tables = {
 }
 tables.class_page_messages.push({ page: '02', hidden: true, content: '隐藏箴言', author: 'p1', annotation: '隐藏箴言注解' })
 tables.class_archive_supplements.push({ page: '02', hidden: true, visible_order: 1, content: '隐藏补充', author: 'p1', annotation: '隐藏补充注解' })
-const config = { configFile: path.join(frontend, 'vite.config.ts'), root: frontend, server: { port: 0, host: '127.0.0.1' }, preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' }
-const vite = process.env.CLASS_RECORD_PREVIEW ? await preview(config) : await createServer(config)
+// WebKit may send worker-controlled requests directly to the server. Give each
+// test context a separate loopback API while exercising the real media worker.
+const engine = process.env.CLASS_RECORD_BROWSER === 'webkit' ? webkit : chromium
+const problems = []
+const localApis = new Map()
+let nextApi = 0
+function configureApi(server) {
+  server.middlewares.use(async (req, res, next) => {
+    if (!req.url.startsWith('/_fixture/')) return next()
+    const base = new URL(origin)
+    if (req.headers.host !== base.host || (req.headers.origin && req.headers.origin !== base.origin))
+      return res.writeHead(403).end()
+    const url = new URL(req.url, base)
+    const prefix = url.pathname.split('/').slice(0, 3).join('/')
+    const api = localApis.get(prefix)
+    if (!api) return res.writeHead(404).end()
+    url.pathname = url.pathname.slice(prefix.length)
+    try {
+      const reply = await api(url, req.method, req.headers, await text(req))
+      res.writeHead(reply.status, reply.headers).end(reply.body)
+    } catch (error) {
+      problems.push(error.message)
+      next(error)
+    }
+  })
+}
+
+const previewMode = Boolean(process.env.CLASS_RECORD_PREVIEW)
+const useDist = previewMode && engine === chromium
+const config = { configFile: path.join(frontend, 'vite.config.ts'), root: frontend, logLevel: 'error' }
+const loopback = { port: 0, host: '127.0.0.1' }
+const fixtureHost = {
+  ...loopback,
+  headers: { 'Content-Security-Policy': "connect-src 'self' ws://127.0.0.1:*; img-src 'self' blob: data:; media-src 'self'" },
+}
+const fixtureConfig = {
+  ...config, envDir: false, server: fixtureHost, preview: fixtureHost,
+  define: {
+    'import.meta.env.VITE_SUPABASE_URL': 'window.__fixtureApi',
+    'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify('local-fixture'),
+  },
+  plugins: [{ name: 'archive-browser-fixture', configureServer: configureApi, configurePreviewServer: configureApi }],
+}
+// Chromium verifies the unmodified dist. WebKit needs an isolated build with
+// the same loopback API as development, outside the deployable directory.
+async function startApp() {
+  if (!previewMode) return createServer(fixtureConfig)
+  if (useDist) return preview({ ...config, preview: loopback })
+  const scratch = mkdtempSync(path.join(tmpdir(), 'class-webkit-'))
+  process.once('exit', () => rmSync(scratch, { recursive: true, force: true }))
+  const options = { ...fixtureConfig, build: { outDir: scratch } }
+  await build(options)
+  return preview(options)
+}
+const vite = await startApp()
 if ('listen' in vite) await vite.listen()
 const origin = vite.resolvedUrls.local[0]
 
@@ -48,13 +103,11 @@ async function switchTheme(page, theme) {
       // A static build exposes the appearance event, never the TypeScript modules.
       window.dispatchEvent(new CustomEvent('classrecord:appearance', { detail: { background: 'default', theme } }))
     }
-  }, { source: process.env.CLASS_RECORD_PREVIEW ? null : origin + 'src/components/layout/background-root.tsx', theme })
+  }, { source: previewMode ? null : origin + 'src/components/layout/background-root.tsx', theme })
   await page.waitForFunction(theme => document.documentElement.dataset.themePreset === theme, theme)
 }
 
-const engine = process.env.CLASS_RECORD_BROWSER === 'webkit' ? webkit : chromium
 const browser = await engine.launch({ headless: true, ...(engine === chromium ? { executablePath: await findSystemChromium() } : {}) })
-const problems = []
 const requests = []
 let validAccess = true
 let businessVersion = '1'
@@ -64,7 +117,7 @@ let versionDelay = 0
 let versionFailure = false
 let starRequests = 0
 const networkEvents = []
-async function contextFor({ admin = false, mobile = false, authenticated = true, contextEvents } = {}) {
+async function contextFor({ admin = false, mobile = false, authenticated = true, contextEvents, onMediaRead } = {}) {
   const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, hasTouch: mobile, reducedMotion: 'reduce' })
   if (authenticated) await context.addInitScript(({ admin }) => {
     if (!location.protocol.startsWith('http')) return
@@ -73,21 +126,19 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
     localStorage.setItem('classRecord:inviteAccess', JSON.stringify({ type: 'invite', token: admin ? 'fixture-admin' : 'fixture-normal', authorizedAt: now }))
     localStorage.setItem('classRecord:lastVisitAt', now)
   }, { admin })
-  await context.route('https://*.supabase.co/**', async (route) => {
-    const request = route.request()
-    const url = new URL(request.url())
+  const api = async (url, method, requestHeaders, body) => {
     requests.push(url.pathname)
-    if (request.method() !== 'OPTIONS') {
-      const event = { path: url.pathname, asset: url.searchParams.get('asset'), method: request.method(), body: request.postData() || '' }
+    if (method !== 'OPTIONS') {
+      const event = { path: url.pathname, asset: url.searchParams.get('asset'), method, body }
       networkEvents.push(event)
       contextEvents?.push(event)
     }
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' }
-    const respond = (data) => route.fulfill({ status: 200, headers, body: JSON.stringify(data) })
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const respond = (data) => ({ status: 200, headers, body: JSON.stringify(data) })
+    if (method === 'OPTIONS') return { status: 204, headers }
     if (url.pathname.includes('/rpc/get_class_data_version')) {
       if (versionDelay) await new Promise((resolve) => setTimeout(resolve, versionDelay))
-      if (versionFailure) return route.fulfill({ status: 503, headers, body: JSON.stringify({ message: 'fixture unavailable' }) })
+      if (versionFailure) return { status: 503, headers, body: JSON.stringify({ message: 'fixture unavailable' }) }
       return respond(businessVersion)
     }
     if (url.pathname.includes('/rpc/refresh_invite_access')) {
@@ -95,20 +146,23 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
       return respond(validAccess)
     }
     if (url.pathname.includes('/rpc/verify_invite_code')) return respond({ ok: true, accessToken: admin ? 'fixture-admin' : 'fixture-normal' })
-    if (url.pathname.includes('/rpc/get_class_media_location')) return respond(request.postDataJSON().wanted)
+    if (url.pathname.includes('/rpc/get_class_media_location')) return respond(JSON.parse(body).wanted)
     if (url.pathname.includes('/rpc/get_class_scan_preview')) return respond(null)
     if (url.pathname.includes('/rpc/get_class_full_version')) return respond(admin && validAccess ? businessVersion : null)
     if (url.pathname.includes('/rpc/get_class_credit_attachments')) return respond([])
     if (url.pathname.includes('/functions/v1/archive-media')) {
-      if (!validAccess || !request.headers()['x-class-record-access']) return route.fulfill({status:404})
+      if (!validAccess || requestHeaders['x-class-record-access'] !== (admin ? 'fixture-admin' : 'fixture-normal'))
+        return { status: 404 }
+      await onMediaRead?.(method, url.searchParams.get('asset'), requestHeaders.range)
       if (url.searchParams.get('asset')?.endsWith('record-media-dimensions.txt')) {
         return respond({ version: 1, dimensions: { 'data/attachments/offscreen-proof.jpg': [300, 600] } })
       }
-      return route.fulfill({status:200,headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>'})
+      return {status:200,headers:{...headers,'content-type':'image/svg+xml','cache-control':'private, no-store'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#779999"/></svg>'}
     }
     if (url.pathname.includes('/rpc/has_class_record_admin_access')) return respond(admin)
     if (url.pathname.includes('/rpc/get_class_paper_members')) {
-      const included = item => !item.hidden || (admin && request.postDataJSON()?.include_hidden)
+      const includeHidden = admin && JSON.parse(body)?.include_hidden
+      const included = item => !item.hidden || includeHidden
       return respond([
         ...tables.class_page_messages.filter(included).map(r=>({entity_id:`message-${r.page}`,page:r.page})),
         ...tables.class_archive_supplements.filter(included).map(r=>({entity_id:`supplement-${r.page}-${r.visible_order}`,page:r.page})),
@@ -116,7 +170,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
       ])
     }
     if (url.pathname.includes('/rpc/get_class_archive_complete_order')) return respond([])
-    if (url.pathname.includes('/storage/v1/')) return route.fulfill({ status: 403, headers })
+    if (url.pathname.includes('/storage/v1/')) return { status: 403, headers }
     const table = url.pathname.split('/').at(-1)
     if (['class_archive_records', 'class_people', 'class_materials', 'class_record_pages', 'class_page_messages', 'class_archive_supplements'].includes(table)) {
       const selected = url.searchParams.get('select') || ''
@@ -130,7 +184,18 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
       .map(r=>({...r,archive_id: table==='class_page_messages' ? `message-${r.page}` : `supplement-${r.page}-${r.visible_order}`})))
     if (table in tables) return respond(tables[table])
     throw new Error(`Unexpected API request ${url.pathname}`)
-  })
+  }
+  if (useDist) {
+    await context.route('https://*.supabase.co/**', async route => {
+      const request = route.request()
+      await route.fulfill(await api(new URL(request.url()), request.method(), request.headers(), request.postData() || ''))
+    })
+  } else {
+    const prefix = '/_fixture/' + ++nextApi
+    localApis.set(prefix, api)
+    context.on('close', () => localApis.delete(prefix))
+    await context.addInitScript(prefix => { window.__fixtureApi = location.origin + prefix }, prefix)
+  }
   await context.route('https://api.github.com/repos/YippeeYi/class', async (route) => {
     starRequests++
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ stargazers_count: 17 }) })
@@ -140,6 +205,23 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
     page.on('console', (msg) => { if (versionFailure && msg.location().url.includes('/rpc/get_class_data_version')) return; if (['error', 'warning'].includes(msg.type())) problems.push(msg.text()) })
   })
   return context
+}
+// A mounted shell can still contain a skeleton while the route fetches data.
+// Verify the actual fixture before measuring its layout or leaving the page.
+const routes = {
+  '': '.guide-cover', records: '#record-r1', people: '[data-people-role]', person: '.record-surface',
+  quotes: '[data-quote-source]', timeline: '#timeline-year', backgrounds: '[data-theme-preset-option]',
+  quiz: '.quiz-question-card', materials: '[aria-label="资料阅读区"]', map: '.map-print:enabled',
+  credits: 'main [data-slot="card"]', search: '#search-record', '404': '[data-slot="empty"]', missing: '[data-slot="empty"]',
+}
+async function visitRoute(page, route) {
+  await page.goto(origin + route)
+  await page.locator('main').waitFor()
+  const name = route.split(/[/?]/)[0]
+  if (name === 'qb') await waitQbContent(page)
+  else await page.locator(routes[name]).first().waitFor()
+  await page.waitForFunction(() => !/正在打开档案|正在验证访问权限|正在准备页面插图/.test(document.body.innerText))
+  assert.equal(await page.getByText('页面发生意外错误', { exact: true }).count(), 0, route)
 }
 const waitCards = async (page, count) => {
   try {
@@ -537,10 +619,7 @@ try {
 
   for (const route of ['', 'records/', 'qb', 'qb/', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', '404', 'missing']) {
     console.log('Route', route || '/')
-    await page.goto(origin + route)
-    await page.locator('main').waitFor()
-    await page.waitForFunction(() => !document.body.innerText.includes('正在打开档案') && !document.body.innerText.includes('正在准备页面插图') && !document.body.innerText.includes('正在验证访问权限'))
-    assert.equal(await page.getByText('页面发生意外错误', { exact: true }).count(), 0, route)
+    await visitRoute(page, route)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, route)
     if (route === 'timeline') {
       const summary = page.locator('main section[aria-label="篇章统计摘要"]')
@@ -601,26 +680,19 @@ try {
   await page.getByRole('textbox', { name: '搜索档案' }).waitFor()
   await context.close()
   {
-    const quizContext = await contextFor({ admin: true })
     let releaseDimensions
     const dimensionsGate = new Promise((resolve) => { releaseDimensions = resolve })
     let dimensionRequestStarted
     const dimensionRequest = new Promise((resolve) => { dimensionRequestStarted = resolve })
     let rangeReads = 0
-    await quizContext.route('**/functions/v1/archive-media?**', async (route) => {
-      const request = route.request()
-      if (request.method() !== 'GET' || new URL(request.url()).searchParams.get('asset') !== 'images/quiz/test.png' || !request.headers().range) {
-        await route.fallback()
-        return
-      }
-      rangeReads++
-      dimensionRequestStarted()
-      await dimensionsGate
-      await route.fulfill({
-        status: 200,
-        headers: { 'access-control-allow-origin': '*', 'content-type': 'image/svg+xml' },
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"/>',
-      })
+    const quizContext = await contextFor({
+      admin: true,
+      async onMediaRead(method, asset, range) {
+        if (method !== 'GET' || asset !== 'images/quiz/test.png' || !range) return
+        rangeReads++
+        dimensionRequestStarted()
+        await dimensionsGate
+      },
     })
     const quiz = await quizContext.newPage()
     const adminCheck = quiz.waitForResponse((response) => response.url().includes('/rpc/has_class_record_admin_access'))
@@ -642,7 +714,7 @@ try {
     releaseDimensions()
     await quiz.waitForFunction(() => !document.body.innerText.includes('正在准备隐藏题库与图片尺寸'))
     assert.equal(await secretFilter.isDisabled(), false, 'hidden questions unlock after dimensions are ready')
-    if (!process.env.CLASS_RECORD_PREVIEW) {
+    if (!previewMode) {
       assert.deepEqual(await quiz.evaluate(async (base) => {
         const { getImageDimensions } = await import(base + 'src/services/image-metadata.ts')
         return getImageDimensions('images/quiz/test.png')
@@ -802,12 +874,11 @@ try {
   await touch.keyboard.type('qibaishihuaxia')
   assert.equal(await touch.locator('#record-r3').count(), 0, 'normal session cannot unlock hidden records')
   for (const route of ['', 'qb', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', 'missing']) {
-    await touch.goto(origin + route)
-    await touch.locator('main').waitFor()
-    await touch.waitForFunction(() => !document.body.innerText.includes('正在打开档案') && !document.body.innerText.includes('正在准备页面插图') && !document.body.innerText.includes('正在验证访问权限'))
+    await visitRoute(touch, route)
     assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `mobile ${route}`)
   }
   assert.notEqual(await touch.locator('main').evaluate((main) => getComputedStyle(main).userSelect), 'none', 'other pages retain text selection')
+  await mobile.close()
   const anonymous = await contextFor({ authenticated: false })
   const auth = await anonymous.newPage()
   await auth.goto(origin + 'records')
@@ -830,6 +901,7 @@ try {
     await visitor.reload()
     await waitQbContent(visitor)
     await visitor.goto(origin + 'people')
+    await visitor.getByRole('link', { name: '人物一', exact: true }).waitFor()
     await visitor.goBack()
     await waitQbContent(visitor)
     validAccess = false
@@ -852,13 +924,11 @@ try {
   const tabletPage = await tablet.newPage()
   await tabletPage.setViewportSize({ width: 768, height: 1024 })
   for (const route of ['qb', 'records', 'materials', 'timeline', 'quiz', 'backgrounds']) {
-    await tabletPage.goto(origin + route)
-    await tabletPage.locator('main').waitFor()
-    await tabletPage.waitForFunction(() => !/正在打开档案|正在验证访问权限|正在准备页面插图/.test(document.body.innerText))
+    await visitRoute(tabletPage, route)
     assert.equal(await tabletPage.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `tablet ${route}`)
   }
   await tablet.close()
-  if (!process.env.CLASS_RECORD_PREVIEW) {
+  if (!previewMode) {
     // Exercise both placeholder and enabled states in this isolated browser,
     // independently of whether the production image has already been supplied.
     const images = await contextFor()
@@ -1289,6 +1359,7 @@ try {
       await historyPage.evaluate(() => { sessionStorage.setItem('__homeDraw', '0.99') })
       await historyPage.getByRole('link', { name: '历史上的今天' }).click()
       await historyPage.waitForURL('**/records?month=*')
+      await historyPage.locator('#record-r2').waitFor()
       await historyPage.goto(origin)
       await historyPage.locator('.guide-cover').waitFor()
       await historyPage.keyboard.press('Enter')
@@ -1365,15 +1436,17 @@ try {
       }
     })
     const originalContent = records[0].content
-    records[0].content += ' [[illu:offscreen-proof.jpg]]'
+    records[0].content += '离屏插图前的长段落。'.repeat(700) + ' [[illu:offscreen-proof.jpg]]'
     const since = cacheEvents.length
     versionDelay = 300
-    const manifestResponse = cachedPage.context().waitForEvent('response', response =>
-      response.ok() && new URL(response.url()).searchParams.get('asset')?.endsWith('record-media-dimensions.txt'),
-    )
     await cachedPage.goto(origin + 'records')
     await waitCards(cachedPage, 4)
-    await manifestResponse
+    const offscreen = cachedPage.locator('#record-r1 .record-media-image--measured')
+    await offscreen.waitFor()
+    assert.ok(await offscreen.evaluate(element =>
+      element.getBoundingClientRect().top > innerHeight + 250 && element.style.getPropertyValue('--record-media-ratio') === '0.5',
+    ), 'the protected manifest supplies a 300×600 ratio outside the preload margin')
+    assert.equal(await offscreen.locator('img').count(), 0)
     const cold = cacheEvents.slice(since)
     const business = (events) => events.filter((e) => /\/class_|get_class_paper_members/.test(e.path))
     const versions = (events) => events.filter((e) => e.path.endsWith('get_class_data_version'))
@@ -1389,13 +1462,14 @@ try {
     assert.equal(versions(warm).length, 1, 'full reload checks the version once')
     assert.equal(business(warm).length, 0, 'unchanged reload uses cached business data exclusively')
     // Persistence writes are asynchronous; verify they have landed before simulating a reopened tab.
-    await cachedPage.waitForFunction(async () => {
+    // waitForFunction tests the Promise itself for truthiness, so await each read here.
+    const isPersisted = () => cachedPage.evaluate(async () => {
       const prefix = 'classRecord:dataCache:v7:'
       const keys = Object.keys(sessionStorage).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length))
       if (!keys.length) return false
       const access = JSON.parse(localStorage.getItem('classRecord:inviteAccess'))
       const scope = `v7:access-${access.authorizedAt}:`
-      const required = ['records:false', 'page-messages', 'archive-supplements', 'record-page-positions:false'].map((key) => scope + key)
+      const required = ['archive-records-v2:false:false', 'page-messages', 'archive-supplements', 'record-page-positions:false'].map((key) => scope + key)
       const database = await new Promise((resolve) => {
         const request = indexedDB.open('classRecord-data-cache-v2', 1)
         request.onsuccess = () => resolve(request.result)
@@ -1414,6 +1488,11 @@ try {
         return entry && entry.time === session.time && entry.version === session.version
       })
     })
+    const deadline = Date.now() + 15000
+    while (!(await isPersisted())) {
+      assert.ok(Date.now() < deadline, 'IndexedDB and the session must agree before reopening')
+      await cachedPage.evaluate(() => new Promise(requestAnimationFrame))
+    }
     const reopenWithoutSession = async () => {
       const reopenedPage = await cacheContext.newPage()
       await reopenedPage.addInitScript(() => {
@@ -1494,11 +1573,15 @@ try {
     const metrics = await cachedPage.evaluate(() => ({ ...window.__performance, resources: performance.getEntriesByType('resource').length }))
     console.log('Cache entry performance:', JSON.stringify({ coldBusinessReads: business(cold).length, warmBusinessReads: business(warm).length, versionChecksPerEntry: versions(warm).length, ...metrics }))
     versionFailure = false
+    assert.equal(cacheEvents.some(e => e.asset?.includes('offscreen-proof')), false, 'reopening the page keeps offscreen images deferred')
+    await offscreen.scrollIntoViewIfNeeded()
+    await offscreen.locator('img.is-loaded').waitFor()
+    assert.ok(cacheEvents.some(e => e.asset?.includes('offscreen-proof')), 'scrolling to the known-size illustration loads its bytes')
     businessVersion = '1'
     records[0].content = originalContent
     await cacheContext.close()
   }
-  if (!process.env.CLASS_RECORD_PREVIEW) {
+  if (!previewMode) {
     const tabs = await contextFor()
     const first = await tabs.newPage()
     const second = await tabs.newPage()
