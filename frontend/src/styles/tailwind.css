@@ -1762,17 +1762,27 @@ body .app-interactive-media:not(:disabled):active {
 
 .app-topbar {
   container: topbar / inline-size;
-  background: color-mix(in oklch, var(--background) 94%, transparent);
+  background: color-mix(in oklch, var(--background) 98%, transparent);
   -webkit-backdrop-filter: blur(10px) saturate(1.04);
   backdrop-filter: blur(10px) saturate(1.04);
   box-shadow: none;
 }
 
-.app-sidebar[data-slot="sidebar-container"],
-[data-sidebar="sidebar"][data-mobile="true"] {
+.app-sidebar[data-slot="sidebar-container"] {
   background: color-mix(in oklch, var(--sidebar) 94%, transparent);
   -webkit-backdrop-filter: blur(10px) saturate(1.04);
   backdrop-filter: blur(10px) saturate(1.04);
+}
+
+/* Base UI omits the nested dialog backdrop inside the mobile Sheet. */
+[data-sidebar="sidebar"][data-mobile="true"][data-nested-dialog-open]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgb(0 0 0 / 10%);
+  -webkit-backdrop-filter: blur(var(--blur-xs));
+  backdrop-filter: blur(var(--blur-xs));
 }
 
 .app-sidebar [data-slot="sidebar-inner"] {
