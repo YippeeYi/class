@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="127" viewBox="0 0 136 127">
+  <rect width="136" height="127" fill="#ebeddf"/>
+  <circle cx="34" cy="30" r="14" fill="#ef835b"/>
+  <path d="M0 92Q26 64 59 80T136 70V127H0Z" fill="#a6c8ae"/>
+  <path d="M0 110Q42 104 76 92T136 101V127H0Z" fill="#246358"/>
+  <path d="M-1 77C25 76 57 51 36 51S16 82 67 54" fill="none" stroke="#295c53" stroke-dasharray="3 3"/>
+  <g stroke="#264f49" stroke-linejoin="round">
+    <path d="M46 39 113 17 92 65 75 52 61 64 62 46Z" fill="#fffaf1"/>
+    <path d="M62 46 113 17 70 49 61 64Z" fill="#89b8ad"/>
+    <path d="m70 49 5 3-14 12Z" fill="#264f49"/>
+  </g>
+  <text x="119" y="118" text-anchor="end" font-family="serif" font-size="10" fill="#fffaf1">QB · 样例</text>
+</svg>

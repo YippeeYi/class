@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 800 450">
+  <rect width="800" height="450" fill="#eee8d9"/>
+  <g fill="#d9dfc4">
+    <path d="M0 144H285V236H0zM330 0H455V103H330zM0 318H182V450H0z"/>
+    <path d="M590 225H800V362H590z"/>
+  </g>
+  <g fill="#e0d6c2">
+    <path d="M234 156h49v55h-49zM224 273h56v94h-56zM343 272h131v47H343zM112 334h56v88h-56z"/>
+    <path d="M544 56h46v111h-46zM619 58h139v62H619zM622 135h96v40h-96zM655 374h122v62H655z"/>
+  </g>
+  <path d="M466-16C479 70 476 108 509 174S559 288 524 338 473 412 466 470" fill="none" stroke="#a7cfd3" stroke-width="42"/>
+  <g stroke="#fffcf3" fill="none">
+    <path d="M0 128H330M0 294H201V94M368 0V136M212 390H518M578 42H800M608 0V203M588 308H800M607 365H800" stroke-width="11"/>
+    <path d="M-5 247H411Q486 247 530 223T659 200H805M303-5V455M576 192V356L610 455" stroke-width="23"/>
+  </g>
+  <path d="M335 146h112v69H335z" fill="#cdac84"/>
+  <path d="M348 156h86v39h-86z" fill="#ede5cf"/>
+  <path d="M79 162h85a28 28 0 0 1 0 56H79a28 28 0 0 1 0-56z" fill="#cfa192"/>
+  <path d="M79 172h85a18 18 0 0 1 0 36H79a18 18 0 0 1 0-36z" fill="#adc996"/>
+  <g font-family="sans-serif" fill="#425a4e" text-anchor="middle" font-size="13">
+    <text x="120" y="195">操场</text><text x="391" y="181">教学楼</text>
+    <text x="391" y="248">校门</text><text x="690" y="268">河畔公园</text>
+    <text x="346" y="414" fill="#706d61">梧桐路</text>
+    <text x="495" y="309" fill="#385d70">小河</text>
+  </g>
+  <g stroke="#236159" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M391 256H303V129H243M303 256V389H151M392 256Q476 258 546 220T659 201V131" stroke-dasharray="3 8"/>
+  </g>
+  <g fill="#bc5038" stroke="#fff8ed" stroke-width="3">
+    <circle cx="243" cy="129" r="9"/><circle cx="151" cy="389" r="9"/><circle cx="659" cy="131" r="9"/>
+  </g>
+  <circle cx="391" cy="256" r="5" fill="#18544e" stroke="#fff8ed" stroke-width="2"/>
+  <g fill="#173d38" font-size="20" font-family="serif" font-weight="bold" text-anchor="middle">
+    <text x="243" y="109">巷口面馆</text><text x="151" y="368">饭团铺</text><text x="659" y="110">小食堂</text>
+  </g>
+  <path fill="#fcf9f0" d="M18 17H201V105H18z"/>
+  <g fill="#174640" font-family="serif">
+    <text x="34" y="56" font-weight="bold" font-size="24">放学后去哪儿</text>
+    <text x="34" y="83" font-size="14">本机示意图 · 地点虚构</text>
+  </g>
+</svg>

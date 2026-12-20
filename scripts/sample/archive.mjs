@@ -1,4 +1,6 @@
 // Local fixtures only. The preview never imports the private archive or connects to a database.
+import { readFileSync } from 'node:fs'
+
 const uuid = number => '00000000-0000-4000-8000-' + String(number).padStart(12, '0')
 const person = (id, name) => '[[person:' + id + '|' + name + ']]'
 const names = [
@@ -61,7 +63,7 @@ export function sampleArchive(withFilm) {
     ],
     class_quiz_questions: [{id:'local', question_type:'fill', prompt:'样例图书角一次可以借几本书？', answer:'一本', explanation:'参见图书角借阅约定。', raw:{}}],
     class_credits_page: {id:'main', title:'致谢', sections:[{title:'记录与整理', members:['林舟','青禾']},{title:'资料校阅',members:['许言','乔一']}], thanks:['感谢每一个愿意为共同记忆留下文字的人。'], original_images:[{title:'关于示例',content:'此处的姓名、事件和原件均为本地合成，仅用于体验功能。'}]},
-    class_private_assets: {width: 960, height: 600},
+    class_private_assets: {width: 1600, height: 900},
   }
   return { tables, members }
 }
@@ -124,9 +126,9 @@ export function sampleMedia(film) {
   }
   for (const p of people.filter(p => p.avatar_url))
     media.set(p.avatar_url, ['image/svg+xml', fixtureImage(200, 200, p.name, ['合成人物'])])
+  media.set('images/private/meal-map.png', ['image/svg+xml', readFileSync(new URL('./neighborhood.svg', import.meta.url))])
+  media.set('data/attachments/qb.jpg', ['image/svg+xml', readFileSync(new URL('./flight.svg', import.meta.url))])
   for (const [key, title] of [
-    ['images/private/meal-map.png', '用餐地图　／　示意图'],
-    ['data/attachments/qb.jpg', 'QB　／　示例图'],
     ['data/attachments/gate.svg', '老校门　／　示例图'],
     ['hidden/data/attachments/credits.svg', '致谢　／　管理员示例图'],
   ]) media.set(key, ['image/svg+xml', fixtureImage(960, 600, title, ['此图为本机测试素材。'])])

@@ -180,6 +180,23 @@ try {
       assert.equal(new URL(page.url()).searchParams.get('id'),'games')
       assert.ok(await materials.getByRole('button',{name:'上一份资料'}).isDisabled())
       await fit()
+      for (const [route, label, title] of [['map','查看地图大图','地图'],['qb','查看 QB 大图','QB']]) {
+        await page.goto(sample.url + route)
+        const open = page.getByRole('button',{name:label})
+        await open.waitFor()
+        if (route === 'qb') {
+          const photo = await open.locator('img').boundingBox()
+          assert.deepEqual([photo.width,photo.height],[136,127])
+        }
+        await open.press('Enter')
+        const viewer = page.getByRole('dialog',{name:title,exact:true})
+        await viewer.getByRole('application').press('+')
+        await viewer.getByText('125%',{exact:true}).waitFor()
+        await page.keyboard.press('Escape')
+        await viewer.waitFor({state:'hidden'})
+        await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label,label)
+        await fit()
+      }
       await page.goto(sample.url + 'records')
       await count(17)
       await page.keyboard.type(['qi','baishi','huaxia'].join(''))
@@ -270,7 +287,7 @@ try {
   }
   await quiz.close()
   assert.deepEqual(errors, [])
-  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, mobile quiz. Film:', sample.video)
+  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, map, QB, mobile quiz. Film:', sample.video)
 } finally {
   await browser.close()
   sample.server.close()
