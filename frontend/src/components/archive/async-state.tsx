@@ -10,6 +10,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 
 export function PageSkeleton({ rows = 4 }: { rows?: number }) {
   const placeholders = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
@@ -34,9 +35,11 @@ export function PageSkeleton({ rows = 4 }: { rows?: number }) {
 export function ErrorState({
   title = '内容加载失败',
   onRetry,
+  retrying = false,
 }: {
   title?: string
   onRetry?: () => void
+  retrying?: boolean
 }) {
   return (
     <Empty className="gap-5 rounded-lg border-y border-solid bg-(--paper) py-10" role="alert">
@@ -49,9 +52,19 @@ export function ErrorState({
       </EmptyHeader>
       {onRetry && (
         <EmptyContent>
-          <Button className="min-h-10 px-5" variant="outline" onClick={onRetry}>
-            <RotateCcw data-icon="inline-start" />
-            重试
+          <Button
+            className="min-h-10 px-5"
+            variant="outline"
+            onClick={onRetry}
+            disabled={retrying}
+            aria-busy={retrying || undefined}
+          >
+            {retrying ? (
+              <Spinner aria-hidden="true" data-icon="inline-start" />
+            ) : (
+              <RotateCcw data-icon="inline-start" />
+            )}
+            {retrying ? '重试中' : '重试'}
           </Button>
         </EmptyContent>
       )}

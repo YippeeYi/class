@@ -330,7 +330,28 @@ try {
   await reload.waitFor()
   assert.equal(await retry.getByRole('navigation',{name:'篇章入口'}).count(), 0)
   await retry.unroute(archive)
-  await reload.click()
+  const resume = Promise.withResolvers()
+  // WebKit may hand the retry to the service worker before Playwright's route sees it.
+  const [serve] = sample.server.listeners('request')
+  const holdRecords = async (request, response) => {
+    if (new URL(request.url, origin).pathname === '/rest/v1/class_archive_records') await resume.promise
+    return serve(request, response)
+  }
+  sample.server.off('request', serve).on('request', holdRecords)
+  try {
+    const pending = retry.waitForRequest(archive)
+    await reload.click()
+    await pending
+    const busy = retry.getByRole('button', {name:'重试中'})
+    await busy.waitFor()
+    assert.equal(await busy.isDisabled(), true)
+    assert.equal(await retry.getByRole('navigation',{name:'篇章入口'}).count(), 0)
+    assert.equal(await retry.getByText('今日留白').count(), 0)
+    assert.equal(await retry.locator('.guide-cover').count(), 0)
+  } finally {
+    sample.server.off('request', holdRecords).on('request', serve)
+    resume.resolve()
+  }
   await retry.getByRole('link',{name:'续篇 · 6 条'}).waitFor()
   assert.equal(await reload.count(), 0)
   await retry.close()

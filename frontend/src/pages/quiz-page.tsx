@@ -693,7 +693,7 @@ export function QuizPage() {
       />
       {!available ? (
         failed ? (
-          <ErrorState title="题库加载失败" onRetry={retry} />
+          <ErrorState title="题库加载失败" onRetry={retry} retrying={resource.retrying} />
         ) : !resource.data || supplementalResource.loading ? (
           <PageSkeleton rows={3} />
         ) : (
@@ -705,8 +705,14 @@ export function QuizPage() {
             <Alert className="shrink-0 py-3">
               <AlertTitle>部分题目加载失败</AlertTitle>
               <AlertAction className="top-1/2 -translate-y-1/2">
-                <Button size="sm" variant="outline" onClick={retry}>
-                  重试
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={retry}
+                  disabled={resource.retrying}
+                  aria-busy={resource.retrying || undefined}
+                >
+                  {resource.retrying ? '重试中' : '重试'}
                 </Button>
               </AlertAction>
             </Alert>

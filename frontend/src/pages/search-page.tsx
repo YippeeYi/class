@@ -256,6 +256,7 @@ export function SearchPage() {
     body = (
       <ErrorState
         title="搜索索引建立失败"
+        retrying={resource.retrying}
         onRetry={() => {
           resource.retry()
           supplementalResource.retry()

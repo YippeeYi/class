@@ -314,7 +314,9 @@ export function TimelinePage() {
         )}
       </div>
       {resource.loading && <PageSkeleton rows={5} />}
-      {resource.error && <ErrorState title="统计加载失败" onRetry={resource.retry} />}
+      {resource.error && (
+        <ErrorState title="统计加载失败" onRetry={resource.retry} retrying={resource.retrying} />
+      )}
       {navigationError && (
         <Alert variant="destructive" className="mb-5" role="alert">
           <AlertTitle>无法打开名言来源</AlertTitle>

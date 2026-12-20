@@ -221,7 +221,11 @@ export function PersonPage() {
     return (
       <div className="person-file grid gap-4">
         {heading}
-        <ErrorState title="人物资料加载失败" onRetry={resource.retry} />
+        <ErrorState
+          title="人物资料加载失败"
+          onRetry={resource.retry}
+          retrying={resource.retrying}
+        />
       </div>
     )
   if (!person)

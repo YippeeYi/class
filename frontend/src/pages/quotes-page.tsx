@@ -76,8 +76,10 @@ export function QuotesPage() {
         }
       />
       {resource.loading && <PageSkeleton rows={5} />}
-      {resource.error && <ErrorState title="名言加载失败" onRetry={resource.retry} />}
-      {anchor && resource.data && !quoteAvailable && (
+      {resource.error && (
+        <ErrorState title="名言加载失败" onRetry={resource.retry} retrying={resource.retrying} />
+      )}
+      {anchor && resource.data && !resource.error && !quoteAvailable && (
         <Alert role="status" className="mb-5">
           <AlertTitle>该内容不可用或无法定位。</AlertTitle>
         </Alert>
@@ -88,7 +90,7 @@ export function QuotesPage() {
           <AlertDescription>{sourceError}</AlertDescription>
         </Alert>
       )}
-      {resource.data && quotes.length === 0 && (
+      {resource.data && !resource.error && quotes.length === 0 && (
         <EmptyState title="暂无名言" description="记录中还没有可展示的名言标记。" />
       )}
       {resource.data && (

@@ -319,7 +319,11 @@ export function HomePage() {
           <div className="guide-content">
             {resource.error && (
               <div className="col-span-full">
-                <ErrorState title="记录加载失败" onRetry={resource.retry} />
+                <ErrorState
+                  title="记录加载失败"
+                  onRetry={resource.retry}
+                  retrying={resource.retrying}
+                />
               </div>
             )}
             {archiveData && !resource.error && (

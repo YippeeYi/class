@@ -29,6 +29,7 @@ type ArchiveContextValue = {
   changeScope: (full: boolean) => void
   data: ArchiveData | null
   loading: boolean
+  retrying: boolean
   error: Error | null
   ensure: () => Promise<void>
   retry: () => void
@@ -169,21 +170,21 @@ function ScopedArchive({
   const [requested, setRequested] = useState(false)
   const [revision, setRevision] = useState(0)
   const [data, setData] = useState<ArchiveData | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const ensure = useCallback(async () => {
     setRequested(true)
   }, [])
   const retry = useCallback(() => setRevision((value) => value + 1), [])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: version invalidates business data; data itself must not restart its loader.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version invalidates business data.
   useEffect(() => {
     if (!requested) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    setLoading(!data)
-    setError(null)
     const refresh = async () => {
+      // Keep the error until refresh settles. Partial data can contain empty fallback lists.
+      setRefreshing(true)
       const failures: string[] = []
       const [recordsResult, peopleResult] = await Promise.allSettled([
         Promise.all([
@@ -208,7 +209,7 @@ function ScopedArchive({
       if (!active) return
       setData((current) => (failures.length && current ? current : { records, people, quotes }))
       setError(failures.length ? new Error(`以下档案数据加载失败：${failures.join('、')}`) : null)
-      setLoading(false)
+      setRefreshing(false)
       if (failures.length) timer = setTimeout(() => void refresh(), 30_000)
     }
     void refresh()
@@ -218,11 +219,13 @@ function ScopedArchive({
     }
   }, [requested, revision, version, full])
 
+  const retrying = refreshing && Boolean(error)
   const value = useMemo(
     () => ({
       positions,
       data,
-      loading,
+      loading: !data,
+      retrying,
       error,
       ensure,
       retry,
@@ -237,7 +240,7 @@ function ScopedArchive({
       data,
       ensure,
       error,
-      loading,
+      retrying,
       retry,
       full,
       fullRequested,

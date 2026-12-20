@@ -256,8 +256,10 @@ export function PeoplePage() {
     <div className="people-directory">
       <PageHeading title="人物" />
       {resource.loading && <PageSkeleton rows={5} />}
-      {resource.error && <ErrorState title="人物加载失败" onRetry={resource.retry} />}
-      {resource.data && resource.data.people.length === 0 && (
+      {resource.error && (
+        <ErrorState title="人物加载失败" onRetry={resource.retry} retrying={resource.retrying} />
+      )}
+      {resource.data && !resource.error && resource.data.people.length === 0 && (
         <EmptyState title="人物为空" description="人物资料尚未上传，稍后再来查看。" />
       )}
       {resource.data && resource.data.people.length > 0 && (
