@@ -582,11 +582,15 @@ export function QuizPage() {
     resource.data && (questions.length || current || secretError || secretPreparation),
   )
   const filters = (
-    <Card aria-label="答题筛选" className="content-frame quiz-filter-bar shrink-0 gap-0 py-0">
+    <Card
+      role="group"
+      aria-label="答题筛选"
+      className="content-frame quiz-filter-bar shrink-0 gap-0 py-0"
+    >
       <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-meta font-medium text-muted-foreground">题型</span>
-          <ButtonGroup>
+          <ButtonGroup aria-label="题型">
             {(['choice', 'fill', 'judge'] as const).map((type) => (
               <FilterToggle
                 key={type}
@@ -601,7 +605,7 @@ export function QuizPage() {
         </div>
         <div className="quiz-content-types flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-meta font-medium text-muted-foreground">内容</span>
-          <ButtonGroup>
+          <ButtonGroup aria-label="内容">
             {(
               [
                 'author',

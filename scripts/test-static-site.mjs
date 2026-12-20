@@ -532,7 +532,7 @@ assert.match(styles, /\.quiz-option:not\(:disabled\):hover[\s\S]*\.quiz-option:n
 assert.doesNotMatch(styles, /\.quiz-option:not\(:disabled\):hover\s*\{[^}]*transform:/, 'quiz option hover must not lift or move the control')
 assert.match(styles, /\.quiz-question-card > \.quiz-question-header[\s\S]*border-start-start-radius:[\s\S]*\.quiz-question-card > \[data-slot="card-footer"\][\s\S]*border-end-start-radius:/, 'quiz header and footer surfaces must follow the card inner corner geometry')
 assert.doesNotMatch(styles, /mask-composite: exclude/, 'removed material layers must not remain at quiz corners')
-assert.match(quiz, /<Card[\s\S]*aria-label="答题筛选"[\s\S]*quiz-filter-bar/, 'the quiz filter boundary must reuse the shared shadcn Card contract')
+assert.match(quiz, /<Card\s+role="group"\s+aria-label="答题筛选"[\s\S]*quiz-filter-bar/, 'the quiz filter boundary must reuse the shared shadcn Card contract')
 assert.match(quiz, /content-frame quiz-filter-bar[\s\S]*content-frame quiz-question-card/, 'quiz filter and question surfaces must share the stable in-box frame contract')
 assert.match(quiz, /quiz-filter-bar[\s\S]*<CardContent className="flex flex-wrap items-center[\s\S]*<Card[\s\S]*quiz-question-card/, 'quiz surfaces must compose content inside shadcn cards without a connecting page fill')
 assert.match(styles, /\.quiz-question-card > \[data-slot="card-footer"\][\s\S]*background: transparent;/, 'the quiz footer must not paint a second bottom surface')
@@ -548,7 +548,8 @@ assert.doesNotMatch(styles, /\.quiz-question-prompt::before/, 'quiz prompts must
 assert.match(quiz, /quiz-question-side-value quiz-judge-correction/, 'revealed judge corrections must preserve the unrevealed author typography contract')
 assert.match(styles, /\.quiz-judge-correction[\s\S]*font-size: 1\.1rem;[\s\S]*font-weight: 700;[\s\S]*line-height: 1\.45;/, 'judge corrections must not shrink or reflow the author name typography')
 assert.doesNotMatch(styles, /@keyframes guide-logo-|\.guide-logo-(?:tap|secret)/, 'removed logo interactions must not leave dead animation CSS')
-assert.match(quiz, /<ButtonGroup>[\s\S]*<FilterToggle/, 'nearby quiz filters must combine shadcn ButtonGroup with the shared filter control')
+assert.match(quiz, /<ButtonGroup aria-label="题型">[\s\S]*<FilterToggle[\s\S]*<ButtonGroup aria-label="内容">[\s\S]*<FilterToggle/,
+  'both named quiz filter groups must combine shadcn ButtonGroup with the shared filter control')
 assert.match(filterToggle, /<Toggle[\s\S]*variant="outline"/, 'persistent filters must wrap the unmodified shadcn Toggle')
 for (const source of [recordFilters, people, search, quiz]) {
   assert.match(source, /<FilterToggle/, 'record, people, search, and quiz filters must share one control')
