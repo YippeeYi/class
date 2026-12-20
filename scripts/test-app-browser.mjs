@@ -549,6 +549,8 @@ try {
       assert.equal(await cards.count(), 5)
       for (const width of [1280, 1440, 1024, 768, 390, 320]) {
         await page.setViewportSize({ width, height: 900 })
+        // The responsive sidebar transitions its width even during viewport changes.
+        await page.waitForFunction(() => !document.querySelector('[data-slot="sidebar-gap"]')?.getAnimations().length)
         const rows = await cards.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top))
         const first = width >= 1024 ? 5 : 2
         assert.equal(rows.filter((top) => Math.abs(top - rows[0]) <= 1).length, first, `${width}px summary first row`)
