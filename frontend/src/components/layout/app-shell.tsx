@@ -233,7 +233,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
   }
 
   return (
-    <Sidebar collapsible="icon" className="app-sidebar">
+    <Sidebar collapsible="icon" className="app-sidebar" role="navigation" aria-label="主要导航">
       <SidebarHeader className="px-4 pt-5 pb-3 group-data-[collapsible=icon]:px-2">
         <SidebarMenu>
           <SidebarMenuItem>

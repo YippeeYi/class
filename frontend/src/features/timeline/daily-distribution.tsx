@@ -117,7 +117,6 @@ export function DailyDistributionCell({
       data-records={item.records.length > 0 ? 'present' : 'empty'}
       data-important={item.important > 0 ? 'true' : 'false'}
       className="daily-distribution-cell relative grid aspect-square h-auto min-h-0 min-w-0 justify-normal grid-rows-[auto_1fr] items-stretch gap-0.5 whitespace-normal border-border/75 bg-background/74 p-0.5 text-left shadow-none data-[important=true]:border-amber-500/45 data-[important=true]:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--color-amber-500)_18%,transparent)] focus-visible:z-10"
-      aria-label={`${year} 年 ${month} 月 ${item.day} 日：${item.value.toLocaleString()} ${unit}${item.important > 0 ? `，重要 ${item.important.toLocaleString()} ${unit}` : ''}`}
       render={
         item.records.length ? (
           <Link {...recordPeriodLink(full, chapter, year, month, item.day)} />
@@ -126,7 +125,11 @@ export function DailyDistributionCell({
     >
       <span className="flex min-h-2.5 w-full min-w-0 items-start justify-between gap-1 text-xs leading-none">
         <span className="daily-distribution-date font-semibold leading-none tabular-nums text-muted-foreground">
+          <span className="sr-only">
+            {year} 年 {month} 月{' '}
+          </span>
           {Number(item.day)}
+          <span className="sr-only"> 日</span>
         </span>
         {item.important > 0 && (
           <span
@@ -146,10 +149,15 @@ export function DailyDistributionCell({
         )}
         <strong
           className="daily-distribution-value min-w-0 max-w-full whitespace-nowrap text-center text-xs leading-none font-bold tracking-tight tabular-nums"
+          aria-hidden="true"
           title={`${item.value.toLocaleString()} ${unit}`}
         >
           {compactStatistic(item.value)}
         </strong>
+        <span className="sr-only">
+          {item.value.toLocaleString()} {unit}
+          {item.important > 0 && `，重要 ${item.important.toLocaleString()} ${unit}`}
+        </span>
       </span>
     </Button>
   )

@@ -286,7 +286,7 @@ export function SearchPage() {
                   key={type}
                   variant="ghost"
                   className="min-h-9 px-2 text-primary"
-                  aria-label={`跳到${labels[type]}结果`}
+                  aria-label={`${labels[type]} ${items.length} 项，跳到此组结果`}
                   onClick={() => jumpToGroup(type)}
                 >
                   {labels[type]}{' '}

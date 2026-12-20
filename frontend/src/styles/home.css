@@ -307,16 +307,12 @@ body:has(.guide-home)::-webkit-scrollbar {
   box-shadow: 0 0 0 3px var(--interaction-focus);
 }
 @media (hover: hover) and (pointer: fine) {
-  .guide-home .guide-action:enabled:hover,
-  .guide-home a.guide-action:hover,
-  .guide-home label.guide-action:hover {
+  .guide-home [data-guide-panel="interactive"]:not(:disabled):hover {
     border-color: var(--interaction-border-hover);
     background: var(--interaction-surface-hover);
   }
 }
-.guide-home .guide-action:enabled:active,
-.guide-home a.guide-action:active,
-.guide-home label.guide-action:active {
+.guide-home [data-guide-panel="interactive"]:not(:disabled):active {
   border-color: var(--interaction-border-selected);
   background: var(--interaction-surface-pressed);
 }

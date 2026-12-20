@@ -109,7 +109,7 @@ try {
       await page.waitForFunction(y => Math.abs(scrollY - y) <= 3, offset)
       const globalQuery = page.getByLabel('搜索档案')
       await globalQuery.fill('青禾')
-      const peopleJump = page.getByRole('button',{name:'跳到人物结果'})
+      const peopleJump = page.getByRole('button',{name:'人物 1 项，跳到此组结果'})
       await peopleJump.waitFor()
       await peopleJump.press('Enter')
       assert.equal(await page.evaluate(() => document.activeElement?.id), 'search-person')
@@ -180,7 +180,7 @@ try {
       assert.equal(new URL(page.url()).searchParams.get('id'),'games')
       assert.ok(await materials.getByRole('button',{name:'上一份资料'}).isDisabled())
       await fit()
-      for (const [route, label, title] of [['map','查看地图大图','地图'],['qb','查看 QB 大图','QB']]) {
+      for (const [route, label, title] of [['map',/地图.*查看大图/,'地图'],['qb',/QB.*查看大图/,'QB']]) {
         await page.goto(sample.url + route)
         const open = page.getByRole('button',{name:label})
         await open.waitFor()
@@ -194,7 +194,7 @@ try {
         await viewer.getByText('125%',{exact:true}).waitFor()
         await page.keyboard.press('Escape')
         await viewer.waitFor({state:'hidden'})
-        await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label,label)
+        await page.waitForFunction(el => document.activeElement === el,await open.elementHandle())
         await fit()
       }
       if (!admin) {

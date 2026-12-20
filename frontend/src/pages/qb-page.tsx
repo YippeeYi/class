@@ -51,7 +51,6 @@ export function QbPage() {
                   type="button"
                   variant="ghost"
                   className={`${interactiveSurfaceVariants({ kind: 'media' })} qb-print h-auto flex-col gap-3 border p-4`}
-                  aria-label="查看 QB 大图"
                   disabled={!ready}
                 >
                   <img

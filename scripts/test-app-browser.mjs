@@ -558,7 +558,9 @@ try {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, `${width}px timeline has no horizontal overflow`)
       }
       for (const [name, id] of [['跳到年度统计', 'timeline-year'], ['跳到月度统计', 'timeline-month'], ['每日分布', 'timeline-daily']]) {
-        await page.getByRole('button', { name, exact: true }).press('Enter')
+        const jump = page.getByRole('navigation', { name: '跳转到统计分区' }).getByRole('button', { name })
+        assert.ok((await jump.getAttribute('aria-label') || await jump.innerText()).includes((await jump.innerText()).trim()))
+        await jump.press('Enter')
         await page.waitForFunction((id) => {
           const target = document.activeElement
           const top = target.getBoundingClientRect().top
@@ -577,6 +579,7 @@ try {
       assert.equal(Number(await average.innerText()), initialAverage, 'average length does not change with chart units')
       const sectors = page.locator('main svg[aria-label="记录人占比"] path[tabindex="0"]')
       assert.equal(await sectors.count(), 3)
+      assert.equal(await page.getByRole('img', {name:/占比 \d+%/}).count(), 3)
       await page.mouse.move(1, 1)
       await sectors.first().focus()
       const tooltip = page.getByText('占比', { exact: true })
@@ -942,7 +945,7 @@ try {
     await firstAccess.getByRole('button', { name: '进入档案' }).click()
     await firstAccess.locator('.guide-cover').waitFor()
     assert.equal(await firstAccess.locator('.guide-body').count(), 0, 'a new grant opens at the logo')
-    await firstAccess.getByRole('button', { name: '进入导览内容' }).click()
+    await firstAccess.getByRole('button', { name: '向下滚动查看内容' }).click()
     await firstAccess.locator('.guide-content').waitFor()
     await firstAccessContext.close()
     console.log('Home entry passed: new grant, slow validation, slow data, cached reload and no pre-entry guide mount.')
@@ -1086,7 +1089,7 @@ try {
         assert.ok(hint.y > brand.y + brand.height)
         assert.ok(hint.y + hint.height <= viewport.height - 16)
         await home.keyboard.press('Tab')
-        await home.getByRole('button', { name: '进入导览内容' }).press('Enter')
+        await home.getByRole('button', { name: '向下滚动查看内容' }).press('Enter')
         await home.locator('.guide-cover').waitFor({ state: 'detached' })
         if (await home.evaluate(() => document.documentElement.scrollHeight > innerHeight)) {
           await home.keyboard.press('PageDown')

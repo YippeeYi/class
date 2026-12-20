@@ -300,7 +300,6 @@ export function HomePage() {
                 type="button"
                 variant="ghost"
                 className="guide-scroll-hint"
-                aria-label="进入导览内容"
                 onClick={() => enterCoverRef.current()}
               >
                 <span>向下滚动查看内容</span>
@@ -348,18 +347,21 @@ export function HomePage() {
             <div className="guide-entries">
               {edition.matches.length > 0 && (
                 <section className="guide-history" aria-labelledby="guide-history-title">
-                  <Item
-                    className={actionClassName}
-                    data-guide-panel="interactive"
-                    render={<Link to={`/records?month=${edition.month}&day=${edition.day}`} />}
-                    aria-labelledby="guide-history-title"
-                  >
+                  <Item className={`relative ${actionClassName}`} data-guide-panel="interactive">
+                    <Link
+                      className="absolute inset-0 z-1 rounded-md outline-none"
+                      to={`/records?month=${edition.month}&day=${edition.day}`}
+                      aria-labelledby="guide-history-title guide-history-date"
+                    />
                     <span className="guide-action-heading" id="guide-history-title">
                       <CalendarDays className="size-4" aria-hidden="true" />
                       历史上的今天
                       <ArrowRight className="guide-action-arrow size-4" aria-hidden="true" />
                     </span>
-                    <span className="guide-calendar font-heading tabular-nums">
+                    <span
+                      id="guide-history-date"
+                      className="guide-calendar font-heading tabular-nums"
+                    >
                       {edition.month}
                       <span> / </span>
                       {edition.day}

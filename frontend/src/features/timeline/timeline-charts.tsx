@@ -299,6 +299,7 @@ export function AuthorDistributionChart({
               const path = paths.get(item.id)
               if (!path) return null
               return (
+                // biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: This SVG path is a focusable data point with a tooltip and no activation action.
                 <path
                   key={item.id}
                   d={path}
@@ -307,6 +308,7 @@ export function AuthorDistributionChart({
                   stroke="var(--card)"
                   strokeWidth={resolvedActiveId === item.id ? 1.1 : 0.7}
                   data-sector={item.id}
+                  role="graphics-symbol img"
                   tabIndex={0}
                   aria-label={`${item.name}：${item.value.toLocaleString()} ${unit}，占比 ${Math.round((item.value / total) * 100)}%`}
                   className="cursor-default outline-none transition-[opacity,stroke-width] duration-(--interaction-duration-standard) focus-visible:stroke-foreground"

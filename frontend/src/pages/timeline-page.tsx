@@ -291,7 +291,7 @@ export function TimelinePage() {
           <nav aria-label="跳转到统计分区">
             <Button
               variant="ghost"
-              aria-label="跳到年度统计"
+              aria-label={`${year} 年，跳到年度统计`}
               onClick={() => jumpToPeriod('timeline-year')}
             >
               {year} 年
@@ -300,7 +300,7 @@ export function TimelinePage() {
               <>
                 <Button
                   variant="ghost"
-                  aria-label="跳到月度统计"
+                  aria-label={`${selected.label}，跳到月度统计`}
                   onClick={() => jumpToPeriod('timeline-month')}
                 >
                   {selected.label}

@@ -33,7 +33,7 @@ export function RecordSectionHeading({
   const newYear =
     continuation && (start || (previous && recordYear(previous) !== recordYear(record)))
   const volume = start && (mixed || continuation)
-  if (!newYear && !volume) return null
+  if (!newYear && !volume) return start ? <h2 className="sr-only">正篇</h2> : null
   const Icon = continuation ? Send : BookOpen
   return (
     <header className="record-section-heading">
@@ -123,6 +123,8 @@ export function ContinuationDirectory({
         <span className="text-meta tabular-nums text-muted-foreground">{entries.length} 条</span>
       </SelectTrigger>
       <SelectContent
+        role="region"
+        aria-label="续篇目录"
         align="end"
         alignItemWithTrigger={false}
         className="w-80 max-w-[calc(100vw-2rem)]"

@@ -77,8 +77,6 @@ export function MealMapPage() {
                       type="button"
                       variant="ghost"
                       className={`${interactiveSurfaceVariants({ kind: 'media' })} map-print size-full min-h-0 gap-0 overflow-hidden rounded-none p-0`}
-                      aria-label="查看地图大图"
-                      aria-describedby="map-help"
                       disabled={!ready}
                     >
                       <span className="relative size-full min-h-0 min-w-0">

@@ -598,7 +598,7 @@ assert.match(markupContent, /<colgroup>[\s\S]*geometry\.columns/, 'markup tables
 assert.match(styles, /\.record-markup \{[\s\S]*contain: inline-size/, 'long table content must not enlarge an ancestor grid track')
 assert.match(styles, /\.app-main-surface \{[\s\S]*color-mix\(in oklch, var\(--background\) 68%, transparent\)/, 'the application surface must reveal the selected fixed background')
 assert.match(styles, /\.app-sidebar\[data-slot="sidebar-container"\][\s\S]*backdrop-filter: blur/, 'the desktop sidebar container must own one restrained translucent surface without relocating the rail')
-assert.match(shell, /<Sidebar collapsible="icon" className="app-sidebar">/, 'the business shell must opt the shadcn sidebar into background-aware styling')
+assert.match(shell, /<Sidebar collapsible="icon" className="app-sidebar" role="navigation" aria-label="主要导航">/, 'the business shell must opt the shadcn sidebar into background-aware styling')
 assert.match(
   styles,
   /app-sidebar-navigation-item[\s\S]*:not\(\[data-active\]\):active \{[\s\S]*background: transparent;[\s\S]*:not\(\[data-active\]\):active[\s\S]*> span:last-child \{[\s\S]*font-weight: var\(--font-weight-medium\)/,

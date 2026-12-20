@@ -1345,7 +1345,15 @@ try {
           const childBounds = child.getBoundingClientRect()
           return { top: childBounds.top, bottom: childBounds.bottom, height: childBounds.height, text: child.textContent }
         }),
-        visibleText: cell.textContent || '',
+        visibleText: (() => {
+          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+          let text = ''
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const label = node.parentElement?.closest('.sr-only')?.getBoundingClientRect()
+            if (!label || label.width > 1 || label.height > 1) text += node.textContent
+          }
+          return text
+        })(),
         dateLeft: date ? date.left - bounds.left : -1,
         dateTop: date ? date.top - bounds.top : -1,
         hasImportantMarker: Boolean(important),
@@ -1373,6 +1381,9 @@ try {
   assert.ok(Math.max(...dailyCells.map((cell) => cell.dateLeft)) - Math.min(...dailyCells.map((cell) => cell.dateLeft)) <= 0.5, 'all daily dates must share one left alignment')
   assert.ok(Math.max(...dailyCells.map((cell) => cell.dateTop)) - Math.min(...dailyCells.map((cell) => cell.dateTop)) <= 0.5, 'all daily dates must share one top alignment')
   assert.equal(dailyCells.filter((cell) => cell.hasImportantMarker).length, 6, 'only important days may render the visual marker')
+  for (const name of [/2026 年 08 月 1 日\s*0 字/, /2026 年 08 月 8 日\s*7 字/, /2026 年 08 月 18 日\s*42 字，重要 12 字/, /2026 年 08 月 28 日\s*9,876,543 字，重要 2,345,678 字/]) {
+    assert.equal(await page.getByRole('button',{name}).count(), 3, 'all widths expose the day and exact amounts with units')
+  }
   const largeDailyValue = page.locator('.daily-distribution-value[title="9,876,543 字"]').first()
   await largeDailyValue.waitFor({ state: 'visible' })
   assert.notEqual(await largeDailyValue.textContent(), '9,876,543', 'large daily values must use compact visible notation')
@@ -2255,7 +2266,8 @@ try {
     }
     for (const control of await guide.locator('[data-guide-panel]').all()) {
       await page.keyboard.press('Tab')
-      const focusTarget = await control.evaluate(e => e.tagName === 'LABEL') ? control.getByRole('switch') : control
+      const focusTarget = await control.evaluate(e => e.tagName === 'LABEL') ? control.getByRole('switch')
+        : await control.getByRole('link').count() ? control.getByRole('link') : control
       await focusTarget.focus()
       assert.equal(await focusTarget.evaluate(e => e.matches(':focus-visible')), true)
       assert.notEqual(await control.evaluate(e => getComputedStyle(e).boxShadow), 'none')

@@ -284,6 +284,8 @@ export function WrittenRecordPages({
                 </span>
               </SelectTrigger>
               <SelectContent
+                role="region"
+                aria-label="书面页目录"
                 align="center"
                 alignItemWithTrigger={false}
                 className="w-80 max-w-[calc(100vw-2rem)]"
@@ -324,7 +326,7 @@ export function WrittenRecordPages({
           key={page.page}
           className="written-record-text grid content-start motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
         >
-          {currentEntry && (
+          {currentEntry ? (
             <header className="written-imprint">
               <h2 className="flex items-center gap-3 font-heading text-xl font-semibold tracking-wide text-primary">
                 <Send className="size-5" aria-hidden="true" />
@@ -334,6 +336,8 @@ export function WrittenRecordPages({
                 <p className="mt-2 text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
               )}
             </header>
+          ) : (
+            <h2 className="sr-only">书面记录 · {pageOption(page.page)}</h2>
           )}
           {pageRecords.map((record, index) => {
             const positions = relatedPages.get(record) || []
