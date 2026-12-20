@@ -397,6 +397,7 @@ export function TimelineBarChart({
     value: { label: unit === '条' ? '记录条数' : '记录字数', color: 'var(--chart-1)' },
   } satisfies ChartConfig
   const showValues = data.length <= 5
+  const tick = { fill: 'var(--muted-foreground)' }
   return (
     <ChartContainer config={chartConfig} className="timeline-bars aspect-auto h-56 min-w-0 w-full">
       <BarChart data={data} margin={{ top: showValues ? 24 : 8, right: 8, left: 0, bottom: 0 }}>
@@ -405,6 +406,7 @@ export function TimelineBarChart({
           dataKey={xKey}
           interval={interval}
           minTickGap={18}
+          tick={tick}
           tickLine={false}
           tickMargin={8}
           axisLine={false}
@@ -413,6 +415,7 @@ export function TimelineBarChart({
           width={44}
           domain={[0, scale.max]}
           ticks={scale.ticks}
+          tick={tick}
           tickLine={false}
           axisLine={false}
         />

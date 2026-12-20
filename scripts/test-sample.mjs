@@ -213,6 +213,17 @@ try {
           }
         }
         await fit()
+        await page.locator('[data-theme-preset-option="midnight"]').click()
+        await page.goto(sample.url + 'timeline?chapter=continuation')
+        const ticks = page.locator('main .timeline-bars .recharts-cartesian-axis-tick-value')
+        await ticks.first().waitFor()
+        const axisColors = await ticks.evaluateAll(nodes => ({
+          dark:document.documentElement.classList.contains('dark'),
+          colors:[...new Set(nodes.map(el => getComputedStyle(el).fill))],
+          caption:getComputedStyle(document.querySelector('.timeline-totals')).color,
+        }))
+        assert.equal(axisColors.dark,true)
+        assert.deepEqual(axisColors.colors,[axisColors.caption], 'both axes use the readable theme caption color')
       }
       await page.goto(sample.url + 'credits')
       const scans = page.getByRole('heading',{name:'原始扫描附件'})
