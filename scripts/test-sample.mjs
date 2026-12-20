@@ -197,6 +197,23 @@ try {
         await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label,label)
         await fit()
       }
+      if (!admin) {
+        await page.goto(sample.url + 'backgrounds')
+        const presets = page.getByRole('radiogroup',{name:'选择全站配色方案'})
+        const options = presets.locator('[data-theme-preset-option]')
+        await presets.getByRole('radio',{checked:true}).focus()
+        assert.equal(await options.count(),10)
+        for (const key of ['ArrowRight','ArrowLeft']) {
+          for (let index = 1; index <= 10; index++) {
+            await page.keyboard.press(key)
+            const target = options.nth((key === 'ArrowRight' ? index : 10-index) % 10)
+            await target.locator('[role="radio"][aria-checked="true"]').waitFor()
+            const { y, height } = await target.boundingBox()
+            assert.ok(y >= 63 && y + height <= 801, 'the full focused preset stays below the top bar and in view')
+          }
+        }
+        await fit()
+      }
       await page.goto(sample.url + 'credits')
       const scans = page.getByRole('heading',{name:'原始扫描附件'})
       const thanks = page.locator('main a[href$="/person?id=zhou"]')
@@ -309,7 +326,7 @@ try {
   }
   await quiz.close()
   assert.deepEqual(errors, [])
-  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, map, QB, credits, mobile quiz. Film:', sample.video)
+  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, map, QB, appearance, credits, mobile quiz. Film:', sample.video)
 } finally {
   await browser.close()
   sample.server.close()

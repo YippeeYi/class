@@ -296,9 +296,10 @@ assert.match(backgrounds, /mountain-preview\.jpg/, 'the mountain chooser must us
 assert.match(backgrounds, /cloud-preview\.jpg/, 'the cloud chooser must use a dedicated thumbnail')
 assert.match(
   backgroundsPage,
-  /<BackgroundPreview src=\{item\.preview\}/,
+  /<BackgroundPreview\s+src=\{item\.preview\}/,
   'the chooser must never render each unselected original background',
 )
+assert.doesNotMatch(backgroundsPage, /src=\{item\.image\}/, 'originals must stay in the background renderer')
 assert.match(
   backgrounds,
   /setPendingPreview\(selected\.preview \? current : null\)[\s\S]*decodeBackground\(selected\.image, 'high'\)\.then/,

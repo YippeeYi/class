@@ -1890,6 +1890,7 @@ body
    their previews to use different natural proportions. */
 .appearance-choice {
   position: relative;
+  scroll-margin-block: 4.5rem 0.5rem;
   box-sizing: border-box;
   overflow: clip;
   cursor: pointer;
@@ -1968,9 +1969,12 @@ body [data-slot="switch-thumb"] {
 .appearance-choice [data-slot="radio-group-item"] {
   flex: none;
 }
+.appearance-choice [data-slot="radio-group-item"]:not([data-checked]) {
+  border-color: var(--muted-foreground);
+}
 .appearance-choice:has([data-slot="radio-group-item"]:focus-visible) {
   border-color: var(--ring);
-  outline: 2px solid color-mix(in oklch, var(--ring) 58%, transparent);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
   box-shadow: var(--elevation-subtle);
 }
@@ -2318,7 +2322,7 @@ body [data-slot="switch-thumb"] {
   --card-foreground: oklch(0.25 0.025 45);
   --popover: oklch(0.993 0.008 65);
   --popover-foreground: oklch(0.25 0.025 45);
-  --primary: oklch(0.53 0.135 42);
+  --primary: oklch(0.507 0.135 42);
   --primary-foreground: oklch(0.99 0.006 68);
   --secondary: oklch(0.925 0.043 62);
   --secondary-foreground: oklch(0.32 0.06 42);
@@ -2581,7 +2585,7 @@ body [data-slot="switch-thumb"] {
   --appearance-preview-card: oklch(0.993 0.008 65 / 88%);
   --appearance-preview-text: oklch(0.32 0.06 42);
   --appearance-preview-muted: oklch(0.63 0.04 45);
-  --appearance-preview-accent: oklch(0.53 0.135 42);
+  --appearance-preview-accent: oklch(0.507 0.135 42);
   --appearance-preview-border: oklch(0.825 0.045 58);
 }
 [data-theme-preview="ink"] {
@@ -2641,13 +2645,12 @@ body [data-slot="switch-thumb"] {
   background: var(--appearance-preview-card);
 }
 .appearance-preset-preview-heading {
-  background: var(--appearance-preview-text);
+  color: var(--appearance-preview-text);
 }
 .appearance-preset-preview-copy {
   background: var(--appearance-preview-muted);
 }
 .appearance-preset-preview-accent {
-  border-color: color-mix(in oklch, var(--appearance-preview-bg) 82%, transparent);
   background: var(--appearance-preview-accent);
 }
 
