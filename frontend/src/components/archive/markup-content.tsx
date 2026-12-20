@@ -27,6 +27,7 @@ import {
 } from '@/lib/markup'
 import { normalizeMarkup } from '@/lib/markup-layout'
 import { filterProfanity } from '@/lib/profanity'
+import { recordAuthorHref } from '@/lib/record-identity'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
 import { cn } from '@/lib/utils'
 
@@ -437,15 +438,17 @@ export function MarkupContent({
           )
         const recordTarget = node.kind === 'record' ? recordAnchor({ fileName: node.id }) : ''
         const target =
-          node.kind === 'person' || node.kind === 'author'
-            ? `/person?id=${encodeURIComponent(node.id)}`
-            : node.kind === 'record'
-              ? `/records#${recordTarget}`
-              : node.kind === 'material'
-                ? `/materials?id=${encodeURIComponent(node.id)}`
-                : node.kind === 'quote'
-                  ? `/quotes#quote-${node.id}`
-                  : ''
+          node.kind === 'author'
+            ? recordAuthorHref(node.id)
+            : node.kind === 'person'
+              ? `/person?id=${encodeURIComponent(node.id)}`
+              : node.kind === 'record'
+                ? `/records#${recordTarget}`
+                : node.kind === 'material'
+                  ? `/materials?id=${encodeURIComponent(node.id)}`
+                  : node.kind === 'quote'
+                    ? `/quotes#quote-${node.id}`
+                    : ''
         if (node.kind === 'quote' && mathContent === undefined) {
           const parts = splitLinkedQuote(node)
           if (parts)

@@ -35,6 +35,12 @@ export function recordHref(record: Partial<RecordItem>) {
   return `/records#${recordAnchorId(record)}`
 }
 
+export function recordAuthorHref(author: string, chapter = '') {
+  if (!author || author === '???') return ''
+  const scope = chapter === 'main' || chapter === 'continuation' ? `&chapter=${chapter}` : ''
+  return `/person?id=${encodeURIComponent(author)}&mode=authored${scope}`
+}
+
 export function recordReadingHref(record: Partial<RecordItem>) {
   return record.chapter === 'continuation'
     ? `/records?chapter=continuation#${recordAnchorId(record)}`

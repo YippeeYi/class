@@ -16,6 +16,7 @@ try {
   const {
     buildSupplementalRecords,
     recordAnchorId,
+    recordAuthorHref,
     recordDisplayTitle,
     recordStableKey,
     recordHref,
@@ -45,6 +46,10 @@ try {
   assert.notEqual(recordStableKey(messageRecord), recordStableKey(supplementRecord))
   assert.notEqual(recordAnchorId(messageRecord), recordAnchorId(supplementRecord))
   assert.match(recordHref(supplementRecord), /^\/records#record-/)
+  assert.equal(recordAuthorHref('???'),'')
+  assert.equal(recordAuthorHref(''),'')
+  assert.equal(recordAuthorHref('alice','all'),'/person?id=alice&mode=authored')
+  assert.equal(recordAuthorHref('alice & bob','continuation'),'/person?id=alice%20%26%20bob&mode=authored&chapter=continuation')
 
   const [, sameMessage] = buildSupplementalRecords(
     [{ page: '1', content: '新增正文', author: 'alice' }, message],

@@ -32,6 +32,7 @@ import { usePersistentHighlight } from '@/hooks/use-persistent-highlight'
 import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
+import { recordAuthorHref } from '@/lib/record-identity'
 import { prepareRecordJump, recordClientHref, recordPeriodLink } from '@/lib/record-navigation'
 import '@/features/timeline/timeline.css'
 
@@ -617,8 +618,7 @@ export function TimelinePage() {
                         title: '记录人',
                         values: topEntries(authors, 8),
                         label: (id: string) => knownPeople.get(id) || id,
-                        href: (id: string) =>
-                          `/person?id=${encodeURIComponent(id)}&mode=authored${chapter === 'all' ? '' : `&chapter=${chapter}`}`,
+                        href: (id: string) => recordAuthorHref(id, chapter),
                         onSelect: undefined,
                       },
                       {
@@ -644,6 +644,7 @@ export function TimelinePage() {
                                   </Badge>
                                 </>
                               )
+                              const href = group.href?.(id)
                               return group.onSelect ? (
                                 <Button
                                   key={id}
@@ -653,16 +654,23 @@ export function TimelinePage() {
                                 >
                                   {content}
                                 </Button>
-                              ) : (
+                              ) : href ? (
                                 <Button
                                   key={id}
                                   variant="ghost"
                                   size="sm"
                                   nativeButton={false}
-                                  render={<Link to={group.href?.(id) || '/'} />}
+                                  render={<Link to={href} />}
                                 >
                                   {content}
                                 </Button>
+                              ) : (
+                                <span
+                                  key={id}
+                                  className="flex items-center justify-between gap-2 p-2 text-control"
+                                >
+                                  {content}
+                                </span>
                               )
                             })
                           ) : (

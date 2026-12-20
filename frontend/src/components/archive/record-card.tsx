@@ -19,7 +19,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { recordAnchor } from '@/lib/markup'
-import { recordDisplayTitle, recordHref, recordTypeLabel } from '@/lib/record-identity'
+import {
+  recordAuthorHref,
+  recordDisplayTitle,
+  recordHref,
+  recordTypeLabel,
+} from '@/lib/record-identity'
 import { recordAnnotation } from '@/lib/record-stream'
 import { signAssetUrl } from '@/services/data'
 import type { Attachment, RecordItem } from '@/types/domain'
@@ -84,6 +89,7 @@ export const RecordCard = memo(function RecordCard({
 }) {
   const typeLabel = record.recordType ? recordTypeLabel(record) : ''
   const anchor = recordAnchor(record)
+  const authorHref = recordAuthorHref(record.author)
   const digital = record.sourceKind === 'digital'
   const annotation = recordAnnotation(record.annotation)
   const [copyStatus, setCopyStatus] = useState('')
@@ -131,14 +137,23 @@ export const RecordCard = memo(function RecordCard({
                   {record.time}
                 </span>
               )}
-              {record.author && (
+              {authorHref ? (
                 <Link
-                  to={`/person?id=${encodeURIComponent(record.author)}`}
+                  to={authorHref}
+                  aria-label={`查看 ${record.author} 记录的事件`}
                   className={`${textLinkClassName} inline-flex min-w-0 items-center gap-1.5 wrap-anywhere`}
                 >
                   <UserRound className="size-3.5 shrink-0" />
                   {record.author}
                 </Link>
+              ) : (
+                record.author && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserRound className="size-3.5" />
+                    <span className="sr-only">记录人待考</span>
+                    {record.author}
+                  </span>
+                )
               )}
             </div>
           )}
