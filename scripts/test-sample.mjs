@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { findSystemChromium } from './layout/browser-runtime.mjs'
+import { startSample } from './preview-sample.mjs'
+
+const browser = await chromium.launch({headless:true, executablePath:await findSystemChromium()})
+const sample = await startSample()
+const origin = new URL(sample.url).origin
+const errors = []
+const requests = []
+const controls = ['DEMO-MAIN','DEMO','DEMO-ADMIN']
+try {
+  for (const code of controls) {
+    const admin = code === 'DEMO-ADMIN'
+    const width = admin ? 1280 : code === 'DEMO' ? 390 : 768
+    const context = await browser.newContext({ viewport:{width,height:800}, reducedMotion:'reduce' })
+    const page = await context.newPage()
+    context.setDefaultTimeout(12000)
+    context.on('request', request => {
+      const url = new URL(request.url())
+      if (!['data:', 'blob:', 'edge:', 'chrome:'].includes(url.protocol) && url.origin !== origin)
+        errors.push('Unexpected external request ' + url.protocol + ' ' + url.origin)
+      if (url.pathname.startsWith('/rest/')) requests.push(url.pathname)
+    })
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', entry => {
+      if (['error','warning'].includes(entry.type())) errors.push(entry.text().slice(0,200))
+    })
+    const tab = name => page.getByRole('tab',{name,exact:true})
+    const count = n => page.waitForFunction(n => document.querySelectorAll('main .record-surface').length === n, n)
+    const fit = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), page.url())
+    try {
+      await page.goto(sample.url + 'records/?chapter=continuation')
+      const input = page.locator('#invite-code')
+      await input.waitFor()
+      if (code === 'DEMO-MAIN') {
+        await input.fill('INVALID')
+        await input.press('Enter')
+        await page.locator('#invite-code-error').waitFor()
+        assert.equal(requests.some(key => key.includes('/class_archive')), false)
+        const response = await context.request.get(origin + '/rest/v1/class_archive_records')
+        assert.equal(await response.json(), null)
+        const scan = await context.request.get(origin + '/functions/v1/archive-media?asset=images/record-pages/01.svg',
+          {headers:{'x-class-record-access':'DEMO'}})
+        assert.equal(scan.status(), 404)
+      }
+      await input.fill(code)
+      await input.press('Enter')
+      if (code === 'DEMO-MAIN') {
+        await page.getByText('续篇尚未落笔').waitFor()
+        await fit()
+        await tab('全部篇章').click()
+        await count(11)
+        assert.equal(await page.locator('#continuation-directory').count(), 0)
+        continue
+      }
+      await count(6)
+      await fit()
+      const next = page.getByText('回到老校门', {exact:true})
+      await next.scrollIntoViewIfNeeded()
+      await page.waitForFunction(() => [...document.querySelectorAll('main img')].some(img => img.complete && img.naturalWidth > 0))
+      await page.getByRole('button',{name:/附件 1/}).click()
+      const download = page.waitForEvent('download')
+      await page.getByText('当日行程.txt').click()
+      assert.equal((await download).suggestedFilename(), '当日行程.txt')
+      await page.goto(sample.url + 'search?q=记录')
+      await page.locator('#search-record').waitFor()
+      const item = page.locator('main a[href*="#record-"]').last()
+      await item.scrollIntoViewIfNeeded()
+      const offset = await page.evaluate(() => scrollY)
+      assert.ok(offset > 0, 'sample search should exercise scroll restoration')
+      await item.click()
+      await page.getByRole('group',{name:'记录跳转操作'}).getByRole('button',{name:'返回'}).click()
+      await page.locator('#search-record').waitFor()
+      await page.waitForFunction(y => Math.abs(scrollY - y) <= 3, offset)
+      await page.goto(sample.url + 'records')
+      await count(17)
+      await page.keyboard.type(['qi','baishi','huaxia'].join(''))
+      if (admin) {
+        await count(19)
+        await tab('书面记录').click()
+        await page.locator('.written-record-image img').waitFor()
+        await tab('续篇').click()
+        await page.locator('.written-record-content[data-digital]').waitFor()
+        assert.equal(await page.locator('.written-record-image').count(), 0)
+        await page.locator('a[href$="/timeline"]').last().click()
+        await tab('毕业以后').click()
+        await page.getByRole('region',{name:'年度统计与年份选择'}).getByRole('button',{name:/^2028 年/}).click()
+        await page.getByText('查看本月记录').click()
+        await page.getByText('留在相册里',{exact:true}).waitFor()
+        await count(1)
+        assert.equal(new URL(page.url()).search, '')
+        await page.reload()
+        await count(17)
+      }
+      assert.equal(await tab('书面记录').count(), 0)
+      await fit()
+    } catch (error) {
+      console.error({code, url:page.url(), errors, visible: (await page.locator('body').innerText()).slice(0,380)})
+      throw error
+    } finally {
+      await context.close()
+    }
+  }
+  assert.deepEqual(errors, [])
+  console.log('Sample preview passed: loopback only, three roles, auth, date filters, restricted timeline, media, reading position. Film:', sample.video)
+} finally {
+  await browser.close()
+  sample.server.close()
+}
