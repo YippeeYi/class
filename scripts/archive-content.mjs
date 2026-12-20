@@ -16,6 +16,7 @@ const {positionals,values}=parseArgs({allowPositionals:true,options:{
 const [kind, action, arg]=positionals
 const root=path.resolve(values.root)
 const content=path.join(root,'content')
+const metadataDir=path.join(root,'metadata')
 const aliases=readJson(path.join(root,'metadata/legacy/aliases.json'))
 function atomic(file,data,previous) {
   const tmp=file+'.'+randomUUID()+'.tmp'
@@ -33,15 +34,64 @@ function resolveRecord(key) {
   if (!uuidPattern.test(id)) throw Error('没有找到记录')
   return path.join(content,'records',id+'.json')
 }
-function editDraft(row) {
-  const folder=fs.mkdtempSync(path.join(root,'metadata','.edit-'))
+const draftName=/^\.edit-[a-zA-Z0-9]{6}$/
+const sourceHash=before=>before===null?null:createHash('sha256').update(before).digest('hex')
+function isDraft(name) {
+  if (!draftName.test(name)) return false
+  const folder=path.join(metadataDir,name)
+  return fs.lstatSync(folder,{throwIfNoEntry:false})?.isDirectory() &&
+    ['record.json','base.json'].every(file=>fs.lstatSync(path.join(folder,file),{throwIfNoEntry:false})?.isFile())
+}
+function readDraft(file) {
+  const text=fs.readFileSync(file,'utf8')
+  try { return JSON.parse(text) }
+  catch(error) {
+    // The default JSON error can include a fragment of a private transcription.
+    const at=error.message.match(/\(line (\d+) column (\d+)\)$/)
+    throw Error('草稿 JSON 格式有误'+(at?'，请检查第 '+at[1]+' 行第 '+at[2]+' 列。':'。'))
+  }
+}
+function resumeDraft(name) {
+  if (!isDraft(name)) throw Error('未找到可恢复的草稿，请运行 record drafts 查看。')
+  const folder=path.join(metadataDir,name)
+  const {id,previous,automaticOrder}=readDraft(path.join(folder,'base.json')) || {}
+  if (typeof id!=='string' || !uuidPattern.test(id) || (previous!==null && !/^[a-f0-9]{64}$/.test(previous)) ||
+      (automaticOrder!==null && !Number.isInteger(automaticOrder))) throw Error('草稿的原始信息不完整。')
+  return {folder,id,previous,automaticOrder}
+}
+function editDraft(row,base,save) {
+  const folder=base.folder || fs.mkdtempSync(path.join(metadataDir,'.edit-'))
   const file=path.join(folder,'record.json')
+  const initial=base.folder?fs.readFileSync(file,'utf8'):JSON.stringify(row,null,2)+'\n'
+  let saved=false
   try {
-    fs.writeFileSync(file,JSON.stringify(row,null,2)+'\n')
+    if (!base.folder) {
+      fs.writeFileSync(path.join(folder,'base.json'),JSON.stringify(base),{flag:'wx',mode:0o600})
+      fs.writeFileSync(file,initial,{flag:'wx',mode:0o600})
+    }
     const child=spawnSync(values.editor || process.env.VISUAL || process.env.EDITOR || 'vi',[file],{stdio:'inherit'})
     if (child.status!==0) throw Error('编辑器未正常关闭')
-    return readJson(file)
-  } finally {fs.rmSync(folder,{recursive:true,force:true})}
+    if (!fs.lstatSync(file,{throwIfNoEntry:false})?.isFile()) throw Error('编辑器没有留下可读取的文件。')
+    save(readDraft(file))
+    saved=true
+  } finally {
+    const info=fs.lstatSync(file,{throwIfNoEntry:false})
+    const empty=!info || (info.isFile() && !info.size)
+    if (!base.folder && (saved || empty || (info.isFile() && fs.readFileSync(file,'utf8')===initial))) {
+      fs.rmSync(folder,{recursive:true,force:true})
+    } else if (saved) {
+      // A resumed directory may also contain a maintainer's own comparison files.
+      fs.unlinkSync(file)
+      fs.unlinkSync(path.join(folder,'base.json'))
+      if (!fs.readdirSync(folder).length) fs.rmdirSync(folder)
+    } else {
+      if (base.folder && empty) fs.writeFileSync(file,initial,{mode:0o600})
+      if (isDraft(path.basename(folder))) {
+        console.error('已保留本机草稿，可运行 npm run archive -- record resume '+path.basename(folder))
+        if (values.root!=='private-assets') console.error('恢复时请沿用相同的 --root。')
+      }
+    }
+  }
 }
 async function main() {
   if(kind==='references' && action==='check') {
@@ -124,42 +174,55 @@ async function main() {
     catch(error) { fs.unlinkSync(path.join(root,location));throw error }
     console.log(id);return
   }
-  if(kind==='record' && ['new','edit','hide','unhide'].includes(action)) {
-    const id=randomUUID()
-    const file=action==='new'?path.join(content,'records',id+'.json'):resolveRecord(arg)
-    const before=action==='new'?null:fs.readFileSync(file,'utf8')
+  if(kind==='record' && action==='drafts') {
+    const names=fs.readdirSync(metadataDir).filter(isDraft).sort()
+    for (const name of names) console.log(name,fs.statSync(path.join(metadataDir,name,'record.json')).mtime.toISOString())
+    if (!names.length) console.log('没有待恢复草稿。')
+    return
+  }
+  if(kind==='record' && ['new','edit','resume','hide','unhide'].includes(action)) {
+    const recovering=action==='resume'?resumeDraft(arg):null
+    const id=recovering?.id || (action==='new'?randomUUID():arg)
+    const file=resolveRecord(id)
+    const before=action==='new' || (recovering && !fs.existsSync(file))?null:fs.readFileSync(file,'utf8')
+    if (recovering && sourceHash(before)!==recovering.previous)
+      throw Error('原记录已变化，未覆盖现有文件。请核对草稿与原记录。')
     const others=fs.readdirSync(path.join(content,'records'))
       .filter(name=>name.endsWith('.json') && name!==path.basename(file))
       .map(name=>readJson(path.join(content,'records',name)))
     const sameDay=(date,hidden)=>others.filter(row=>(row.record_date??null)===(date??null) && row.hidden===hidden)
     const nextOrder=rows=>rows.reduce((next,row)=>Math.max(next,row.within_day_order+1),0)
     const order=Number(values.order ?? nextOrder(sameDay(values.date,!!values.hidden)))
-    const draft=before===null?{id,chapter:values.chapter,source_kind:values.source,record_kind:values.kind,
+    const base=recovering || {id,previous:sourceHash(before),automaticOrder:action==='new' && values.order===undefined?order:null}
+    const save=edited=>{
+      if(edited?.id!==id) throw Error('永久身份不可更改，请与草稿目录 base.json 中的 id 核对。')
+      if (edited.hidden) {
+        if (typeof edited.content==='string') edited.content=projectMarkup(edited.content,'unwrap-quotes')
+        if (typeof edited.annotation==='string') edited.annotation=projectMarkup(edited.annotation,'unwrap-quotes')
+      }
+      assertRecord(edited)
+      const collisions=sameDay(edited.record_date,edited.hidden)
+      // Use the saved event date and scope, which can differ from the initial draft.
+      const automatic = base.automaticOrder!==null && edited.within_day_order===base.automaticOrder
+      if (automatic || collisions.some(row=>row.within_day_order===edited.within_day_order)) {
+        if (!automatic && action !== 'hide' && action !== 'unhide') throw Error('同一日期及可见范围已使用此编排序号')
+        edited.within_day_order=nextOrder(collisions)
+        assertRecord(edited)
+      }
+      atomic(file,edited,before)
+    }
+    const draft=action==='new'?{id,chapter:values.chapter,source_kind:values.source,record_kind:values.kind,
       hidden:!!values.hidden,record_date:values.date||null,written_date:values.written||null,within_day_order:order,
       ...(values.time ? {time:values.time} : {}),
-      title:values.title||null,author:values.author||null,source_note:values.note||null,content:values.body?fs.readFileSync(values.body,'utf8'):''}:JSON.parse(before)
-    const edited=['hide','unhide'].includes(action)?{...draft,hidden:action==='hide'}:
-      action==='new' && values.body?draft:editDraft(draft)
-    if(edited.id!==draft.id) throw Error('永久身份不可更改')
-    if (edited.hidden) {
-      edited.content=projectMarkup(edited.content,'unwrap-quotes')
-      if (typeof edited.annotation==='string') edited.annotation=projectMarkup(edited.annotation,'unwrap-quotes')
-    }
-    assertRecord(edited)
-    const collisions=sameDay(edited.record_date,edited.hidden)
-    // Use the saved event date and scope, which can differ from the initial draft.
-    const automatic = action==='new' && values.order===undefined && edited.within_day_order===order
-    if (automatic || collisions.some(row=>row.within_day_order===edited.within_day_order)) {
-      if (!automatic && action !== 'hide' && action !== 'unhide') throw Error('同一日期及可见范围已使用此编排序号')
-      edited.within_day_order=nextOrder(collisions)
-      assertRecord(edited)
-    }
-    atomic(file,edited,before)
+      title:values.title||null,author:values.author||null,source_note:values.note||null,content:values.body?fs.readFileSync(values.body,'utf8'):''}:recovering?null:JSON.parse(before)
+    if (action==='hide' || action==='unhide') save({...draft,hidden:action==='hide'})
+    else if (action==='new' && values.body) save(draft)
+    else editDraft(draft,base,save)
     console.log(file)
     return
   }
-  throw Error('命令：record new | record edit/hide/unhide <身份> | find <关键词> | media import <文件> | media previews | references check')
+  throw Error('命令：record new | record edit/hide/unhide <身份> | record drafts | record resume <草稿名> | find <关键词> | media import <文件> | media previews | references check')
 }
-const lock=path.join(root,'metadata','.editor.lock')
+const lock=path.join(metadataDir,'.editor.lock')
 const fd=fs.openSync(lock,'wx');fs.closeSync(fd)
 try { await main() } finally {fs.unlinkSync(lock)}

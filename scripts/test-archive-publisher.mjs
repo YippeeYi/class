@@ -25,7 +25,7 @@ const run = (script, args, expected = 0) => {
     env: { ...process.env, SUPABASE_URL: 'https://archive-fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture', CLASS_RECORD_BUCKET: 'classrecord-private' },
   })
   assert.equal(result.status, expected, result.stderr || result.stdout)
-  return result.stdout
+  return expected ? result.stderr : result.stdout
 }
 
 try {
@@ -228,7 +228,91 @@ try {
   assert.equal(addEntry('--chapter','main','--date','2019-05').chapter,'main')
   run(editor,['references','check'])
 
-  console.log('Archive publishing passed: editor, no-write plan, immutable uploads, lost response, safe resume, SHA-256 backup and targeted rollback.')
+  const draftDir = path.join(root,'metadata')
+  const drafts = () => run(editor,['record','drafts'])
+  const attempt = (args, edit, expected = 1) => {
+    fs.writeFileSync(script, `#!/usr/bin/env node
+      const fs = require('node:fs'), file = process.argv[2]
+      const text = fs.readFileSync(file,'utf8')
+      ${edit}
+    `, {mode:0o700})
+    return run(editor,['record',...args,'--editor',script],expected)
+  }
+  const draftFrom = output => {
+    const name = output.match(/record resume (\.edit-[a-zA-Z0-9]{6})/)?.[1]
+    assert.ok(name && drafts().includes(name))
+    return name
+  }
+  assert.match(drafts(),/没有待恢复/)
+  attempt(['new'],'process.exit(1)')
+  assert.match(drafts(),/没有待恢复/, 'an untouched editor cancellation creates no recovery copy')
+  const broken = attempt(['new'],`
+    const row = JSON.parse(text)
+    row.record_date = '2052-02-29'
+    row.content = '合成草稿保密段落'
+    fs.writeFileSync(file,JSON.stringify(row).replace('合成草稿保密段落','合成草稿保密段落" invalid'))
+  `)
+  assert.match(broken,/JSON 格式/)
+  assert.doesNotMatch(broken,/合成草稿/)
+  const name = draftFrom(broken)
+  const folder = path.join(draftDir,name)
+  const draftId = readJson(path.join(folder,'base.json')).id
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(folder).mode & 0o077,0)
+    for (const file of ['record.json','base.json']) assert.equal(fs.statSync(path.join(folder,file)).mode & 0o077,0)
+  }
+  assert.doesNotMatch(drafts(),/合成草稿/)
+  assert.ok(!drafts().includes(draftId))
+  assert.equal(run(editor,['find','合成草稿']), '')
+  const compiled = await compileArchive(root)
+  assert.ok(!compiled.tables.get('class_records').rows.some(row=>row.archive_id===draftId))
+  assert.ok(![...compiled.files.keys()].some(file=>file.includes(name)))
+  run(editor,['references','check'])
+  assert.equal(draftFrom(attempt(['resume',name],'fs.writeFileSync(file,""); process.exit(1)')),name)
+  const extra = addEntry('--date','2052-02-29')
+  const repaired = readJson(attempt(['resume',name],`fs.writeFileSync(file,text.replace('" invalid',''))`,0).trim())
+  assert.equal(repaired.id,draftId)
+  assert.equal(repaired.content,'合成草稿保密段落')
+  assert.equal(repaired.within_day_order,extra.within_day_order+1)
+  assert.ok(!fs.existsSync(folder))
+  run(editor,['record','resume',name,'--editor',script],1)
+  run(editor,['record','resume','../legacy','--editor',script],1)
+  const collision = draftFrom(attempt(['new','--date','2052-02-29','--order','4'],`
+    const row = JSON.parse(text)
+    row.content = '合成序号校验'
+    fs.writeFileSync(file,JSON.stringify(row))
+  `))
+  assert.match(attempt(['resume',collision],''),/已使用此编排序号/)
+  const fixed = readJson(attempt(['resume',collision],`
+    const row = JSON.parse(text)
+    row.within_day_order = 9
+    fs.writeFileSync(file,JSON.stringify(row))
+  `,0).trim())
+  assert.equal(fixed.within_day_order,9)
+  const beforeEdit = fs.readFileSync(recordFile,'utf8')
+  const failedEdit = draftFrom(attempt(['edit',key],`
+    const row = JSON.parse(text)
+    row.content = '编辑器中断后保留的更改'
+    fs.writeFileSync(file,JSON.stringify(row))
+    process.exit(1)
+  `))
+  assert.equal(fs.readFileSync(recordFile,'utf8'),beforeEdit)
+  const compare = path.join(draftDir,failedEdit,'comparison.txt')
+  fs.writeFileSync(compare,'local notes')
+  const concurrent = {...readJson(recordFile),title:'另一份在先保存的修改'}
+  put(recordFile,concurrent)
+  assert.match(attempt(['resume',failedEdit],''),/原记录已变化/)
+  assert.deepEqual(readJson(recordFile),concurrent)
+  assert.ok(drafts().includes(failedEdit))
+  fs.writeFileSync(recordFile,beforeEdit)
+  assert.equal(attempt(['resume',failedEdit],'',0).trim(),recordFile)
+  assert.equal(fs.readFileSync(compare,'utf8'),'local notes')
+  assert.equal(readJson(recordFile).content,'编辑器中断后保留的更改')
+  assert.equal(readJson(recordFile).id,key)
+  assert.match(drafts(),/没有待恢复/)
+  run(editor,['references','check'])
+
+  console.log('Archive publishing passed: editor, private draft recovery, no-write plan, immutable uploads, lost response, safe resume, SHA-256 backup and targeted rollback.')
 } finally {
   fs.rmSync(temp, { recursive: true, force: true })
 }
