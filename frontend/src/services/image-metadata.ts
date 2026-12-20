@@ -228,7 +228,9 @@ export async function preloadRecordMediaDimensions(contents: string[], hidden = 
   )
   if (!paths.size) return
   const requestGeneration = generation
-  await preloadMediaManifest(hidden)
+  // WebKit cancels a pending manifest before pagehide. Start the fallback batch
+  // only if this document still gets a frame, using the original access scope.
+  if (!(await preloadMediaManifest(hidden))) await new Promise(requestAnimationFrame)
   if (requestGeneration !== generation) return
   await Promise.all(
     [...paths]

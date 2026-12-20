@@ -12,6 +12,31 @@ const origin = new URL(sample.url).origin
 const errors = []
 const requests = []
 const controls = ['DEMO-MAIN','DEMO','DEMO-ADMIN']
+
+// WebKit may hand requests to the service worker before Playwright's routes see them.
+function pauseRequest(matches) {
+  const [serve] = sample.server.listeners('request')
+  const started = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const hold = async (request, response) => {
+    if (matches(new URL(request.url, origin))) {
+      started.resolve()
+      await resume.promise
+    }
+    return serve(request, response)
+  }
+  const timer = setTimeout(() => started.reject(new Error('Expected sample request did not start')), 12000)
+  sample.server.off('request', serve).on('request', hold)
+  return {
+    started: started.promise,
+    release() {
+      clearTimeout(timer)
+      sample.server.off('request', hold).on('request', serve)
+      resume.resolve()
+    },
+  }
+}
+
 try {
   for (const code of controls) {
     const admin = code === 'DEMO-ADMIN'
@@ -330,18 +355,9 @@ try {
   await reload.waitFor()
   assert.equal(await retry.getByRole('navigation',{name:'篇章入口'}).count(), 0)
   await retry.unroute(archive)
-  const resume = Promise.withResolvers()
-  // WebKit may hand the retry to the service worker before Playwright's route sees it.
-  const [serve] = sample.server.listeners('request')
-  const holdRecords = async (request, response) => {
-    if (new URL(request.url, origin).pathname === '/rest/v1/class_archive_records') await resume.promise
-    return serve(request, response)
-  }
-  sample.server.off('request', serve).on('request', holdRecords)
+  const held = pauseRequest(url => url.pathname === '/rest/v1/class_archive_records')
   try {
-    const pending = retry.waitForRequest(archive)
-    await reload.click()
-    await pending
+    await Promise.all([reload.click(), held.started])
     const busy = retry.getByRole('button', {name:'重试中'})
     await busy.waitFor()
     assert.equal(await busy.isDisabled(), true)
@@ -349,12 +365,25 @@ try {
     assert.equal(await retry.getByText('今日留白').count(), 0)
     assert.equal(await retry.locator('.guide-cover').count(), 0)
   } finally {
-    sample.server.off('request', holdRecords).on('request', serve)
-    resume.resolve()
+    held.release()
   }
   await retry.getByRole('link',{name:'续篇 · 6 条'}).waitFor()
   assert.equal(await reload.count(), 0)
   await retry.close()
+  const leaving = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce'})
+  leaving.setDefaultTimeout(12000)
+  leaving.on('pageerror', error => errors.push(error.message))
+  await leaving.goto(sample.url + 'people')
+  await leaving.fill('#invite-code','DEMO')
+  const manifest = pauseRequest(url => url.searchParams.get('asset')?.endsWith('/record-media-dimensions.txt'))
+  try {
+    await Promise.all([leaving.keyboard.press('Enter'), manifest.started, leaving.locator('[data-name]').first().waitFor()])
+    await leaving.goto(sample.url + 'backgrounds')
+    await leaving.locator('[data-theme-preset-option]').first().waitFor()
+  } finally {
+    manifest.release()
+    await leaving.close()
+  }
   const records = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce'})
   records.setDefaultTimeout(12000)
   await records.route(archive, route => route.fulfill({status:400,json:{message:'offline sample'}}))
