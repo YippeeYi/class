@@ -297,6 +297,26 @@ try {
       await context.close()
     }
   }
+  const outage = await browser.newPage({ viewport:{width:390,height:844}, reducedMotion:'reduce' })
+  outage.setDefaultTimeout(12000)
+  outage.on('pageerror', error => errors.push(error.message))
+  await outage.goto(sample.url + 'backgrounds')
+  await outage.fill('#invite-code','DEMO')
+  await outage.keyboard.press('Enter')
+  await outage.locator('[data-theme-preset-option]').first().waitFor()
+  const validation = '**/rpc/refresh_invite_access'
+  await outage.route(validation, route => route.fulfill({status:503, json:{message:'verification offline'}}))
+  const destination = sample.url + 'records?chapter=continuation'
+  await outage.goto(destination)
+  await outage.getByText(/无法确认本机已有的访问凭证/).waitFor()
+  assert.equal(outage.url(), sample.url + 'auth')
+  assert.equal(await outage.locator('#page-content').count(), 0)
+  await outage.unroute(validation)
+  await outage.fill('#invite-code','DEMO')
+  await outage.keyboard.press('Enter')
+  await outage.locator('.record-surface').first().waitFor()
+  assert.equal(outage.url(), destination)
+  await outage.close()
   const retry = await browser.newPage({ viewport:{width:390,height:844}, reducedMotion:'reduce' })
   retry.setDefaultTimeout(12000)
   const archive = '**/rest/v1/class_archive_records**'

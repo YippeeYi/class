@@ -117,7 +117,7 @@ let versionDelay = 0
 let versionFailure = false
 let starRequests = 0
 const networkEvents = []
-async function contextFor({ admin = false, mobile = false, authenticated = true, contextEvents, onMediaRead } = {}) {
+async function contextFor({ admin = false, mobile = false, authenticated = true, contextEvents, onMediaRead, onValidate } = {}) {
   const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 }, hasTouch: mobile, reducedMotion: 'reduce' })
   if (authenticated) await context.addInitScript(({ admin }) => {
     if (!location.protocol.startsWith('http')) return
@@ -142,6 +142,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
       return respond(businessVersion)
     }
     if (url.pathname.includes('/rpc/refresh_invite_access')) {
+      if (onValidate) await onValidate()
       if (authDelay) await new Promise((resolve) => setTimeout(resolve, authDelay))
       return respond(validAccess)
     }
@@ -919,6 +920,34 @@ try {
     await visitor.getByLabel('邀请码', { exact: true }).waitFor()
     assert.equal(await visitor.evaluate(() => localStorage.getItem('classRecord:inviteAccess')), null, 'logout clears credentials')
     await session.close()
+  }
+  {
+    let holdValidation
+    const historyContext = await contextFor({ onValidate: () => holdValidation })
+    const history = await historyContext.newPage()
+    await visitRoute(history, 'backgrounds')
+    const redirects = []
+    history.on('framenavigated', frame => {
+      if (frame.url().startsWith(origin + 'auth')) redirects.push(frame.url())
+    })
+    const pending = history.waitForRequest('**/rpc/refresh_invite_access')
+    const release = Promise.withResolvers()
+    holdValidation = release.promise
+    try {
+      await history.goto(origin + 'people')
+      await pending
+      await history.getByText('正在验证访问权限…').waitFor()
+      assert.equal(await history.locator('#page-content').count(), 0)
+      await history.goBack()
+    } finally {
+      holdValidation = undefined
+      release.resolve()
+    }
+    await history.locator('[data-theme-preset-option]').first().waitFor()
+    await history.goForward()
+    await history.getByRole('link', { name: '人物一', exact: true }).waitFor()
+    assert.deepEqual(redirects, [], 'leaving during validation must not replace a history entry with the login route')
+    await historyContext.close()
   }
   const tablet = await contextFor()
   const tabletPage = await tablet.newPage()

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from 'react'
-import { Navigate, useLocation } from 'react-router'
+import { Navigate, useLocation, useNavigate } from 'react-router'
 
 import { ChronicleLogo } from '@/components/archive/chronicle-logo'
 import { Spinner } from '@/components/ui/spinner'
@@ -22,13 +22,22 @@ export function AccessChecking() {
 export function AccessGate({ children }: { children: ReactNode }) {
   const auth = useAuth()
   const location = useLocation()
+  const navigate = useNavigate()
   const target = `${location.pathname}${location.search}${location.hash}`
 
   useEffect(() => {
-    if (auth.state === 'anonymous' || auth.state === 'error') auth.rememberTarget(target)
-  }, [auth, target])
+    if (auth.state === 'anonymous') auth.rememberTarget(target)
+    if (auth.state !== 'error') return
+    // WebKit can cancel a pending access check before pagehide. Only redirect
+    // a document that is still being displayed after that navigation.
+    const frame = requestAnimationFrame(() => {
+      auth.rememberTarget(target)
+      void navigate('/auth', { replace: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [auth, navigate, target])
 
-  if (auth.state === 'loading') return <AccessChecking />
+  if (auth.state === 'loading' || auth.state === 'error') return <AccessChecking />
   if (auth.state !== 'authenticated') return <Navigate to="/auth" replace />
   return children
 }
