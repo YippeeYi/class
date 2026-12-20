@@ -354,16 +354,17 @@ function tableGeometry(rows: MarkupNode[][][] | QuizMarkupNode[][][]): TableGeom
   const totalWidth = Number(widths.reduce((sum, width) => sum + width, 0).toFixed(2))
   const reservedFraction =
     columnCount >= 10 ? 0.86 : columnCount >= 8 ? 0.8 : columnCount >= 5 ? 0.72 : 0.32
-  const minimumShare = Math.min(0.18, reservedFraction / columnCount)
+  const minimumShare = shouldExpand ? Math.min(0.18, reservedFraction / columnCount) : 0
   const flexibleShare = Math.max(0, 1 - minimumShare * columnCount)
+  const hasMedia = stats.some((stat) => stat.media)
   const geometry = {
     columnCount,
-    hasMedia: stats.some((stat) => stat.media),
+    hasMedia,
     columns: widths.map((width, column) => ({
       id: `column-${column}`,
-      width: shouldExpand
-        ? `${(minimumShare + flexibleShare * (width / totalWidth)) * 100}%`
-        : `${width}em`,
+      width: hasMedia
+        ? `${width}em`
+        : `${(minimumShare + flexibleShare * (width / totalWidth)) * 100}%`,
     })),
     preferredWidth: `${totalWidth}em`,
   }
@@ -523,7 +524,7 @@ export function MarkupContent({
         >
           <Table
             aria-label="记录表格"
-            className="!w-[min(100%,var(--record-table-preferred-width))] !min-w-0 !max-w-full table-fixed text-[1em] leading-[1.55]"
+            className="w-[min(100%,var(--record-table-preferred-width))] table-fixed text-[1em] leading-[1.55]"
           >
             <colgroup>
               {geometry.columns.map((column) => (

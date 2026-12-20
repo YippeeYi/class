@@ -122,6 +122,37 @@ export async function assertIllustrationLoading(page, mediaRanges, releaseImage)
   assert.ok(mobileTable.columnWidth >= 130, `multi-column image is not compressed: ${JSON.stringify(mobileTable)}`)
   assert.ok(mobileTable.scrollWidth >= mobileTable.clientWidth, 'wide tables may scroll within their own region')
   assert.ok(mobileTable.pageWidth <= mobileTable.viewportWidth, `table must not overflow the page: ${JSON.stringify(mobileTable)}`)
+  const cells = Array(9).fill('两字')
+  const wide = [...cells, '[[illu:table-slow.svg]]']
+  const dense = ['W'.repeat(70), ...wide.slice(1)]
+  await render([
+    '[[table:1x9|' + cells.join('|') + ']]',
+    '[[table:1x10|' + wide.join('|') + ']]',
+    '[[table:1x10|' + dense.join('|') + ']]',
+  ].join('\n'))
+  await page.locator('#illustration-loading-tests [data-columns="9"]').waitFor()
+  const previews = page.locator('#illustration-loading-tests td[data-media] .record-media-image')
+  for (const preview of await previews.all()) await preview.scrollIntoViewIfNeeded()
+  await waitForImages('table-slow.svg', 2)
+  const tables = await page.locator('#illustration-loading-tests .record-table-scroll').evaluateAll(nodes =>
+    nodes.map(node => ({
+      width: node.clientWidth,
+      content: node.scrollWidth,
+      offset: node.scrollLeft,
+      cell: node.querySelector('td[data-media]')?.getBoundingClientRect().width,
+      thumbnailHeight: node.querySelector('.record-media-image')?.getBoundingClientRect().height,
+      line: Number.parseFloat(getComputedStyle(node.querySelector('td[data-media]') || node).lineHeight),
+    })))
+  assert.equal(tables.length, 3)
+  const [plain, ...illustrated] = tables
+  assert.ok(plain.content <= plain.width + 1, 'short text in many columns reflows inside the reading lane')
+  for (const table of illustrated) {
+    assert.ok(table.content > table.width && table.offset > 0, 'the media table owns the horizontal scroll')
+    assert.ok(table.cell >= 130, 'the illustration column keeps its readable width')
+    assert.ok(Math.abs(table.thumbnailHeight - (2 * table.line + 2)) < 1,
+      `keep the two-line thumbnail height in a wide or dense table: ${JSON.stringify(table)}`)
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await render('[[illu:loading-fail.svg]]')
   await page.locator('#illustration-loading-tests .record-media-failure').waitFor()
   const failure = await page.locator('#illustration-loading-tests .record-media-image').evaluate(frame => ({

@@ -1238,7 +1238,12 @@ body .app-interactive-media:not(:disabled):active {
     padding-inline: 0.3em;
   }
   @container (max-width: 20rem) {
-    .record-table-scroll:is([data-columns="10"], [data-columns="11"], [data-columns="12"]) col {
+    .record-table-scroll:not(.record-table-scroll--media):is(
+        [data-columns="10"],
+        [data-columns="11"],
+        [data-columns="12"]
+      )
+      col {
       width: auto;
     }
   }
