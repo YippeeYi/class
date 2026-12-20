@@ -1,4 +1,11 @@
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 
 export const APPEARANCE_KEY = 'classRecord:appearance:v1'
 const PALETTE_KEY = 'classRecord:backgroundPalette:v1'
@@ -335,25 +342,20 @@ function applyThemePreset(id: ThemePresetId) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', preset.themeColor)
 }
 
-function backgroundLayerStyle(id: BackgroundId): CSSProperties {
-  const background = backgrounds.find((item) => item.id === id)
-  return background?.image
-    ? {
-        backgroundImage: `radial-gradient(circle at 50% 20%, transparent 0, transparent 32%, color-mix(in oklch, var(--background) 24%, transparent) 100%), linear-gradient(to bottom, rgb(24 20 16 / .16), rgb(24 20 16 / .34)), url(${background.image})`,
-      }
-    : {
-        backgroundImage:
-          'repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in oklch, var(--primary) 4%, transparent) 32px), linear-gradient(155deg, var(--background), color-mix(in oklch, var(--secondary) 32%, var(--background)))',
-      }
-}
+const photoShade = globalThis.CSS?.supports('color', 'light-dark(white, black)')
+  ? 'light-dark(rgb(247 246 239 / .24), rgb(27 34 32 / .24))'
+  : 'rgb(209 212 202 / .18)'
 
-function backgroundPreviewLayerStyle(id: BackgroundId): CSSProperties {
+function backgroundLayerStyle(id: BackgroundId, originalReady: boolean): CSSProperties {
   const background = backgrounds.find((item) => item.id === id)
-  return background?.preview
-    ? {
-        backgroundImage: `radial-gradient(circle at 50% 20%, transparent 0, transparent 32%, color-mix(in oklch, var(--background) 24%, transparent) 100%), linear-gradient(to bottom, rgb(24 20 16 / .16), rgb(24 20 16 / .34)), url(${background.preview})`,
-      }
-    : backgroundLayerStyle(id)
+  const image = originalReady ? background?.image : background?.preview
+  // Keep the photo declaration independent of extracted palette variables.
+  // Recomputing a var() beside url() can fetch the same image again on each layer.
+  return {
+    backgroundImage: image
+      ? `radial-gradient(circle at 50% 20%, transparent 0 32%, ${photoShade} 100%), linear-gradient(to bottom, rgb(24 20 16 / .16), rgb(24 20 16 / .34)), url(${image})`
+      : 'repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in oklch, var(--primary) 4%, transparent) 32px), linear-gradient(155deg, var(--background), color-mix(in oklch, var(--secondary) 32%, var(--background)))',
+  }
 }
 
 export function BackgroundRoot({ children }: { children: ReactNode }) {
@@ -453,11 +455,9 @@ export function BackgroundRoot({ children }: { children: ReactNode }) {
     applyThemePreset(appearance.theme)
   }, [appearance.theme])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
-    const layer = visibleOriginalReady
-      ? backgroundLayerStyle(visible)
-      : backgroundPreviewLayerStyle(visible)
+    const layer = backgroundLayerStyle(visible, visibleOriginalReady)
     // The fixed React layer paints the normal viewport, while the document
     // canvas is what Safari and other elastic scrollers reveal beyond its
     // edges. Keep both on the same source instead of disabling overscroll.
@@ -516,28 +516,20 @@ export function BackgroundRoot({ children }: { children: ReactNode }) {
         <div
           aria-hidden="true"
           className="background-layer pointer-events-none fixed inset-0 z-0 bg-cover bg-center"
-          style={
-            previous.originalReady
-              ? backgroundLayerStyle(previous.id)
-              : backgroundPreviewLayerStyle(previous.id)
-          }
+          style={backgroundLayerStyle(previous.id, previous.originalReady)}
         />
       )}
       <div
         key={`${visible}:${visibleOriginalReady ? 'original' : 'preview'}`}
         aria-hidden="true"
         className="background-layer pointer-events-none fixed inset-0 z-0 bg-cover bg-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-scene)"
-        style={
-          visibleOriginalReady
-            ? backgroundLayerStyle(visible)
-            : backgroundPreviewLayerStyle(visible)
-        }
+        style={backgroundLayerStyle(visible, visibleOriginalReady)}
       />
       {pendingPreview && (
         <div
           aria-hidden="true"
           className="background-layer pointer-events-none fixed inset-0 z-0 bg-cover bg-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-standard)"
-          style={backgroundPreviewLayerStyle(pendingPreview)}
+          style={backgroundLayerStyle(pendingPreview, false)}
         />
       )}
       <div className="relative z-10 min-h-svh">{children}</div>
