@@ -312,7 +312,29 @@ try {
   assert.match(drafts(),/没有待恢复/)
   run(editor,['references','check'])
 
-  console.log('Archive publishing passed: editor, private draft recovery, no-write plan, immutable uploads, lost response, safe resume, SHA-256 backup and targeted rollback.')
+  const namesake = randomUUID()
+  put(path.join(root,'content/people',person+'.json'),{ id:person, name:'同名测试', alias:'小明同学', aliases:['阿明同学'] })
+  put(path.join(root,'content/people',namesake+'.json'),{id:namesake,name:'同名测试',aliases:['另一位同学']})
+  put(path.join(root,'metadata/legacy/aliases.json'),[
+    {kind:'people',id:person,alias:'fixture-editor',file:'fixture-editor.json'},
+    {kind:'records',id:key,alias:'R996',file:'2050-02-01-01.json'},
+  ])
+  fs.writeFileSync(textFile,'[[person:fixture-editor|这位同学]]')
+  const participant = addEntry()
+  fs.writeFileSync(textFile,'[[author:'+person+'|共同记录]]')
+  const contributor = addEntry()
+  fs.writeFileSync(textFile,'同名者写的正文')
+  const different = addEntry('--author',namesake)
+  for (const query of [person,'fixture-editor','小明同学','阿明同学']) {
+    const matches = run(editor,['find',query])
+    for (const id of [person,precise.id,participant.id,contributor.id]) assert.ok(matches.includes(id))
+    assert.ok(!matches.includes(namesake) && !matches.includes(different.id))
+  }
+  assert.equal(run(editor,['find','R996']),'')
+  assert.equal(run(editor,['find','2050-02-01-01']),'')
+  run(editor,['references','check'])
+
+  console.log('Archive publishing passed: editor, private draft recovery, linked people, no-write plan, immutable uploads, lost response, safe resume, SHA-256 backup and targeted rollback.')
 } finally {
   fs.rmSync(temp, { recursive: true, force: true })
 }

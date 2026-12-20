@@ -103,24 +103,34 @@ async function main() {
   }
   if(kind==='find') {
     const q=(action || '').toLowerCase()
-    const people = fs.readdirSync(path.join(content,'people')).filter(file=>file.endsWith('.json'))
-      .map(file=>readJson(path.join(content,'people',file)))
-    const peopleByKey = new Map(people.flatMap(person=>{
-      const alias=aliases.find(item=>item.kind==='people' && item.id===person.id)?.alias
-      return [person.id,alias].filter(Boolean).map(key=>[key,person.name])
-    }))
-    for(const group of ['records','people','materials']) for(const f of fs.readdirSync(path.join(content,group)).filter(f=>f.endsWith('.json'))) {
-      const row=readJson(path.join(content,group,f)), entry=aliases.find(item=>item.id===row.id)
-      const references=extractMarkupReferences([row.content,row.annotation].filter(Boolean).join(' '))
+    const byId=new Map(aliases.map(entry=>[entry.id,entry]))
+    const files=group=>fs.readdirSync(path.join(content,group)).filter(file=>file.endsWith('.json'))
+    const people=new Map()
+    const peopleByKey=new Map()
+    for (const file of files('people')) {
+      const person=readJson(path.join(content,'people',file))
+      people.set(file,person)
+      const entry=byId.get(person.id)
+      const legacy=entry?.kind==='people'?entry.alias:null
+      const terms=[person.name,person.alias,...(Array.isArray(person.aliases)?person.aliases:[]),person.id,legacy]
+      // Only identity keys can join a record to a person. Display names can be shared.
+      for (const key of [person.id,legacy]) if (key) peopleByKey.set(key,terms)
+    }
+    for(const group of ['records','people','materials']) for(const f of group==='people'?people.keys():files(group)) {
+      const row=group==='people'?people.get(f):readJson(path.join(content,group,f))
+      const entry=group==='records'?null:byId.get(row.id)
       const displayFields=[row.id,row.title,row.name,row.chapter,row.record_date,row.author,row.content,row.bio,
-        group==='records'?null:entry?.alias,group==='records'?null:entry?.file]
+        entry?.alias,entry?.file]
+      if(group==='people') displayFields.push(...(peopleByKey.get(row.id) || []))
       if(group==='records') {
+        const references=extractMarkupReferences([row.content,row.annotation].filter(Boolean).join(' '))
         displayFields.push(row.hidden?'隐藏':'普通',row.chapter==='continuation'?'续篇':'正篇',
           row.record_date ? null : '日期待考',row.written_date,row.source_note,row.record_kind)
-        displayFields.push(...[row.author,...references.participantIds,...references.extraAuthorIds].map(key=>peopleByKey.get(key)))
+        for (const key of [row.author,...references.participantIds,...references.extraAuthorIds])
+          displayFields.push(...(peopleByKey.get(key) || []))
       }
       if(displayFields.some(value=>typeof value==='string' && value.toLowerCase().includes(q))) {
-        console.log(path.join(content,group,f),group==='records'?'':entry?.alias||'',row.title||row.name||row.record_date||'')
+        console.log(path.join(content,group,f),entry?.alias||'',row.title||row.name||row.record_date||'')
       }
     }
     return
