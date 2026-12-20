@@ -1,7 +1,5 @@
 import {
   ArrowRight,
-  BookOpen,
-  BookPlus,
   CalendarDays,
   ChevronDown,
   EyeOff,
@@ -17,7 +15,7 @@ import { ErrorState } from '@/components/archive/async-state'
 import { ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { GuideInfo } from '@/components/archive/guide-panel'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Item } from '@/components/ui/item'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -249,7 +247,20 @@ export function HomePage() {
     filterProfanity(stripMarkup(value), hideProfanity).replace(/\s+/g, ' ').trim()
 
   const actionClassName = `guide-action ${interactiveSurfaceVariants({ kind: 'item' })}`
-  const chapterLink = buttonVariants({ variant: 'outline', className: 'min-h-11' })
+  const volumes = [
+    {
+      chapter: 'main',
+      title: '正篇',
+      count: `${edition.visible.length - edition.continuation} 条`,
+      image: 'main-volume.webp',
+    },
+    {
+      chapter: 'continuation',
+      title: '续篇',
+      count: edition.continuation ? `${edition.continuation} 条` : '待续',
+      image: 'next-volume.webp',
+    },
+  ]
   const openRandomRecord = () => {
     const record = edition.visible[Math.floor(Math.random() * edition.visible.length)]
     if (!record) return
@@ -301,104 +312,122 @@ export function HomePage() {
         )}
       {phase !== 'cover' && (
         <div className="guide-body" ref={contentRef} tabIndex={-1}>
+          <h1 className="sr-only">编日史</h1>
           <div className="guide-content">
-            {edition.matches.length > 0 && (
-              <section className="guide-history" aria-labelledby="guide-history-title">
-                <Item
-                  className={actionClassName}
-                  data-guide-panel="interactive"
-                  render={<Link to={`/records?month=${edition.month}&day=${edition.day}`} />}
-                  aria-labelledby="guide-history-title"
-                >
-                  <span className="guide-action-heading" id="guide-history-title">
-                    <CalendarDays className="size-4" aria-hidden="true" />
-                    历史上的今天
-                    <ArrowRight className="guide-action-arrow size-4" aria-hidden="true" />
-                  </span>
-                  <span className="guide-calendar font-heading tabular-nums">
-                    {edition.month}
-                    <span> / </span>
-                    {edition.day}
-                  </span>
-                  <span className="guide-history-excerpt">
-                    {preview(historyRecord?.content || '') || '这一天留下了记录。'}
-                  </span>
-                </Item>
-                {resource.error && <ErrorState title="记录加载失败" onRetry={resource.retry} />}
-              </section>
+            {resource.error && (
+              <div className="col-span-full">
+                <ErrorState title="记录加载失败" onRetry={resource.retry} />
+              </div>
             )}
-            {archiveData && !resource.error && edition.matches.length === 0 && (
-              <section className="guide-history" aria-labelledby="guide-history-empty-title">
-                <Item className="guide-action guide-history-note" data-guide-panel="static">
-                  <span className="guide-action-heading" id="guide-history-empty-title">
-                    <CalendarDays className="size-4" aria-hidden="true" />
-                    今日留白
-                  </span>
-                  <span className="guide-calendar font-heading tabular-nums">
-                    {edition.month}
-                    <span> / </span>
-                    {edition.day}
-                  </span>
-                  <span className="guide-history-excerpt">今天的篇章，留给正在发生的故事。</span>
-                </Item>
-              </section>
-            )}
-            <Item
-              className={`${actionClassName} guide-setting`}
-              data-guide-panel="interactive"
-              render={<Label htmlFor="guide-hide-profanity" />}
-            >
-              <span className="guide-action-heading">
-                <EyeOff className="size-4" aria-hidden="true" />
-                隐藏脏话
-                <span className="guide-setting-status">
-                  <span className="guide-setting-state" data-enabled={hideProfanity}>
-                    {hideProfanity ? '已开启' : '已关闭'}
-                  </span>
-                  <Switch
-                    id="guide-hide-profanity"
-                    checked={hideProfanity}
-                    onCheckedChange={setHideProfanity}
-                    aria-label="隐藏所有记录中的脏话"
-                    className="focus-visible:ring-0"
-                  />
-                </span>
-              </span>
-              <span className="guide-action-description">在全部记录中以 *** 替代粗俗用语</span>
-            </Item>
-            <Item
-              className={`${actionClassName} guide-random`}
-              data-guide-panel="interactive"
-              render={<button type="button" disabled={edition.visible.length === 0} />}
-              onClick={openRandomRecord}
-            >
-              <span className="guide-action-heading">
-                <Shuffle className="size-4" aria-hidden="true" />
-                随机记录
-                <ArrowRight className="guide-action-arrow size-4" aria-hidden="true" />
-              </span>
-            </Item>
             {archiveData && !resource.error && (
-              <nav
-                aria-label="篇章入口"
-                className="guide-chapters col-span-full flex flex-wrap items-center justify-center gap-2"
-              >
-                <Link className={chapterLink} to="/records?chapter=main">
-                  <BookOpen />
-                  正篇 · {edition.visible.length - edition.continuation} 条
-                </Link>
-                <Link className={chapterLink} to="/records?chapter=continuation">
-                  <BookPlus />
-                  续篇 · {edition.continuation ? `${edition.continuation} 条` : '待续'}
-                </Link>
+              <nav aria-label="篇章入口" className="guide-chapters">
+                {volumes.map(({ chapter, title, count, image }) => (
+                  <Link
+                    key={chapter}
+                    className={`guide-volume ${interactiveSurfaceVariants({ kind: 'item' })}`}
+                    to={`/records?chapter=${chapter}`}
+                    data-volume={chapter}
+                    aria-label={`${title} · ${count}`}
+                  >
+                    <img
+                      src={`${import.meta.env.BASE_URL}images/${image}`}
+                      alt=""
+                      width={880}
+                      height={440}
+                      draggable={false}
+                    />
+                    <span className="guide-volume-title font-heading">{title}</span>
+                    <span className="guide-volume-count tabular-nums">
+                      {count}
+                      <ArrowRight className="size-4" aria-hidden="true" />
+                    </span>
+                  </Link>
+                ))}
               </nav>
             )}
+            <div className="guide-entries">
+              {edition.matches.length > 0 && (
+                <section className="guide-history" aria-labelledby="guide-history-title">
+                  <Item
+                    className={actionClassName}
+                    data-guide-panel="interactive"
+                    render={<Link to={`/records?month=${edition.month}&day=${edition.day}`} />}
+                    aria-labelledby="guide-history-title"
+                  >
+                    <span className="guide-action-heading" id="guide-history-title">
+                      <CalendarDays className="size-4" aria-hidden="true" />
+                      历史上的今天
+                      <ArrowRight className="guide-action-arrow size-4" aria-hidden="true" />
+                    </span>
+                    <span className="guide-calendar font-heading tabular-nums">
+                      {edition.month}
+                      <span> / </span>
+                      {edition.day}
+                    </span>
+                    <span className="guide-history-excerpt">
+                      {preview(historyRecord?.content || '') || '这一天留下了记录。'}
+                    </span>
+                  </Item>
+                </section>
+              )}
+              {archiveData && !resource.error && edition.matches.length === 0 && (
+                <section className="guide-history" aria-labelledby="guide-history-empty-title">
+                  <Item className="guide-action guide-history-note" data-guide-panel="static">
+                    <span className="guide-action-heading" id="guide-history-empty-title">
+                      <CalendarDays className="size-4" aria-hidden="true" />
+                      今日留白
+                    </span>
+                    <span className="guide-calendar font-heading tabular-nums">
+                      {edition.month}
+                      <span> / </span>
+                      {edition.day}
+                    </span>
+                    <span className="guide-history-excerpt">今天的篇章，留给正在发生的故事。</span>
+                  </Item>
+                </section>
+              )}
+              <Item
+                className={`${actionClassName} guide-setting`}
+                data-guide-panel="interactive"
+                render={<Label htmlFor="guide-hide-profanity" />}
+              >
+                <span className="guide-action-heading">
+                  <EyeOff className="size-4" aria-hidden="true" />
+                  隐藏脏话
+                  <span className="guide-setting-status">
+                    <span className="guide-setting-state" data-enabled={hideProfanity}>
+                      {hideProfanity ? '已开启' : '已关闭'}
+                    </span>
+                    <Switch
+                      id="guide-hide-profanity"
+                      checked={hideProfanity}
+                      onCheckedChange={setHideProfanity}
+                      aria-label="隐藏所有记录中的脏话"
+                      className="focus-visible:ring-0"
+                    />
+                  </span>
+                </span>
+                <span className="guide-action-description">在全部记录中以 *** 替代粗俗用语</span>
+              </Item>
+              <Item
+                className={`${actionClassName} guide-random`}
+                data-guide-panel="interactive"
+                render={<button type="button" disabled={edition.visible.length === 0} />}
+                onClick={openRandomRecord}
+              >
+                <span className="guide-action-heading">
+                  <Shuffle className="size-4" aria-hidden="true" />
+                  随机记录
+                  <ArrowRight className="guide-action-arrow size-4" aria-hidden="true" />
+                </span>
+              </Item>
+            </div>
             <aside className="guide-tip">
               <GuideInfo icon={Lightbulb} title="小提示">
                 <span
-                  className="guide-tip-text block min-h-10"
+                  className="guide-tip-text block"
                   data-switching={tipSwitching || undefined}
-                  aria-live="polite"
+                  aria-live="off"
                 >
                   {tips[tipIndex]}
                 </span>

@@ -49,7 +49,7 @@ export function SegmentedTabsList<T extends string>({
           <TabsTrigger
             key={item.value}
             value={item.value}
-            className={cn('app-segmented-trigger', triggerClassName)}
+            className={cn('app-segmented-trigger min-h-7.5', triggerClassName)}
           >
             {Icon && <Icon className="size-4 shrink-0" />}
             <span>{item.label}</span>

@@ -739,7 +739,14 @@ try {
     await mobileJumpPanel.waitFor({ state: 'detached' })
   }
   await touch.locator('[data-slot="sidebar-trigger"]').click()
-  await touch.locator('[data-mobile="true"] a[href$="/people"]').click()
+  const mobileMenu = touch.locator('[data-mobile="true"] .app-sidebar-navigation')
+  await mobileMenu.getByRole('link', { name: '记录', exact: true }).waitFor()
+  assert.ok(await mobileMenu.evaluate(menu => {
+    const active = menu.querySelector('[data-active]').getBoundingClientRect()
+    const selection = menu.querySelector('.app-selection-indicator').getBoundingClientRect()
+    return active.width > 0 && ['x','y','width','height'].every(key => Math.abs(active[key] - selection[key]) < 1)
+  }), 'the sheet must position the selected surface when it first mounts')
+  await mobileMenu.getByRole('link', { name: '人物', exact: true }).click()
   await touch.waitForURL(/people$/)
   await touch.locator('[data-mobile="true"]').waitFor({ state: 'hidden' })
   await touch.goto(origin + 'records')
@@ -936,8 +943,12 @@ try {
       }
       assert.equal(await home.locator('.guide-history').count(), 1, 'the date panel remains present without a matching record')
       assert.deepEqual(await home.getByRole('navigation', {name: '篇章入口'}).getByRole('link').evaluateAll(
-        links => links.map(link => [new URL(link.href).search, link.innerText.trim()]),
-      ), [['?chapter=main','正篇 · 2 条'],['?chapter=continuation','续篇 · 待续']], 'chapter counts only include authorized main records')
+        links => links.map(link => [
+          new URL(link.href).search,
+          link.getAttribute('aria-label'),
+          link.innerText.trim().replace(/\s+/g, ' '),
+        ]),
+      ), [['?chapter=main','正篇 · 2 条','正篇 2 条'],['?chapter=continuation','续篇 · 待续','续篇 待续']], 'chapter counts only include authorized main records')
       assert.equal(await home.locator('.guide-home a').count(), Number(hasHistory) + 2, 'archive links and eligible history navigation')
       for (const preset of ['paper', 'midnight']) {
         for (const width of [320, 390, 768, 1024, 1920]) {
@@ -984,7 +995,13 @@ try {
           await home.mouse.wheel(0, 160)
           assert.equal(await home.evaluate(() => window.scrollY), 0, 'default guide fits without vertical scrolling')
           assert.equal(await home.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), 'none')
-          assert.ok((await home.locator('.guide-content').boundingBox()).width <= 800)
+          assert.ok((await home.locator('.guide-content').boundingBox()).width <= 896)
+          await home.locator('.guide-volume img').evaluateAll(images => Promise.all(images.map(image => image.decode())))
+          const [firstVolume, nextVolume] = await home.locator('.guide-volume').evaluateAll(links =>
+            links.map(link => link.getBoundingClientRect().toJSON()))
+          assert.ok(Math.abs(firstVolume.width - nextVolume.width) < 1 && firstVolume.height === nextVolume.height)
+          assert.ok(firstVolume.right <= nextVolume.left || firstVolume.bottom <= nextVolume.top)
+          assert.ok(firstVolume.height >= 88 && nextVolume.bottom < (await home.locator('.guide-history').boundingBox()).y)
           await home.mouse.wheel(0, -1200)
           await home.keyboard.press('Home')
           await home.evaluate(() => window.scrollTo(0, 0))
@@ -1170,20 +1187,20 @@ try {
         const clipping = await historyExcerpt.evaluate(element => {
           const style = getComputedStyle(element)
           return {
-            whiteSpace: style.whiteSpace,
+            lineClamp: style.webkitLineClamp,
             overflow: style.overflow,
-            ellipsis: style.textOverflow,
-            clipped: element.scrollWidth > element.clientWidth,
+            clipped: element.scrollHeight > element.clientHeight,
+            widthContained: element.scrollWidth <= element.clientWidth,
             height: element.getBoundingClientRect().height,
             lineHeight: Number.parseFloat(style.lineHeight),
             pageOverflow: document.documentElement.scrollWidth > innerWidth,
           }
         })
-        assert.equal(clipping.whiteSpace, 'nowrap')
+        assert.equal(clipping.lineClamp, '2')
         assert.equal(clipping.overflow, 'hidden')
-        assert.equal(clipping.ellipsis, 'ellipsis')
-        assert.equal(clipping.clipped, true, `${width}px long mixed excerpt must show an ellipsis`)
-        assert.ok(clipping.height <= clipping.lineHeight + 1, `${width}px excerpt stays one line`)
+        assert.equal(clipping.clipped, true, `${width}px long mixed excerpt must be truncated`)
+        assert.ok(clipping.widthContained && Math.abs(clipping.height - 2 * clipping.lineHeight) <= 1,
+          `${width}px excerpt reserves two lines with no horizontal overflow`)
         assert.equal(clipping.pageOverflow, false, `${width}px excerpt does not expand the page`)
         assert.equal(await historyExcerpt.innerText(), secondExcerpt, 'resizing does not reroll the history record')
       }

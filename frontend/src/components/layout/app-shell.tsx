@@ -162,15 +162,61 @@ function CloseMobileSidebar() {
   return null
 }
 
-function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
+function ArchiveNavigation() {
   const location = useLocation()
   const activePath = navigationPath(location.pathname)
-  const [clearing, setClearing] = useState(false)
   const activeIndex = navigation.findIndex(({ to }) => isNavigationActive(activePath, to))
   const navigationMotion = useSelectionMotion<HTMLUListElement>(activeIndex, navigation.length, {
     targetSelector: ':scope > [data-slot="sidebar-menu-item"] > [data-slot="sidebar-menu-button"]',
   })
 
+  return (
+    <SidebarMenu
+      ref={navigationMotion.ref}
+      className="app-sidebar-navigation gap-1"
+      aria-label="主要导航"
+      data-no-active={activeIndex < 0 ? 'true' : undefined}
+    >
+      <SelectionMotionLayer listItem />
+      {navigation.map(({ to, label, icon: Icon, section }, index) => {
+        const isActive = isNavigationActive(activePath, to)
+        const destination =
+          normalizeAppPathname(location.pathname) === to
+            ? {
+                pathname: location.pathname,
+                search: location.search,
+                hash: location.hash,
+              }
+            : to
+
+        return (
+          <SidebarMenuItem key={to} className={cn(section && index > 0 && 'mt-4')}>
+            {section && (
+              <SidebarGroupLabel className="px-3 tracking-[0.2em] text-sidebar-foreground/85 group-data-[collapsible=icon]:hidden">
+                {section}
+              </SidebarGroupLabel>
+            )}
+            <SidebarMenuButton
+              isActive={isActive}
+              tooltip={label}
+              aria-label={label}
+              className="app-sidebar-navigation-item h-11 gap-3 rounded-lg px-3 text-data tracking-[0.08em] [&_svg]:size-[1.125rem] group-data-[collapsible=icon]:[&_svg]:size-4"
+              onPointerEnter={() => preloadNavigationTarget(to)}
+              onFocus={() => preloadNavigationTarget(to)}
+              render={<NavLink to={destination} />}
+            >
+              <Icon />
+              <span>{label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        )
+      })}
+    </SidebarMenu>
+  )
+}
+
+function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
+  const [clearing, setClearing] = useState(false)
   const clearAccess = async () => {
     if (clearing) return
     setClearing(true)
@@ -205,47 +251,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
       <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
         <SidebarGroup className="px-4 group-data-[collapsible=icon]:px-2">
           <SidebarGroupContent>
-            <SidebarMenu
-              ref={navigationMotion.ref}
-              className="app-sidebar-navigation gap-1"
-              aria-label="主要导航"
-              data-no-active={activeIndex < 0 ? 'true' : undefined}
-            >
-              <SelectionMotionLayer listItem />
-              {navigation.map(({ to, label, icon: Icon, section }, index) => {
-                const isActive = isNavigationActive(activePath, to)
-                const destination =
-                  normalizeAppPathname(location.pathname) === to
-                    ? {
-                        pathname: location.pathname,
-                        search: location.search,
-                        hash: location.hash,
-                      }
-                    : to
-
-                return (
-                  <SidebarMenuItem key={to} className={cn(section && index > 0 && 'mt-4')}>
-                    {section && (
-                      <SidebarGroupLabel className="px-3 tracking-[0.2em] text-sidebar-foreground/85 group-data-[collapsible=icon]:hidden">
-                        {section}
-                      </SidebarGroupLabel>
-                    )}
-                    <SidebarMenuButton
-                      isActive={isActive}
-                      tooltip={label}
-                      aria-label={label}
-                      className="app-sidebar-navigation-item h-11 gap-3 rounded-lg px-3 text-data tracking-[0.08em] [&_svg]:size-[1.125rem] group-data-[collapsible=icon]:[&_svg]:size-4"
-                      onPointerEnter={() => preloadNavigationTarget(to)}
-                      onFocus={() => preloadNavigationTarget(to)}
-                      render={<NavLink to={destination} />}
-                    >
-                      <Icon />
-                      <span>{label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                )
-              })}
-            </SidebarMenu>
+            <ArchiveNavigation />
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
@@ -429,11 +435,7 @@ export function AppShell() {
               isViewportLocked && 'h-svh min-h-0 overflow-hidden',
             )}
           >
-            <header
-              className={cn(
-                'app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b px-2 sm:px-4 lg:gap-3 lg:px-6',
-              )}
-            >
+            <header className="app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b px-4 lg:gap-3 lg:px-6">
               <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">

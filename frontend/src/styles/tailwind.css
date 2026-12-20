@@ -548,7 +548,6 @@ body .app-segmented-control[data-segmented-control="true"] > .app-selection-indi
   border: 1px solid var(--border);
   border-radius: var(--radius-concentric-inset);
   background: var(--card);
-  box-shadow: var(--elevation-subtle);
   transform: translate3d(var(--selection-x, 0px), var(--selection-y, 0px), 0);
   transform-origin: top left;
   transition:
@@ -562,7 +561,6 @@ body
   > .app-segmented-trigger[data-slot="tabs-trigger"] {
   z-index: 2;
   min-width: 0;
-  min-height: 1.875rem;
   color: color-mix(in oklch, var(--muted-foreground) 75%, var(--foreground));
   border-color: transparent;
   border-radius: var(--radius-concentric-inset);

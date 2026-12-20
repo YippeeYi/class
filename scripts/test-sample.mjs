@@ -102,8 +102,25 @@ try {
       await context.close()
     }
   }
+  const retry = await browser.newPage({ viewport:{width:390,height:844}, reducedMotion:'reduce' })
+  retry.setDefaultTimeout(12000)
+  const archive = '**/rest/v1/class_archive_records**'
+  await retry.route(archive, route => route.fulfill({status:400,json:{message:'offline sample'}}))
+  await retry.goto(sample.url)
+  await retry.fill('#invite-code', 'DEMO')
+  await retry.keyboard.press('Enter')
+  await retry.locator('.guide-cover').waitFor()
+  await retry.keyboard.press('Enter')
+  const reload = retry.getByRole('button', {name:'重试'})
+  await reload.waitFor()
+  assert.equal(await retry.getByRole('navigation',{name:'篇章入口'}).count(), 0)
+  await retry.unroute(archive)
+  await reload.click()
+  await retry.getByRole('link',{name:'续篇 · 6 条'}).waitFor()
+  assert.equal(await reload.count(), 0)
+  await retry.close()
   assert.deepEqual(errors, [])
-  console.log('Sample preview passed: loopback only, three roles, auth, date filters, restricted timeline, media, reading position. Film:', sample.video)
+  console.log('Sample preview passed: loopback only, three roles, auth, retry, date filters, restricted timeline, media, reading position. Film:', sample.video)
 } finally {
   await browser.close()
   sample.server.close()
