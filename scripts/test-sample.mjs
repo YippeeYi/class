@@ -165,6 +165,21 @@ try {
       assert.equal(await teacher.textContent(), '周老师')
       await page.waitForFunction(y => Math.abs(scrollY-y)<=3, beforePerson)
       await fit()
+      await page.goto(sample.url + 'materials?id=00000000-0000-4000-8000-000000000042')
+      const materials = page.getByRole('region',{name:'资料阅读区'})
+      const material = name => materials.getByRole('heading',{name,exact:true})
+      await material('图书角借阅约定').waitFor()
+      assert.ok(await materials.getByRole('button',{name:'下一份资料'}).isDisabled())
+      if (admin) {
+        await materials.getByRole('navigation',{name:'资料目录'}).getByRole('button',{name:'秋季运动会赛程'}).press('Enter')
+      } else {
+        await materials.getByRole('combobox',{name:'资料目录'}).click()
+        await page.getByRole('option',{name:'秋季运动会赛程'}).click()
+      }
+      await material('秋季运动会赛程').waitFor()
+      assert.equal(new URL(page.url()).searchParams.get('id'),'games')
+      assert.ok(await materials.getByRole('button',{name:'上一份资料'}).isDisabled())
+      await fit()
       await page.goto(sample.url + 'records')
       await count(17)
       await page.keyboard.type(['qi','baishi','huaxia'].join(''))
@@ -255,7 +270,7 @@ try {
   }
   await quiz.close()
   assert.deepEqual(errors, [])
-  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, mobile quiz. Film:', sample.video)
+  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, mobile quiz. Film:', sample.video)
 } finally {
   await browser.close()
   sample.server.close()

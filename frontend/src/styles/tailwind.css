@@ -1252,16 +1252,6 @@ body .app-interactive-media:not(:disabled):active {
   .daily-distribution-value {
     font-size: clamp(0.75rem, 20cqi, 1.0625rem);
   }
-  .material-reading .record-markup {
-    font-size: clamp(1.0625rem, 0.22vw + 1.02rem, 1.15rem);
-    line-height: 1.95;
-  }
-  .material-reading .record-paragraph {
-    margin-block: 0.2rem 1rem;
-  }
-  .material-reading .record-table-scroll {
-    margin-block: 1.25rem;
-  }
 
   .quiz-question-card {
     --quiz-type-accent: oklch(0.54 0.1 245);
