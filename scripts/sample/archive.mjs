@@ -62,7 +62,15 @@ export function sampleArchive(withFilm) {
       {material_id:'books', archive_id:uuid(42), title:'图书角借阅约定', content:'一次借一本。还书前，请把借阅卡放回书的最后一页。\n\n[[record:' + uuid(3) + '|图书角开张]]'},
     ],
     class_quiz_questions: [{id:'local', question_type:'fill', prompt:'样例图书角一次可以借几本书？', answer:'一本', explanation:'参见图书角借阅约定。', raw:{}}],
-    class_credits_page: {id:'main', title:'致谢', sections:[{title:'记录与整理', members:['林舟','青禾']},{title:'资料校阅',members:['许言','乔一']}], thanks:['感谢每一个愿意为共同记忆留下文字的人。'], original_images:[{title:'关于示例',content:'此处的姓名、事件和原件均为本地合成，仅用于体验功能。'}]},
+    class_credits_page: {
+      id:'main', title:'编日史制作组',
+      sections:[
+        {title:'记录与整理',members:['记录　'+person('lin','林舟')+'、'+person('he','青禾'), '资料校阅　'+person('xu','许言')+'、'+person('qiao','乔一')]},
+        {title:'图文设计',members:['插图　'+person('he','青禾'), '版面　'+person('visitor','校刊编辑部')]},
+      ],
+      thanks:['感谢每一个愿意为共同记忆留下文字的人。','也谢谢'+person('zhou','周老师')+'和'+person('yu','余老师')+'，陪我们重读这一段时光。'],
+      original_images:[{title:'关于示例',content:'此处的姓名、事件和原件均为本地合成，仅用于体验功能。\n[[illu:gate.svg]]'}],
+    },
     class_private_assets: {width: 1600, height: 900},
   }
   return { tables, members }
