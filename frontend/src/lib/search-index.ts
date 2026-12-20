@@ -12,6 +12,7 @@ import { compareEventDates } from '@/lib/record-stream'
 import type { Material, Person, Quote, RecordItem } from '@/types/domain'
 
 export type SearchType = 'record' | 'person' | 'quote' | 'material'
+type RecordPerson = { role: 'author' | 'coauthor' | 'participant'; names: string[] }
 export type SearchResult = {
   type: SearchType
   id: string
@@ -21,6 +22,7 @@ export type SearchResult = {
   href: string
   sortKey: string
   normalized: string
+  relatedPeople?: RecordPerson[]
 }
 
 function visiblePlainText(value: string, hideProfanity: boolean) {
@@ -47,6 +49,16 @@ export function buildSearchIndex({
   materials: Material[]
   hideProfanity: boolean
 }) {
+  const namesById = new Map<string, string[]>()
+  for (const person of people) {
+    const title = visiblePlainText(person.name || person.alias || person.id, hideProfanity)
+    const aliases = [person.alias, ...person.aliases]
+      .map((value) => visiblePlainText(value, hideProfanity))
+      .filter(Boolean)
+    const names = unique([title, ...aliases])
+    namesById.set(person.id, names)
+    if (person.archiveId) namesById.set(person.archiveId, names)
+  }
   const relatedRecords = new Map<string, RecordItem[]>()
   for (const record of records) {
     for (const materialId of extractMarkupReferences(record.content).materialIds) {
@@ -63,8 +75,21 @@ export function buildSearchIndex({
       const title = recordDisplayTitle(record)
       const date = record.date || (!record.recordType && '日期待考')
       const attachmentNames = record.attachments.map((attachment) => attachment.name || '')
+      const { extraAuthorIds, participantIds } = extractMarkupReferences(record.content)
+      const relatedPeople: RecordPerson[] = []
+      const author = namesById.get(record.author)
+      if (author) relatedPeople.push({ role: 'author', names: unique([...author, record.author]) })
+      for (const id of extraAuthorIds) {
+        const names = namesById.get(id)
+        if (names && names !== author) relatedPeople.push({ role: 'coauthor', names })
+      }
+      for (const id of participantIds) {
+        const names = namesById.get(id)
+        if (names && names !== author) relatedPeople.push({ role: 'participant', names })
+      }
+      const byline = author?.[0] || record.author
       const meta =
-        [chapter, date !== title && date, record.time, record.author && `记录人 ${record.author}`]
+        [chapter, date !== title && date, record.time, byline && `记录人 ${byline}`]
           .filter(Boolean)
           .join(' · ') || recordTypeLabel(record)
       return searchableResult(
@@ -75,6 +100,7 @@ export function buildSearchIndex({
             .filter(Boolean)
             .join(' · '),
           meta,
+          relatedPeople,
           text: content,
           href: recordReadingHref(record),
           sortKey: String(index).padStart(10, '0'),
@@ -89,17 +115,13 @@ export function buildSearchIndex({
           recordTypeLabel(record),
           content,
           ...attachmentNames,
+          ...relatedPeople.flatMap(({ names }) => names),
         ],
       )
     }),
     ...people.map((person) => {
-      const title = visiblePlainText(person.name || person.alias || person.id, hideProfanity)
+      const [title = person.id, ...aliases] = namesById.get(person.id) || []
       const bio = visiblePlainText(person.bio, hideProfanity)
-      const aliases = unique(
-        [person.alias, ...person.aliases]
-          .map((value) => visiblePlainText(value, hideProfanity))
-          .filter((value) => value && value !== title),
-      )
       const role = roleLabels[personRole(person.role)]
       const subject = visiblePlainText(person.subject, hideProfanity)
       return searchableResult(
@@ -154,6 +176,21 @@ export function buildSearchIndex({
       )
     }),
   ] satisfies SearchResult[]
+}
+
+export function searchResultMeta(result: SearchResult, query: string) {
+  const needle = normalizeText(query)
+  if (!result.relatedPeople?.length || !needle || normalizeText(result.meta).includes(needle))
+    return result.meta
+  for (const { role, names } of result.relatedPeople) {
+    const match = names.find((name) => normalizeText(name).includes(needle))
+    if (!match) continue
+    if (role === 'author') return `${result.meta}（${match}）`
+    if (normalizeText(result.text).includes(needle)) break
+    const name = match === names[0] ? match : `${names[0]}（${match}）`
+    return `${result.meta} · ${role === 'coauthor' ? '共同记录人' : '参与者'} ${name}`
+  }
+  return result.meta
 }
 
 export function scoreSearchResult(result: SearchResult, query: string) {

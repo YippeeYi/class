@@ -21,6 +21,7 @@ import {
   type SearchResult,
   type SearchType,
   scoreSearchResult as score,
+  searchResultMeta,
 } from '@/lib/search-index'
 import { loadMaterials, loadSupplementalRecords } from '@/services/data'
 import '@/styles/search.css'
@@ -92,7 +93,7 @@ const SearchRow = memo(function SearchRow({
         )}
       </div>
       <p className="text-meta tabular-nums text-muted-foreground">
-        <Snippet text={result.meta} query={query} />
+        <Snippet text={searchResultMeta(result, query)} query={query} />
       </p>
       {result.text && result.text !== result.title && (
         <p className="mt-1.5 text-data">

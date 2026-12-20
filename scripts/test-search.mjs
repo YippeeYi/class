@@ -39,7 +39,7 @@ const vite = await createServer({
   logLevel: 'silent',
 })
 try {
-  const { buildSearchIndex, scoreSearchResult } = await vite.ssrLoadModule('/src/lib/search-index.ts')
+  const { buildSearchIndex, scoreSearchResult, searchResultMeta } = await vite.ssrLoadModule('/src/lib/search-index.ts')
   const { filterProfanity } = await vite.ssrLoadModule('/src/lib/profanity.ts')
   const { parseMarkup } = await vite.ssrLoadModule('/src/lib/markup.ts')
   const records = [
@@ -88,6 +88,39 @@ try {
   assert.ok(scoreSearchResult(material, '校园历史正文') > 0, 'material body must be searchable')
   assert.ok(scoreSearchResult(material, '正常姓名') > 0, 'related record body must lead to its material')
   assert.equal(material.href, '/materials?id=m1')
+  const authors = [
+    { id:'wm', archiveId:'permanent-author', name:'王敏', alias:'小敏', aliases:['敏敏','小敏'], role:'student', bio:'仅存在于人物简介' },
+    { id:'cz', name:'陈舟', alias:'阿舟', aliases:['阿舟'], role:'student', bio:'' },
+    { id:'lx', name:'李晓', alias:'晓晓', aliases:['晓晓','[[hide:不可见别名]]'], role:'student', bio:'' },
+    { id:'hidden', name:'未公开关联', alias:'', aliases:[], role:'other', bio:'' },
+  ]
+  const related = {
+    ...records[0], chapter:'continuation', author:'wm', archiveId:'permanent-record',
+    content:'[[person:lx|同桌]]和[[person:lx|同一个人]]。[[author:cz|另一位执笔者]]。[[hide:[[person:hidden|不索引]]]]',
+  }
+  const linked = (record, people = authors) => buildSearchIndex({
+    records:[record], people, quotes:[], materials:[], hideProfanity:true,
+  }).filter(hit=>hit.type==='record')
+  const hits = linked(related)
+  assert.equal(hits.length,1)
+  const [entry] = hits
+  assert.equal(entry.meta,'续篇 · 记录人 王敏')
+  for (const term of ['王敏','小敏','敏敏','wm','陈舟','阿舟','李晓','晓晓']) {
+    assert.ok(scoreSearchResult(entry,term)>0,term)
+    assert.ok(searchResultMeta(entry,term).includes(term),term)
+  }
+  assert.equal(searchResultMeta(entry,'晓晓'),'续篇 · 记录人 王敏 · 参与者 李晓（晓晓）')
+  assert.equal(searchResultMeta(entry,'陈舟'),'续篇 · 记录人 王敏 · 共同记录人 陈舟')
+  for (const term of ['未公开关联','不可见别名','仅存在于人物简介','permanent-author','不索引'])
+    assert.equal(scoreSearchResult(entry,term),0,term)
+  const [renamed] = linked({...related,author:'permanent-author'},[{...authors[0],name:'王文'},...authors.slice(1)])
+  assert.equal(renamed.href,entry.href)
+  assert.equal(scoreSearchResult(renamed,'王敏'),0)
+  assert.ok(scoreSearchResult(renamed,'王文')>0)
+  const [sameName] = linked(related,[...authors,{...authors[1],id:'other',name:'王敏',alias:'同名同学',aliases:[]}])
+  assert.equal(scoreSearchResult(sameName,'同名同学'),0, 'same names do not transfer associations')
+  const [visible] = linked({...related,content:'[[person:lx|李晓]]'})
+  assert.equal(searchResultMeta(visible,'李晓'),visible.meta, 'do not repeat a participant already named in the snippet')
   assert.equal(
     filterProfanity('cocktail 与 gearbox 保留，dick 与 傻逼 隐藏。', true),
     'cocktail 与 gearbox 保留，*** 与 *** 隐藏。',
