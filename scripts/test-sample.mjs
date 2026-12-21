@@ -37,6 +37,36 @@ function pauseRequest(matches) {
   }
 }
 
+async function assertChapterStability(page) {
+  // A single bad frame after a click is excluded from CLS and gone by the next assertion.
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    scrollTo(0,16)
+    const positions = new Set()
+    let frame
+    const sample = () => {
+      const filters = document.querySelector('.record-filter-bar').getBoundingClientRect()
+      const first = document.querySelector('.record-surface')?.getBoundingClientRect()
+      positions.add(JSON.stringify([scrollY,filters.y,first?.x,first?.y]))
+      frame = requestAnimationFrame(sample)
+    }
+    sample()
+    window.finishChapterCheck = () => {
+      cancelAnimationFrame(frame)
+      return [...positions]
+    }
+  })
+  for (const name of ['全部篇章','正篇','全部篇章','续篇']) {
+    await page.getByRole('tab',{name,exact:true}).click()
+    await page.waitForFunction(() => !document.getAnimations().some(a => a.id === 'record-chapter-rule'))
+  }
+  const positions = await page.evaluate(() => window.finishChapterCheck())
+  assert.equal(positions.length,1,'chapter filtering moved the viewport or first row: '+positions.join(' → '))
+  await page.evaluate(() => scrollTo(0,0))
+  await page.emulateMedia({reducedMotion:'reduce'})
+}
+
 async function assertReaderStability() {
   // Exercise real motion. CLS alone ignores changes immediately after input.
   const reader = await browser.newPage({viewport:{width:1280,height:630}, reducedMotion:'no-preference'})
@@ -190,6 +220,7 @@ try {
         continue
       }
       await count(6)
+      await assertChapterStability(page)
       await fit()
       if (sample.video) {
         const video = page.locator('main video')
@@ -329,8 +360,11 @@ try {
       await globalQuery.fill('青禾')
       await page.waitForFunction(() => document.querySelectorAll('#search-record + ul a').length === 1)
       const recordScope = page.locator('search').getByRole('button',{name:'记录',exact:true})
+      const scopeWidth = (await recordScope.boundingBox()).width
       await recordScope.click()
       assert.equal(await recordScope.getAttribute('aria-pressed'), 'false')
+      assert.equal((await recordScope.boundingBox()).width,scopeWidth,'disabling record order must not resize the filters')
+      assert.equal(await page.getByRole('tablist',{name:'搜索记录结果显示顺序'}).count(),0)
       assert.equal(await page.locator('#search-record').count(), 0)
       assert.equal(await hit.count(), 1)
       await page.getByRole('button',{name:'清空搜索',exact:true}).click()
@@ -624,7 +658,14 @@ try {
   const filters = panel.getByRole('group',{name:'答题筛选',exact:true})
   assert.equal(await filters.getByRole('group',{name:'题型',exact:true}).getByRole('button').count(),3)
   assert.equal(await filters.getByRole('group',{name:'内容',exact:true}).getByRole('button').count(),4)
+  await quiz.locator('.quiz-question-card').evaluate(card => {
+    window.emptyQuestions = 0
+    new MutationObserver(() => {
+      if (card.querySelector('[data-slot="empty"]')) window.emptyQuestions++
+    }).observe(card,{childList:true,subtree:true})
+  })
   for (const label of ['填空题','判断题','记录人','人名','名言']) await button(label).tap()
+  assert.equal(await quiz.evaluate(() => window.emptyQuestions),0,'filtering must not briefly replace a question with the empty state')
   assert.equal(await button('记录时间').isDisabled(),true)
   assert.equal(await button('???').count(),0)
   await button('收起筛选').tap()

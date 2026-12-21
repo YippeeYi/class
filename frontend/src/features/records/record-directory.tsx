@@ -18,10 +18,12 @@ import type { RecordItem } from '@/types/domain'
 export function RecordSectionHeading({
   records,
   index,
+  hasContinuation,
   children,
 }: {
   records: RecordItem[]
   index: number
+  hasContinuation: boolean
   children?: ReactNode
 }) {
   const record = records[index]
@@ -29,28 +31,32 @@ export function RecordSectionHeading({
   const continuation = record.chapter === 'continuation'
   const previous = records[index - 1]
   const start = !previous || (previous.chapter === 'continuation') !== continuation
-  const mixed =
-    (records[0]?.chapter === 'continuation') !== (records.at(-1)?.chapter === 'continuation')
   const newYear =
     continuation && (start || (previous && recordYear(previous) !== recordYear(record)))
-  const volume = start && (mixed || continuation)
+  // Use the accessible collection, not the current filter, to keep headings in place.
+  const volume = start && hasContinuation
   if (!newYear && !volume) return start ? <h2 className="sr-only">正篇</h2> : null
+  const year = newYear && (
+    <h3 className="record-year font-heading">{yearLabel(recordYear(record))}</h3>
+  )
   const Icon = continuation ? ContinuationChapterIcon : MainChapterIcon
   return (
     <header className="record-section-heading">
-      {volume && (
+      {volume ? (
         <div className="record-volume">
           <h2 className="font-heading">
             <Icon className="size-5" aria-hidden="true" />
             {continuation ? '续篇' : '正篇'}
           </h2>
-          {continuation && mixed && (
+          {year}
+          {continuation && (
             <p className="text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
           )}
           {children}
         </div>
+      ) : (
+        year
       )}
-      {newYear && <h3 className="record-year font-heading">{yearLabel(recordYear(record))}</h3>}
     </header>
   )
 }

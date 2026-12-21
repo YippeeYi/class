@@ -221,13 +221,16 @@ export function RecordsPage() {
   const [params] = useSearchParams()
   const [view, setView] = useState<'list' | 'written'>('list')
   const [criteria, setCriteria] = useState<RecordCriteria>(() => criteriaFromSearch(params))
-  const readingRoot = useRef<HTMLDivElement>(null)
-  const chapterFrom = useRef<string | null>(null)
+  const pendingChapter = useRef<string | null>(null)
   useLayoutEffect(() => {
-    // Only a chapter tab press moves the text. History, links and permission rechecks stay still.
-    const from = chapterFrom.current
-    chapterFrom.current = null
-    if (from === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // Switching to all chapters can keep the same first record. Only move the rule.
+    const selected = pendingChapter.current
+    pendingChapter.current = null
+    if (
+      selected !== criteria.chapter ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
     // The track clips the shaft as it moves, keeping the tip at its full size.
     const arrows = Array.from(document.querySelectorAll<HTMLElement>('.poster-track .ink-arrow'))
       .filter((arrow) => arrow.getClientRects().length)
@@ -238,25 +241,10 @@ export function RecordsPage() {
           easing: 'cubic-bezier(.65,0,.22,1)',
         }),
       )
-    const target = readingRoot.current?.querySelector<HTMLElement>(
-      view === 'list' ? '.record-register' : '.written-record-text, [data-slot="empty"]',
-    )
-    const order = ['', 'main', 'continuation']
-    const forward = order.indexOf(criteria.chapter || '') > order.indexOf(from)
-    const style = getComputedStyle(target ?? document.documentElement)
-    const slide = target?.animate(
-      [{ translate: forward ? 'min(4vw, 2rem)' : 'max(-4vw, -2rem)' }, { translate: '0' }],
-      {
-        id: 'record-chapter-move',
-        duration: Number.parseFloat(style.getPropertyValue('--interaction-duration-slow')) || 200,
-        easing: style.getPropertyValue('--interaction-ease-standard').trim() || 'ease-out',
-      },
-    )
     return () => {
-      slide?.cancel()
       for (const arrow of arrows) arrow.cancel()
     }
-  }, [criteria.chapter, view])
+  }, [criteria.chapter])
   const [pageKey, setPageKey] = useState('')
   const suppressNextLocationJump = useRef(false)
   const replaceRouteState = useCallback(
@@ -472,6 +460,7 @@ export function RecordsPage() {
     [hidden, written.data, stream],
   )
   const records = useMemo(() => eventRecords(stream), [stream])
+  const hasContinuation = records.some((record) => record.chapter === 'continuation')
   const sources = records
   const matched = useMemo(
     () => filterRecords(sources, criteria, hideProfanity),
@@ -769,7 +758,7 @@ export function RecordsPage() {
     />
   ) : undefined
   return (
-    <div ref={readingRoot} className={view === 'list' ? 'record-index' : 'record-book'}>
+    <div className={view === 'list' ? 'record-index' : 'record-book'}>
       <PageHeading
         title="记录"
         compact
@@ -836,7 +825,7 @@ export function RecordsPage() {
         value={criteria}
         onChange={(value) => {
           if (value !== EMPTY_RECORD_CRITERIA && value.chapter !== criteria.chapter) {
-            chapterFrom.current = criteria.chapter || ''
+            pendingChapter.current = value.chapter || ''
           }
           setJumpError('')
           setJumpPanel(null)
@@ -851,7 +840,11 @@ export function RecordsPage() {
           {filtered.length ? (
             filtered.map((record, index) => (
               <Fragment key={recordStableKey(record)}>
-                <RecordSectionHeading records={filtered} index={index}>
+                <RecordSectionHeading
+                  records={filtered}
+                  index={index}
+                  hasContinuation={hasContinuation}
+                >
                   {index === 0 && (
                     <ContinuationDirectory records={filtered} onJump={navigateToRecord} />
                   )}
@@ -869,8 +862,7 @@ export function RecordsPage() {
                 />
               </Fragment>
             ))
-          ) : criteria.chapter === 'continuation' &&
-            !records.some((record) => record.chapter === 'continuation') ? (
+          ) : criteria.chapter === 'continuation' && !hasContinuation ? (
             <EmptyState title="续篇尚未落笔" description="毕业后的故事将在这里按自然年收录。" />
           ) : (
             <EmptyState title="没有匹配的记录" description="请调整日期、关键词或其他筛选条件。" />

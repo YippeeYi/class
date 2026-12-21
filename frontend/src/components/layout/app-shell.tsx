@@ -191,23 +191,21 @@ function RouteScrollManager() {
   useLayoutEffect(() => {
     const last = previous.current
     const isInitialRender = last === null
-    const changedPage = last?.pathname !== location.pathname
-    const changedPerson =
-      normalizeAppPathname(location.pathname) === '/person' && last?.search !== location.search
+    const pathname = normalizeAppPathname(location.pathname)
+    const changedPage = last?.pathname !== pathname
+    const changedPerson = pathname === '/person' && last?.search !== location.search
     // Record links own their one clamped movement. Resetting here in the same
     // layout commit races the records page when its data is already cached and
     // produces the visible overshoot/rebound that normal route resets avoid.
-    const recordJumpOwnsScroll =
-      normalizeAppPathname(location.pathname) === '/records' && isRecordJumpActive()
-    if (normalizeAppPathname(location.pathname) !== '/records' && isRecordJumpActive())
-      completeRecordJump()
+    const recordJumpOwnsScroll = pathname === '/records' && isRecordJumpActive()
+    if (pathname !== '/records' && isRecordJumpActive()) completeRecordJump()
     if (
       !recordJumpOwnsScroll &&
       (isInitialRender || (navigationType !== 'POP' && (changedPage || changedPerson)))
     ) {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
     }
-    previous.current = { pathname: location.pathname, search: location.search }
+    previous.current = { pathname, search: location.search }
   }, [location.pathname, location.search, navigationType])
 
   return null

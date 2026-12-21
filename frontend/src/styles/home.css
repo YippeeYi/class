@@ -1,17 +1,14 @@
+/* Keep the same gutter under the moving cover and the guide. */
+html:has(.guide-home) {
+  scrollbar-color: transparent transparent;
+}
+html:has(.guide-home)::-webkit-scrollbar-thumb {
+  background: transparent;
+}
 html:has(.guide-cover),
 body:has(.guide-cover) {
   overflow: hidden;
   overscroll-behavior: none;
-}
-html:has(.guide-home),
-body:has(.guide-home) {
-  scrollbar-width: none;
-}
-html:has(.guide-home)::-webkit-scrollbar,
-body:has(.guide-home)::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
 }
 #page-content:has(> .guide-home) {
   display: flex;
@@ -29,6 +26,7 @@ body:has(.guide-home)::-webkit-scrollbar {
 .guide-cover {
   position: fixed;
   inset: 0;
+  width: 100vw;
   z-index: 45;
   overflow: hidden;
   background: var(--poster-ink);

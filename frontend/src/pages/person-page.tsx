@@ -155,6 +155,7 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
     [personKey, relatedSources],
   )
   const allRelated = mode === 'authored' ? authoredRecords : participatedRecords
+  const hasContinuation = allRelated.some((record) => record.chapter === 'continuation')
   const related = useMemo(
     () =>
       orderRecords(
@@ -315,7 +316,11 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
         {related.length ? (
           related.map((record, index) => (
             <Fragment key={recordStableKey(record)}>
-              <RecordSectionHeading records={related} index={index} />
+              <RecordSectionHeading
+                records={related}
+                index={index}
+                hasContinuation={hasContinuation}
+              />
               <RecordCard record={record} />
             </Fragment>
           ))

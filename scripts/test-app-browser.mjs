@@ -1261,7 +1261,12 @@ try {
           assert.equal(await home.evaluate(() => document.documentElement.style.overflow), '')
           await home.mouse.wheel(0, 160)
           assert.equal(await home.evaluate(() => window.scrollY), 0, 'default guide fits without vertical scrolling')
-          assert.equal(await home.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), 'none')
+          const gutter = await home.evaluate(() => {
+            const root = getComputedStyle(document.documentElement)
+            return [root.scrollbarGutter, root.scrollbarWidth, root.scrollbarColor]
+          })
+          assert.deepEqual(gutter.slice(0,2), ['stable','thin'], 'guide keeps the reading layout width')
+          if (gutter[2]) assert.equal(gutter[2], 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)', 'the guide scrollbar remains invisible')
           assert.ok((await home.locator('.guide-content').boundingBox()).width <= 896)
           assert.equal(await home.locator('.guide-volume img').count(), 0)
           const [firstVolume, nextVolume] = await home.locator('.guide-volume').evaluateAll(links =>
@@ -1555,7 +1560,7 @@ try {
       await touchPage.locator('.guide-cover').waitFor({ state: 'detached' })
       assert.equal(await touchPage.locator('#root').evaluate(e => e.inert), false, 'route unmount clears inert')
       assert.equal(await touchPage.evaluate(() => document.documentElement.style.overflow), '', 'route unmount clears the scroll lock')
-      assert.notEqual(await touchPage.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), 'none', 'guide scrollbar styling does not leak to other routes')
+      assert.notEqual(await touchPage.evaluate(() => getComputedStyle(document.documentElement).scrollbarColor), 'rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)', 'guide scrollbar styling does not leak to other routes')
       await touchPage.getByRole('button', { name: '切换侧栏' }).click()
       await touchPage.locator('[data-mobile=true] [data-cover-return]').click()
       await touchPage.locator('.guide-cover').waitFor()

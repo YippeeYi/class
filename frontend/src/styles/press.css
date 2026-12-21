@@ -61,7 +61,7 @@
   }
 }
 .app-main-surface:not(:has(.record-filter-bar)) .poster-rule[data-chapter="continuation"],
-.app-main-surface:has(.record-filter-bar [data-chapter="continuation"]) .poster-rule {
+.app-main-surface:has(.record-filter-bar [data-chapter="continuation"]) .poster-rule[data-chapter] {
   color: var(--poster-accent);
   transform-origin: center;
   transform: scaleX(-1);
@@ -70,6 +70,7 @@
 .poster-return {
   position: fixed;
   inset: 0;
+  width: 100vw;
   z-index: 65;
   overflow: hidden;
 }

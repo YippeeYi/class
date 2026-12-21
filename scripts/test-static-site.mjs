@@ -578,7 +578,7 @@ assert.match(people, /isMainTeacher[\s\S]*border-l-primary/, 'main teachers must
 assert.doesNotMatch(people, /<Badge[\s\S]*主要/, 'main-teacher names must not carry a visible badge')
 assert.match(shell, /function RouteScrollManager/, 'route-level scroll behavior must have one owner')
 assert.match(shell, /navigationType !== 'POP'/, 'forward navigation must reset without breaking browser back scroll restoration')
-assert.match(shell, /normalizeAppPathname\(location\.pathname\) === '\/person'[\s\S]*last\?\.search !== location\.search/, 'every person-to-person navigation must reset to the top')
+assert.match(shell, /const pathname = normalizeAppPathname\(location\.pathname\)[\s\S]*last\?\.pathname !== pathname[\s\S]*pathname === '\/person' && last\?\.search !== location\.search/, 'compare normalized pages while still resetting person-to-person navigation')
 for (const route of ['records', 'people', 'person', 'quotes', 'timeline', 'search', 'quiz', 'materials', 'map', 'backgrounds', 'credits']) {
   assert.match(app, new RegExp(`path="${route}"`), `${route} route is missing`)
 }

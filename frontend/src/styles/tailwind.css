@@ -163,6 +163,7 @@
   html {
     @apply bg-background font-sans;
     overflow-x: clip;
+    scrollbar-gutter: stable;
     overscroll-behavior-x: none;
     overscroll-behavior-y: none;
   }

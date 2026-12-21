@@ -356,7 +356,7 @@ export function QuizPage() {
         : [],
     [resource.data, secret, secretResource.data, supplementalResource.data],
   )
-  const candidates = useMemo(
+  const questionPool = useMemo(
     () => filteredQuestions(questions, enabledTypes, enabledContent),
     [enabledContent, enabledTypes, questions],
   )
@@ -368,16 +368,20 @@ export function QuizPage() {
     }
   }, [current])
 
-  const next = useCallback(() => {
-    if (quizInteractionLocked || secretUnlocking.current) return
-    captureQuestionPosition()
-    answerLocked.current = false
-    setCurrent(pickQuestion(candidates))
-    setInput('')
-    setResult(null)
-    setSecretProgress([])
-    setSecretHint('')
-  }, [candidates, captureQuestionPosition, quizInteractionLocked])
+  const showQuestion = useCallback(
+    (candidates: PlayQuestion[]) => {
+      if (quizInteractionLocked || secretUnlocking.current) return
+      captureQuestionPosition()
+      answerLocked.current = false
+      setCurrent(pickQuestion(candidates))
+      setInput('')
+      setResult(null)
+      setSecretProgress([])
+      setSecretHint('')
+    },
+    [captureQuestionPosition, quizInteractionLocked],
+  )
+  const next = useCallback(() => showQuestion(questionPool), [questionPool, showQuestion])
 
   useLayoutEffect(() => {
     const previousTop = pendingQuestionTop.current
@@ -388,9 +392,9 @@ export function QuizPage() {
     if (Math.abs(offset) > 0.5) window.scrollBy({ top: offset, left: 0, behavior: 'auto' })
   })
 
-  useEffect(() => {
-    if (!current && candidates.length) next()
-  }, [candidates, current, next])
+  useLayoutEffect(() => {
+    if (!current && questionPool.length) next()
+  }, [questionPool, current, next])
   useEffect(() => {
     if (result) keyboardNextLocked.current = false
   }, [result])
@@ -515,25 +519,28 @@ export function QuizPage() {
     event.preventDefault()
     answer(input)
   }
-  const toggleType = (type: PlayQuestion['type']) => {
+  const applyFilters = (
+    types: Set<PlayQuestion['type']>,
+    contents: Set<PlayQuestion['content']>,
+  ) => {
     if (quizInteractionLocked || secretUnlocking.current) return
+    const matches = filteredQuestions(questions, types, contents)
+    if (!matches.length) return
+    setEnabledTypes(types)
+    setEnabledContent(contents)
+    showQuestion(matches)
+  }
+  const toggleType = (type: PlayQuestion['type']) => {
     const next = new Set(enabledTypes)
     if (next.has(type)) next.delete(type)
     else next.add(type)
-    if (!filteredQuestions(questions, next, enabledContent).length) return
-    captureQuestionPosition()
-    setEnabledTypes(next)
-    setCurrent(null)
+    applyFilters(next, enabledContent)
   }
   const toggleContent = (content: PlayQuestion['content']) => {
-    if (quizInteractionLocked || secretUnlocking.current) return
     const next = new Set(enabledContent)
     if (next.has(content)) next.delete(content)
     else next.add(content)
-    if (!filteredQuestions(questions, enabledTypes, next).length) return
-    captureQuestionPosition()
-    setEnabledContent(next)
-    setCurrent(null)
+    applyFilters(enabledTypes, next)
   }
   const secretBoxes =
     current?.content === 'secret'
@@ -559,10 +566,9 @@ export function QuizPage() {
     enabledContent.size === (secret.length ? 5 : 4) &&
     (!secret.length || enabledContent.has('secret'))
   const selectAllAvailable = () => {
-    if (allAvailableSelected || quizInteractionLocked || secretUnlocking.current) return
-    captureQuestionPosition()
-    setEnabledTypes(new Set(['choice', 'fill', 'judge']))
-    setEnabledContent(
+    if (allAvailableSelected) return
+    applyFilters(
+      new Set(['choice', 'fill', 'judge']),
       new Set([
         'author',
         'date',
@@ -571,7 +577,6 @@ export function QuizPage() {
         ...(secret.length ? (['secret'] as const) : []),
       ]),
     )
-    setCurrent(null)
   }
   const failed = resource.error || supplementalResource.error
   const retry = () => {
@@ -686,7 +691,7 @@ export function QuizPage() {
                 className="min-h-10 sm:min-h-9"
                 variant="outline"
                 onClick={next}
-                disabled={!candidates.length || quizInteractionLocked}
+                disabled={!questionPool.length || quizInteractionLocked}
               >
                 <RefreshCw data-icon="inline-start" />
                 换一题

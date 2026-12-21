@@ -277,7 +277,7 @@ export function SearchPage() {
   else
     body = (
       <div className="grid gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="text-sm tabular-nums text-muted-foreground" role="status">
             找到 {total} 个结果
           </p>
@@ -353,13 +353,16 @@ export function SearchPage() {
               </FilterToggle>
             ))}
           </fieldset>
-          {types.has('record') && (
+          <div
+            className={types.has('record') ? undefined : 'invisible'}
+            inert={!types.has('record')}
+          >
             <RecordOrderToggle
               value={recordOrder}
               onValueChange={setRecordOrder}
               ariaLabel="搜索记录结果显示顺序"
             />
-          )}
+          </div>
         </div>
       </search>
       {body}

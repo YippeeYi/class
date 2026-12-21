@@ -272,6 +272,7 @@
   .timeline-tools {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto minmax(2.25rem, auto);
     gap: 0.5rem;
   }
   .timeline-tools [data-slot="tabs"],
@@ -287,5 +288,9 @@
 @container timeline (width < 22rem) {
   .timeline-tools {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(2.25rem, auto);
+  }
+  .timeline-totals article {
+    padding-inline: 0.375rem;
   }
 }
