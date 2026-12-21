@@ -328,7 +328,7 @@ export function TimelinePage() {
         <EmptyState title={chapter === 'continuation' ? '续篇尚未落笔' : '暂无可统计的记录'} />
       )}
       {resource.data && records.length > 0 && (
-        <div className="min-w-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+        <div className="min-w-0">
           <section aria-label="篇章统计摘要" className="timeline-totals">
             {summaryStats.map(({ label, value }) => (
               <article key={label}>

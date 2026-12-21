@@ -311,7 +311,7 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
           </AlertDescription>
         </Alert>
       )}
-      <div className="record-register motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+      <div className="record-register">
         {related.length ? (
           related.map((record, index) => (
             <Fragment key={recordStableKey(record)}>

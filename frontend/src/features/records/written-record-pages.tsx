@@ -322,10 +322,7 @@ export function WrittenRecordPages({
             </div>
           )}
         </div>
-        <div
-          key={page.page}
-          className="written-record-text grid content-start motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
-        >
+        <div key={page.page} className="written-record-text grid content-start">
           {currentEntry ? (
             <header className="written-imprint">
               <h2 className="flex items-center gap-3 font-heading text-xl font-semibold tracking-wide text-primary">

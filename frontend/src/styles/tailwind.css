@@ -933,9 +933,7 @@ body .app-interactive-media:not(:disabled):active {
   }
 
   .record-media-image--pending {
-    width: 1px;
-    height: 1px;
-    margin: 0;
+    /* Keep the two-line slot while the source ratio is being measured. */
     visibility: hidden;
   }
 

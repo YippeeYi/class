@@ -808,7 +808,7 @@ export function RecordsPage() {
       {loading && <PageSkeleton rows={5} />}
       {recordsResource.error && <ErrorState title="记录加载失败" onRetry={recordsResource.retry} />}
       {!loading && !recordsResource.error && view === 'list' && (
-        <div className="record-register motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+        <div className="record-register">
           {filtered.length ? (
             filtered.map((record, index) => (
               <Fragment key={recordStableKey(record)}>
@@ -841,9 +841,9 @@ export function RecordsPage() {
       {!loading &&
         !recordsResource.error &&
         view === 'written' &&
-        (written.loading ? (
+        (written.loading || (!written.data && !written.error) ? (
           <PageSkeleton rows={2} />
-        ) : written.error || !written.data ? (
+        ) : written.error ? (
           <ErrorState title="书面记录加载失败" onRetry={written.retry} />
         ) : (
           <WrittenRecordPages

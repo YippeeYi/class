@@ -362,9 +362,7 @@ export function SearchPage() {
           )}
         </div>
       </search>
-      <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
-        {body}
-      </div>
+      {body}
     </div>
   )
 }

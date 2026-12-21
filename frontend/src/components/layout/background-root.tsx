@@ -7,6 +7,8 @@ import {
   useState,
 } from 'react'
 
+import { cn } from '@/lib/utils'
+
 export const APPEARANCE_KEY = 'classRecord:appearance:v1'
 const PALETTE_KEY = 'classRecord:backgroundPalette:v1'
 let volatileAppearance: AppearancePreference | null = null
@@ -522,7 +524,11 @@ export function BackgroundRoot({ children }: { children: ReactNode }) {
       <div
         key={`${visible}:${visibleOriginalReady ? 'original' : 'preview'}`}
         aria-hidden="true"
-        className="background-layer pointer-events-none fixed inset-0 z-0 bg-cover bg-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-scene)"
+        className={cn(
+          'background-layer pointer-events-none fixed inset-0 z-0 bg-cover bg-center',
+          previous &&
+            'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-scene)',
+        )}
         style={backgroundLayerStyle(visible, visibleOriginalReady)}
       />
       {pendingPreview && (

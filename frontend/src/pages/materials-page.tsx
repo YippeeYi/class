@@ -124,7 +124,7 @@ export function MaterialsPage() {
           </aside>
           <article className="min-h-0 min-w-0 overflow-hidden" aria-labelledby="material-title">
             <ScrollArea key={active.id} className="h-full">
-              <div className="material-reading motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+              <div className="material-reading">
                 {resource.error && (
                   <Alert className="mb-4 py-3">
                     <AlertTitle>资料加载失败</AlertTitle>

@@ -37,6 +37,105 @@ function pauseRequest(matches) {
   }
 }
 
+async function assertReaderStability() {
+  // Exercise real motion. CLS alone ignores changes immediately after input.
+  const reader = await browser.newPage({viewport:{width:1280,height:630}, reducedMotion:'no-preference'})
+  reader.setDefaultTimeout(12000)
+  reader.on('pageerror', error => errors.push(error.message))
+  await reader.addInitScript(() => {
+    window.translucentSections = []
+    document.addEventListener('animationstart', event => {
+      if (event.target.matches('.record-register, .quiz-body, .written-record-text') || event.target.querySelector('.record-surface, .quiz-body'))
+        window.translucentSections.push(event.target.className)
+    })
+  })
+  await reader.goto(sample.url + 'records')
+  await reader.fill('#invite-code','DEMO-ADMIN')
+  const dimensions = pauseRequest(url => url.searchParams.get('asset')?.endsWith('/record-media-dimensions.txt'))
+  const frame = reader.locator('main .record-media-image').first()
+  const imageHeight = () => frame.evaluate(node => node.getBoundingClientRect().height)
+  let reservedHeight
+  try {
+    await Promise.all([reader.keyboard.press('Enter'), dimensions.started])
+    await reader.locator('main .record-media-image--pending').first().waitFor({state:'attached'})
+    reservedHeight = await imageHeight()
+  } finally {
+    dimensions.release()
+  }
+  await reader.locator('main .record-media-image--measured').first().waitFor()
+  assert.ok(Math.abs(await imageHeight() - reservedHeight) < 1, 'metadata must not expand the illustration line')
+  const openSection = path => reader.locator('a[href$="/'+path+'"]').last().click()
+  await openSection('search')
+  await reader.getByLabel('搜索档案').fill('记录')
+  await reader.locator('main a[href*="#record-"]').last().click()
+  await reader.locator('[data-record-jump-actions]').waitFor()
+  const fragment = new URL(reader.url()).hash
+  const readingY = await reader.evaluate(() => { scrollTo(0,716); return scrollY })
+  assert.ok(readingY > 500)
+  await openSection('people')
+  await reader.locator('.people-tools').waitFor()
+  const rosterY = await reader.evaluate(() => { scrollTo(0,200); return scrollY })
+  assert.ok(rosterY > 0)
+  await openSection('quiz')
+  await reader.locator('.quiz-question-prompt').waitFor()
+  await reader.goBack()
+  await reader.locator('.people-tools').waitFor()
+  await reader.waitForFunction(y => Math.abs(scrollY-y)<=2,rosterY)
+  await reader.goBack()
+  await reader.waitForFunction(hash => location.hash === hash && !document.documentElement.dataset.recordJumpActive, fragment)
+  assert.equal(await reader.evaluate(() => scrollY),readingY,'history restoration must win over the stale record fragment')
+  await reader.keyboard.type(['qi','baishi','huaxia'].join(''))
+  const fullEntry = reader.getByText('留在相册里',{exact:true})
+  await fullEntry.waitFor()
+  await reader.getByRole('button',{name:'切换侧栏',exact:true}).click()
+  await reader.waitForFunction(() => document.querySelector('.app-topbar').getBoundingClientRect().left <= 50)
+  const header = await reader.locator('.app-topbar').elementHandle()
+  const verify = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
+  try {
+    await reader.evaluate(() => {
+      scrollTo(0,document.documentElement.scrollHeight)
+      window.readingOffsets = []
+      const sample = () => {
+        window.readingOffsets.push(scrollY)
+        window.readingFrame = requestAnimationFrame(sample)
+      }
+      sample()
+      dispatchEvent(new Event('focus'))
+    })
+    await verify.started
+    await reader.waitForFunction(() => document.querySelectorAll('main .record-surface').length === 17)
+    assert.equal(await fullEntry.count(),0,'restricted records must leave the DOM during the recheck')
+  } finally {
+    verify.release()
+  }
+  await fullEntry.waitFor()
+  const offsets = await reader.evaluate(() => {
+    cancelAnimationFrame(window.readingFrame)
+    return [...window.readingOffsets,scrollY]
+  })
+  assert.ok(offsets[0]>2000 && offsets.every(y => Math.abs(y-offsets[0])<=2),'recheck scroll offsets: ' + offsets.join(','))
+  assert.ok(await header.evaluate(el => el.isConnected && el.getBoundingClientRect().left <= 50),
+    'the collapsed shell must survive an access recheck')
+  await reader.locator('.app-topbar a').first().click()
+  await reader.locator('.guide-cover').waitFor()
+  await reader.keyboard.press('Enter')
+  await reader.locator('.guide-cover').waitFor({state:'detached'})
+  const fullChapter = reader.getByRole('link',{name:'续篇 · 7 条'})
+  await fullChapter.waitFor()
+  const homeCheck = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
+  try {
+    await reader.evaluate(() => dispatchEvent(new Event('focus')))
+    await homeCheck.started
+    await fullChapter.waitFor({state:'detached'})
+  } finally {
+    homeCheck.release()
+  }
+  await fullChapter.waitFor()
+  assert.equal(await reader.locator('.guide-cover').count(),0,'rechecks must not replay the home cover')
+  assert.deepEqual(await reader.evaluate(() => window.translucentSections),[], 'reading surfaces must not replay entrance animations')
+  await reader.close()
+}
+
 try {
   for (const code of controls) {
     const admin = code === 'DEMO-ADMIN'
@@ -483,6 +582,7 @@ try {
   await retry.getByRole('link',{name:'续篇 · 6 条'}).waitFor()
   assert.equal(await reload.count(), 0)
   await retry.close()
+  await assertReaderStability()
   const leaving = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce'})
   leaving.setDefaultTimeout(12000)
   leaving.on('pageerror', error => errors.push(error.message))

@@ -772,11 +772,7 @@ export function QuizPage() {
             <CardContent className="quiz-question-content min-h-0 flex-1 p-0">
               {current ? (
                 <ScrollArea key={current.id} className="h-full">
-                  <div
-                    ref={questionAnchorRef}
-                    key={current.id}
-                    className="quiz-body motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)"
-                  >
+                  <div ref={questionAnchorRef} key={current.id} className="quiz-body">
                     <h2 className="quiz-question-prompt font-heading text-section-title font-semibold text-foreground">
                       {visiblePrompt}
                     </h2>

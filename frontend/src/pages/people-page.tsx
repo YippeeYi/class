@@ -149,7 +149,7 @@ function PeopleSection({
           )}
         </div>
       </header>
-      <div className="border-y border-(--rule) motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-slow)">
+      <div className="border-y border-(--rule)">
         <Table className="people-table text-data leading-6" aria-label={`${roleLabels[role]}名册`}>
           <TableHeader>
             <TableRow>
