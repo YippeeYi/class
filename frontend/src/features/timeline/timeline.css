@@ -221,7 +221,8 @@
   }
 }
 
-@container timeline (width < 47rem) {
+/* Keep the five totals together at 1024px with a reserved scrollbar gutter. */
+@container timeline (width < 46rem) {
   .timeline-totals {
     grid-template-columns: repeat(6, minmax(0, 1fr));
     grid-auto-flow: row;
@@ -234,6 +235,9 @@
   .timeline-totals:has(> :nth-child(5):last-child) article:nth-child(-n + 2) {
     grid-column: span 3;
   }
+}
+
+@container timeline (width < 47rem) {
   .timeline-month-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
