@@ -2328,10 +2328,13 @@ try {
   await page.evaluate(() => window.__memoryNavigate('/'))
   await page.waitForFunction(() => window.__memoryLocation === '/')
   await page.keyboard.press('Escape')
-  await annotationPopup.waitFor({ state: 'hidden' })
+  await page.locator('.record-annotation-popup').waitFor({ state: 'detached' })
 
   await page.setViewportSize({ width: 320, height: 1000 })
   await page.mouse.move(4, 4)
+  // Resizing reflows the long fixture. Finish scrolling before Enter, since scrolling dismisses notes.
+  await longTrigger.scrollIntoViewIfNeeded()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await longTrigger.focus()
   await page.keyboard.press('Enter')
   await annotationPopup.waitFor({ state: 'visible' })
