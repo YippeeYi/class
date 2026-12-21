@@ -11,14 +11,12 @@ import '@/styles/tailwind.css'
 const container = document.getElementById('root')
 if (!container) throw new Error('React root element was not found.')
 
-const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || undefined
-
 installRecordJumpGuard()
 
 createRoot(container).render(
   <StrictMode>
     <AppErrorBoundary>
-      <BrowserRouter basename={basename}>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <AuthProvider>
           <App />
         </AuthProvider>

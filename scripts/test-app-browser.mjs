@@ -1090,6 +1090,19 @@ try {
     const top = await aim()
     await reader.mouse.move(650, 550)
     assert.ok(top && Number(await aim()) > Number(top), 'the margin follows pointer movement')
+    const paper = await reader.locator('.poster-stream').elementHandle()
+    const emblem = await reader.locator('.poster-emblem').elementHandle()
+    assert.ok(await paper.evaluate(strip => {
+      const bounds = strip.getBoundingClientRect()
+      const paper = strip.closest('.poster-paper').getBoundingClientRect()
+      return bounds.top < paper.top && bounds.bottom > paper.bottom &&
+        getComputedStyle(strip).backgroundRepeat.endsWith('repeat-x')
+    }), 'the bands extend past the top and bottom and never splice vertically')
+    const initialShape = await emblem.evaluate(svg => svg.querySelector('rect').style.clipPath)
+    await reader.waitForFunction(strip => {
+      const m = new DOMMatrix(strip.style.transform)
+      return m.e > 0 && m.f < 0
+    }, paper)
     await reader.locator('.poster-rule').evaluate(rule => {
       window.__chapterEntries = []
       new MutationObserver(() => {
@@ -1107,6 +1120,17 @@ try {
     assert.deepEqual(await reader.evaluate(() => window.__chapterEntries), [
       ['main', 0, false], ['all', 2, true],
     ], 'only the default records entrance draws two arrows around the center mark')
+    assert.ok(await emblem.evaluate((svg, before) => svg.isConnected &&
+      svg.querySelector('rect').style.clipPath !== before, initialShape), 'change the existing emblem in place')
+    await reader.emulateMedia({ reducedMotion: 'reduce' })
+    assert.ok(await paper.evaluate(async strip => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+      await frame()
+      const position = strip.style.transform
+      await frame()
+      await frame()
+      return strip.isConnected && strip.style.transform === position
+    }), 'the same paper stays mounted and stops with reduced motion')
     await direct.close()
   }
   {

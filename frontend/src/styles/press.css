@@ -235,6 +235,102 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   margin-top: 0.625rem;
   background: repeating-linear-gradient(105deg, currentColor 0 2px, transparent 2px 5px);
 }
+.poster-paper {
+  position: fixed;
+  inset: 4rem 0 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.poster-skew {
+  /* The ends always stay offscreen, including on tall mobile viewports. */
+  position: absolute;
+  inset: -2px -24lvh;
+  transform: skewX(-23deg);
+}
+.poster-stream {
+  position: absolute;
+  inset: 0 0 calc(-1 * var(--dot-pitch)) calc(-1 * var(--stripe-pitch));
+  background:
+    linear-gradient(
+      to right,
+      transparent 0 384px,
+      rgb(232 54 25 / 2.6%) 384px 608px,
+      transparent 608px 1088px,
+      rgb(23 39 190 / 1.1%) 1088px 1280px,
+      transparent 1280px
+    )
+    0 0 / var(--stripe-pitch) 100% repeat-x;
+}
+.poster-stream::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle, rgb(23 39 190 / 5%) 1.25px, transparent 1.75px) 0 0 / var(--dot-pitch)
+    var(--dot-pitch);
+  mask-image: linear-gradient(
+    to right,
+    transparent 1088px,
+    black 1088px 1280px,
+    transparent 1280px
+  );
+  mask-size: var(--stripe-pitch) 100%;
+}
+.poster-emblem {
+  position: fixed;
+  z-index: 11;
+  pointer-events: none;
+  overflow: visible;
+  left: 7rem;
+  bottom: 5.25rem;
+  width: calc(var(--sidebar-width) - 8.25rem);
+  color: var(--poster-paper);
+}
+.poster-emblem g {
+  transform-origin: 90px 70px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .poster-emblem rect {
+    transition: clip-path 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .poster-emblem circle {
+    transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .poster-emblem g {
+    transition: transform 0.28s var(--interaction-ease-standard);
+  }
+}
+@media (min-width: 48rem) and (min-height: 55rem) {
+  .poster-emblem {
+    width: min(128svh - 64rem, var(--sidebar-width) * 0.78);
+    left: calc(var(--sidebar-width) / 2);
+    translate: -50% 0;
+  }
+}
+[data-collapsible="icon"] ~ .app-main-surface .poster-emblem {
+  left: 0.25rem;
+  bottom: 5rem;
+  width: calc(var(--sidebar-width-icon) - 0.5rem);
+  translate: none;
+}
+@media (max-height: 41rem) {
+  [data-collapsible="icon"] ~ .app-main-surface .poster-emblem {
+    display: none;
+  }
+}
+@media (width < 48rem) {
+  .poster-emblem {
+    z-index: auto;
+    left: 0;
+    bottom: 0;
+    width: clamp(3rem, 15vw, 5rem);
+    color: var(--poster-ink);
+    opacity: 0.13;
+  }
+  .poster-paper {
+    opacity: 0.72;
+  }
+}
 .poster-margin {
   pointer-events: none;
   position: fixed;

@@ -82,6 +82,7 @@ import { recordChapter } from '@/lib/record-stream'
 import { preloadRoute } from '@/lib/route-preload'
 import { cn } from '@/lib/utils'
 import { revealSelectedItem } from '@/lib/viewport-scroll'
+import { PosterMotion } from './poster-motion'
 import '@/styles/press.css'
 
 const navigation = [
@@ -379,7 +380,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
   const location = useLocation()
   const pathname = normalizeAppPathname(location.pathname)
   const { onNavigate, returning, returnRef } = usePosterTravel(pathname)
-  const { ornament, events } = usePosterPointer()
+  const { ornament, events, pointer } = usePosterPointer()
   const isViewportLocked = viewportLockedPaths.has(pathname)
   const isWideContent = wideContentPaths.has(pathname)
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
@@ -512,6 +513,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
               isViewportLocked && 'h-svh min-h-0 overflow-hidden',
             )}
           >
+            <PosterMotion pathname={pathname} pointer={pointer} />
             <header className="app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 px-4 lg:gap-3 lg:px-6">
               <span
                 className="poster-rule"
@@ -600,7 +602,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
               id="page-content"
               tabIndex={-1}
               className={cn(
-                'mx-auto w-full min-w-0 max-w-full px-3.5 sm:px-6 lg:px-9',
+                'relative mx-auto w-full min-w-0 max-w-full px-3.5 sm:px-6 lg:px-9',
                 isViewportLocked
                   ? 'h-[calc(100dvh-4rem)] min-h-0 max-w-[96rem] overflow-hidden py-4 sm:py-5 lg:py-6'
                   : 'min-h-[calc(100svh-4rem)] pt-4 pb-10 sm:pt-6 sm:pb-12 lg:pt-8',
