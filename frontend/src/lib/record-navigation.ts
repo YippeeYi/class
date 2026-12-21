@@ -93,6 +93,10 @@ export function recordPeriodLink(
   }
 }
 
+export function hasPendingRecordChapter() {
+  return Boolean(pendingPeriod?.has('chapter'))
+}
+
 export function consumeRecordPeriod() {
   const period = pendingPeriod
   pendingPeriod = null

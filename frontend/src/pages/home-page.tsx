@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useArchive } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
+import { usePosterPointer } from '@/hooks/use-poster-pointer'
 import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { recordAnchorId } from '@/lib/record-identity'
@@ -37,10 +38,11 @@ const chapters = [
 ]
 
 export function PosterSheet({ onEnter }: { onEnter?: () => void }) {
+  const { ornament, events } = usePosterPointer<HTMLDivElement>()
   return (
     <>
-      <div className="poster-sheet">
-        <div className="guide-masthead">
+      <div className="poster-sheet" {...events}>
+        <div className="guide-masthead" ref={ornament}>
           <div className="poster-dial" aria-hidden="true" />
           <h1 className="guide-brand" data-guide-logo>
             <ChronicleWordmark />
@@ -208,17 +210,6 @@ export function HomePage({
         }
       }
     }
-    const hand = cover.querySelector<HTMLElement>('.poster-hand')
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const aim = (event: PointerEvent) => {
-      if (!hand || event.pointerType !== 'mouse' || motion.matches || leaving) return
-      const dx = event.clientX / window.innerWidth - 0.5
-      const dy = event.clientY / window.innerHeight - 0.5
-      hand.style.setProperty('--drift', `${dx * 18 + dy * 13}deg`)
-    }
-    const center = () => hand?.style.removeProperty('--drift')
-    cover.addEventListener('pointermove', aim)
-    cover.addEventListener('pointerleave', center)
     cover.addEventListener('wheel', onWheel, { passive: false })
     cover.addEventListener('touchstart', onTouchStart, { passive: true })
     cover.addEventListener('touchmove', onTouchMove, { passive: false })
@@ -228,8 +219,6 @@ export function HomePage({
     return () => {
       animation?.cancel()
       enterCoverRef.current = () => {}
-      cover.removeEventListener('pointermove', aim)
-      cover.removeEventListener('pointerleave', center)
       cover.removeEventListener('wheel', onWheel)
       cover.removeEventListener('touchstart', onTouchStart)
       cover.removeEventListener('touchmove', onTouchMove)

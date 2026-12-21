@@ -59,6 +59,18 @@
     display: block;
     right: 50%;
   }
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 1.05em;
+    height: 1.05em;
+    translate: -50% -50%;
+    rotate: 45deg;
+    background: radial-gradient(circle, var(--poster-paper) 19%, var(--poster-red) 23%);
+    box-shadow: 0 0 0 0.25em var(--poster-paper);
+  }
 }
 .app-main-surface:not(:has(.record-filter-bar)) .poster-rule[data-chapter="continuation"],
 .app-main-surface:has(.record-filter-bar [data-chapter="continuation"]) .poster-rule[data-chapter] {
@@ -223,22 +235,78 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   margin-top: 0.625rem;
   background: repeating-linear-gradient(105deg, currentColor 0 2px, transparent 2px 5px);
 }
-.app-main-surface::after {
-  content: "";
+.poster-margin {
   pointer-events: none;
   position: fixed;
-  inset: auto 0 6svh auto;
-  width: clamp(6px, 1.05vw, 16px);
-  height: min(20svh, 10rem);
+  inset: auto 0 8svh auto;
+  width: clamp(1rem, 2.25vw, 1.875rem);
+  height: clamp(6rem, 25svh, 14rem);
+  overflow: clip;
+}
+.poster-margin::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform-origin: right;
   background:
-    radial-gradient(circle at 100% 50%, var(--seal) 0 43%, transparent 44%) 0 100% / 100% 20%
+    repeating-linear-gradient(var(--poster-ink) 0 1px, transparent 1px 7px) right / 44% 100%
     no-repeat,
-    repeating-linear-gradient(0deg, var(--foreground) 0 1px, transparent 1px 6px) 0 0 / 100% 75%
+    repeating-linear-gradient(var(--poster-blue) 0 2px, transparent 2px 35px) right / 82% 100%
     no-repeat;
 }
-@media (max-width: 64rem) {
-  .app-main-surface::after {
-    display: none;
+.poster-marker {
+  position: absolute;
+  inset: 0;
+}
+.poster-marker::before,
+.poster-marker::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  translate: 0 -50%;
+}
+.poster-marker::before {
+  width: 125%;
+  aspect-ratio: 1;
+  translate: 50% -50%;
+  border-radius: 50%;
+  background: var(--poster-red);
+}
+.poster-marker::after {
+  width: 100%;
+  height: 0.4rem;
+  transform-origin: right;
+  background: var(--poster-ink);
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .poster-margin::before {
+    scale: calc(0.95 + var(--aim-x, 0) * 0.44) 1;
+    transition: scale 0.4s var(--interaction-ease-standard);
+  }
+  .poster-marker {
+    translate: 0 calc(var(--aim-y, 0) * 66%);
+    transition: translate 0.4s var(--interaction-ease-standard);
+    animation: margin-drift 12s ease-in-out infinite alternate;
+  }
+  .poster-marker::after {
+    rotate: calc(var(--aim-x, 0) * 64deg - 8deg);
+    transition: rotate 0.4s var(--interaction-ease-standard);
+  }
+}
+@keyframes margin-drift {
+  from {
+    transform: translateY(-6%);
+  }
+  to {
+    transform: translateY(6%);
+  }
+}
+@media (width < 40rem) {
+  .poster-margin {
+    width: 0.5625rem;
+    height: min(16svh, 7rem);
   }
 }
 @media (max-width: 40rem) {

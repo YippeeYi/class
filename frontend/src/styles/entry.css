@@ -75,6 +75,16 @@
     currentColor 56%
   );
 }
+@media (prefers-reduced-motion: no-preference) {
+  .entry-hand {
+    rotate: calc(var(--aim-x, 0) * 18deg + var(--aim-y, 0) * 13deg);
+    transition: rotate 0.4s var(--interaction-ease-standard);
+  }
+  .entry-hand::before {
+    transform-origin: left center;
+    animation: poster-hand 12s ease-in-out infinite alternate;
+  }
+}
 
 .entry-form h1 {
   font-size: clamp(1.75rem, 3vw, 2.75rem);

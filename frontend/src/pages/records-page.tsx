@@ -13,6 +13,7 @@ import {
 } from '@/components/archive/record-filters'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
+import { drawChapterRule } from '@/components/layout/poster-travel'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardTitle } from '@/components/ui/card'
@@ -226,24 +227,9 @@ export function RecordsPage() {
     // Switching to all chapters can keep the same first record. Only move the rule.
     const selected = pendingChapter.current
     pendingChapter.current = null
-    if (
-      selected !== criteria.chapter ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      return
-    // The track clips the shaft as it moves, keeping the tip at its full size.
-    const arrows = Array.from(document.querySelectorAll<HTMLElement>('.poster-track .ink-arrow'))
-      .filter((arrow) => arrow.getClientRects().length)
-      .map((arrow) =>
-        arrow.animate([{ translate: 'calc(-100% + 0.94em)' }, { translate: '0' }], {
-          id: 'record-chapter-rule',
-          duration: 420,
-          easing: 'cubic-bezier(.65,0,.22,1)',
-        }),
-      )
-    return () => {
-      for (const arrow of arrows) arrow.cancel()
-    }
+    if (selected !== criteria.chapter) return
+    const rule = document.querySelector<HTMLElement>('.poster-rule')
+    if (rule) return drawChapterRule(rule)
   }, [criteria.chapter])
   const [pageKey, setPageKey] = useState('')
   const suppressNextLocationJump = useRef(false)

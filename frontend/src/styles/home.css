@@ -48,6 +48,15 @@ body:has(.guide-cover) {
   inset: 0;
   pointer-events: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .guide-masthead {
+    --drift: calc(var(--aim-x, 0) * 18deg + var(--aim-y, 0) * 13deg);
+  }
+  .poster-dial {
+    transform: rotate(calc(var(--drift, 0deg) * -0.28));
+    transition: transform 0.4s var(--interaction-ease-standard);
+  }
+}
 .guide-brand {
   position: absolute;
   left: 2%;

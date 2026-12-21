@@ -74,9 +74,11 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAuth } from '@/features/auth/auth-context'
+import { usePosterPointer } from '@/hooks/use-poster-pointer'
 import { normalizeAppPathname } from '@/lib/app-route'
 import { NAVIGATION_PAGE_NAMES, pageNameForPath } from '@/lib/page-title'
 import { completeRecordJump, isRecordJumpActive } from '@/lib/record-navigation'
+import { recordChapter } from '@/lib/record-stream'
 import { preloadRoute } from '@/lib/route-preload'
 import { cn } from '@/lib/utils'
 import { revealSelectedItem } from '@/lib/viewport-scroll'
@@ -377,6 +379,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
   const location = useLocation()
   const pathname = normalizeAppPathname(location.pathname)
   const { onNavigate, returning, returnRef } = usePosterTravel(pathname)
+  const { ornament, events } = usePosterPointer()
   const isViewportLocked = viewportLockedPaths.has(pathname)
   const isWideContent = wideContentPaths.has(pathname)
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
@@ -482,6 +485,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
     <PageHeaderProvider registerTitle={registerTitle}>
       <TooltipProvider>
         <SidebarProvider
+          {...events}
           onClickCapture={onNavigate}
           style={{ '--sidebar-width': 'clamp(12rem, 17vw, 15rem)' } as CSSProperties}
           className="min-w-0 max-w-full"
@@ -514,7 +518,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                 aria-hidden="true"
                 data-chapter={
                   pathname === '/records'
-                    ? new URLSearchParams(location.search).get('chapter') || 'all'
+                    ? recordChapter(new URLSearchParams(location.search).get('chapter')) || 'all'
                     : undefined
                 }
               >
@@ -589,6 +593,9 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                 </Button>
               )}
             </header>
+            <span className="poster-margin" ref={ornament} aria-hidden="true">
+              <span className="poster-marker" />
+            </span>
             <div
               id="page-content"
               tabIndex={-1}

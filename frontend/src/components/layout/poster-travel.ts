@@ -1,8 +1,36 @@
 import { type MouseEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router'
-import { isRecordJumpActive } from '@/lib/record-navigation'
+import { hasPendingRecordChapter, isRecordJumpActive } from '@/lib/record-navigation'
 
 const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const coverSlideDuration = 320
+
+export function drawChapterRule(rule: HTMLElement, delay = 0) {
+  if (reduce()) return
+  // A tab press can interrupt the entrance before the cover has cleared.
+  const arrows = rule.querySelectorAll<HTMLElement>('.poster-track .ink-arrow')
+  const motions: Animation[] = []
+  for (const arrow of arrows) {
+    for (const motion of arrow.getAnimations()) {
+      if (motion.id === 'record-chapter-rule') motion.cancel()
+    }
+    if (!arrow.getClientRects().length) continue
+    // The track clips the shaft while the arrowhead keeps its full size.
+    motions.push(
+      arrow.animate([{ translate: 'calc(-100% + 0.94em)' }, { translate: '0' }], {
+        id: 'record-chapter-rule',
+        duration: 420,
+        delay,
+        fill: 'backwards',
+        easing: 'cubic-bezier(.65,0,.22,1)',
+      }),
+    )
+  }
+  return () => {
+    for (const motion of motions) motion.cancel()
+  }
+}
+
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const ease = (t: number) => {
   const p = Math.max(0, Math.min(1, t))
@@ -16,13 +44,13 @@ function captureCover(link: HTMLElement) {
   const sheet = art.cloneNode(true) as HTMLElement
   sheet.inert = true
   sheet.setAttribute('aria-hidden', 'true')
-  for (const part of ['.poster-hand', '.poster-hand span']) {
-    const needle = art.querySelector<HTMLElement>(part)
+  for (const part of ['.poster-dial', '.poster-hand', '.poster-hand span']) {
+    const original = art.querySelector<HTMLElement>(part)
     const copy = sheet.querySelector<HTMLElement>(part)
-    if (needle && copy) {
+    if (original && copy) {
       copy.style.animation = 'none'
       copy.style.transition = 'none'
-      copy.style.transform = getComputedStyle(needle).transform
+      copy.style.transform = getComputedStyle(original).transform
     }
   }
   const arrow = link.querySelector<HTMLElement>('.ink-arrow')
@@ -48,7 +76,7 @@ function openCover(source: NonNullable<ReturnType<typeof captureCover>>, rule: H
     const slide = flight.animate(
       [{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }],
       {
-        duration: 320,
+        duration: coverSlideDuration,
         easing: 'cubic-bezier(.65,0,.22,1)',
       },
     )
@@ -162,9 +190,19 @@ export function usePosterTravel(pathname: string) {
     pending.current = undefined
     if (reduce() || pathname === '/') return
     const rule = document.querySelector<HTMLElement>('.poster-rule')
-    if (source && rule && from === '/') {
-      cancel.current = openCover(source, rule)
-    } else if (!location.hash && !isRecordJumpActive()) {
+    const openingCover = source && rule && from === '/'
+    const locating = location.hash || isRecordJumpActive()
+    const stopRule =
+      rule?.dataset.chapter === 'all' && !locating && !hasPendingRecordChapter()
+        ? drawChapterRule(rule, openingCover ? coverSlideDuration : 0)
+        : undefined
+    if (openingCover) {
+      const closeCover = openCover(source, rule)
+      cancel.current = () => {
+        stopRule?.()
+        closeCover()
+      }
+    } else if (!locating) {
       const section = document.getElementById('page-content')
       const back = action === 'POP' || (from === '/person' && pathname === '/people')
       const slide = section?.animate(
@@ -172,6 +210,7 @@ export function usePosterTravel(pathname: string) {
         { id: 'page-entry', duration: 180, easing: 'cubic-bezier(.2,0,0,1)' },
       )
       cancel.current = () => {
+        stopRule?.()
         if (slide?.playState === 'running') slide.cancel()
       }
     }

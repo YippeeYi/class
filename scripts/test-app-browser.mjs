@@ -1085,6 +1085,28 @@ try {
     await reader.reload()
     await reader.locator('.guide-history').waitFor()
     assert.equal(await reader.locator('.guide-cover').count(), 0)
+    const aim = () => reader.locator('.poster-margin').evaluate(el => el.style.getPropertyValue('--aim-y'))
+    await reader.mouse.move(500, 100)
+    const top = await aim()
+    await reader.mouse.move(650, 550)
+    assert.ok(top && Number(await aim()) > Number(top), 'the margin follows pointer movement')
+    await reader.locator('.poster-rule').evaluate(rule => {
+      window.__chapterEntries = []
+      new MutationObserver(() => {
+        if (!rule.dataset.chapter) return
+        const draws = rule.getAnimations({ subtree: true }).filter(a => a.id === 'record-chapter-rule')
+        window.__chapterEntries.push([rule.dataset.chapter, draws.length, getComputedStyle(rule, '::after').content !== 'none'])
+      }).observe(rule, { attributes: true, attributeFilter: ['data-chapter'] })
+    })
+    await reader.locator('.guide-volume[data-volume=main]').click()
+    await reader.getByRole('tab', { name: '正篇', selected: true }).waitFor()
+    await reader.locator('.app-sidebar-navigation a[href$="/guide"]').click()
+    await reader.locator('.guide-history').waitFor()
+    await reader.locator('.app-sidebar-navigation a[href$="/records"]').click()
+    await reader.getByRole('tab', { name: '全部篇章', selected: true }).waitFor()
+    assert.deepEqual(await reader.evaluate(() => window.__chapterEntries), [
+      ['main', 0, false], ['all', 2, true],
+    ], 'only the default records entrance draws two arrows around the center mark')
     await direct.close()
   }
   {
