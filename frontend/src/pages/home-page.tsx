@@ -36,14 +36,20 @@ const tips = [
 
 type HomePhase = 'cover' | 'entering' | 'guide'
 
-export function HomePage() {
+export function HomePage({
+  entered = false,
+  setEntered,
+}: {
+  entered?: boolean
+  setEntered?: (entered: boolean) => void
+}) {
   const resource = useArchive()
   const navigate = useNavigate()
   const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * tips.length))
   const [tipSwitching, setTipSwitching] = useState(false)
   const [historyDraw] = useState(() => Math.random())
   const [historyRecordId, setHistoryRecordId] = useState<string | null>(null)
-  const [phase, setPhase] = useState<HomePhase>('cover')
+  const [phase, setPhase] = useState<HomePhase>(entered ? 'guide' : 'cover')
   const coverOpen = phase !== 'guide'
   const coverRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -52,14 +58,17 @@ export function HomePage() {
 
   useEffect(() => {
     const resetScroll = () => window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-    resetScroll()
+    if (!entered) resetScroll()
     window.addEventListener('pageshow', resetScroll)
     return () => window.removeEventListener('pageshow', resetScroll)
-  }, [])
+  }, [entered])
 
   useLayoutEffect(() => {
     if (!coverOpen) {
-      contentRef.current?.focus({ preventScroll: true })
+      if (!entered) {
+        contentRef.current?.focus({ preventScroll: true })
+        setEntered?.(true)
+      }
       return
     }
     const cover = coverRef.current
@@ -190,7 +199,7 @@ export function HomePage() {
       body.style.overflow = previous.bodyOverflow
       body.style.overscrollBehavior = previous.overscroll
     }
-  }, [coverOpen])
+  }, [coverOpen, entered, setEntered])
 
   useEffect(() => {
     let switchTimer: number | undefined

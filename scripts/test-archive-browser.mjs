@@ -31,6 +31,7 @@ try {
     let valid=true
     let adminRole=admin
     let hiddenReads=0
+    let fullChecks=0
     let checks=0
     let videoRanges=0
     let pendingVerification
@@ -61,6 +62,7 @@ try {
           return send(expanded?'5':noContinuation?'4':testDatePrecision?'3':'1')
         }
         if(key==='get_class_full_version') {
+          fullChecks++
           if (pendingVerification) await pendingVerification.promise
           return send(valid&&adminRole?'2':null).catch(error=>{
             if (!req.failure()) throw error
@@ -257,10 +259,12 @@ try {
         await count(4)
         await page.evaluate(()=>{location.hash='record-2001-01-01-01.json'})
         await located(0)
+        const checksBeforeSearch=fullChecks
         if(width < 768) await page.getByRole('button',{name:'切换侧栏',exact:true}).click()
         await page.locator('a[href$="/search"]').last().click()
         // Search controls mount before the full-scope index is ready.
         await page.getByText('已索引 5 个条目，输入关键词开始搜索',{exact:true}).waitFor()
+        assert.equal(fullChecks,checksBeforeSearch,'navigating to search must not restart permission verification')
         await page.getByLabel('搜索档案').fill('受限续篇夹具')
         await page.getByText('受限续篇夹具',{exact:true}).first().waitFor()
         assert.ok(!new URL(page.url()).searchParams.has('q'), 'complete search terms stay out of browser history')

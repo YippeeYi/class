@@ -11,10 +11,12 @@ import {
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { useReadingPlaceholderTop } from '@/features/archive/archive-context'
 
 export function PageSkeleton({ rows = 4 }: { rows?: number }) {
   const placeholders = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
-  return (
+  const top = useReadingPlaceholderTop()
+  const skeleton = (
     <div
       className="grid divide-y rounded-lg bg-(--paper) px-5"
       role="status"
@@ -28,6 +30,12 @@ export function PageSkeleton({ rows = 4 }: { rows?: number }) {
           <Skeleton className="h-3 w-4/5 rounded-sm" />
         </div>
       ))}
+    </div>
+  )
+  if (top <= 0) return skeleton
+  return (
+    <div style={{ minHeight: `calc(100dvh - 4rem + ${top}px)` }}>
+      <div className="sticky top-16">{skeleton}</div>
     </div>
   )
 }

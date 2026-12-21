@@ -260,6 +260,12 @@
   :where(html, body, #root, body *)::-webkit-scrollbar-thumb:active {
     background-color: color-mix(in oklch, var(--foreground) 54%, var(--border));
   }
+  /* Keep shorter ordinary results visible at the retained reading offset. */
+  #page-content[data-reading-check] > :only-child {
+    position: sticky;
+    top: 4rem;
+  }
+
   html[data-viewport-locked="true"],
   body[data-viewport-locked="true"],
   html[data-viewport-locked="true"] #root {

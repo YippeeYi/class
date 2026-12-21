@@ -350,7 +350,7 @@ export function AppShell() {
     : sectionTitle?.label || pageNameForPath(location.pathname)
   const isHomePage = normalizeAppPathname(location.pathname) === '/'
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     if (isViewportLocked) {
       root.dataset.viewportLocked = 'true'

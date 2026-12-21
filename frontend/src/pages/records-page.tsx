@@ -322,14 +322,6 @@ export function RecordsPage() {
     [clearJumpHighlight],
   )
 
-  useLayoutEffect(() => {
-    // A scope recheck can remount this route before the verified records arrive.
-    if (initialJumpCaptured.current || (fullRequested && !hidden) || !recordsResource.data) return
-    initialJumpCaptured.current = true
-    const period = consumeRecordPeriod()
-    if (period && hidden) setCriteria(criteriaFromSearch(period))
-    queueLocationJump(consumeRecordJump(), location.hash)
-  }, [fullRequested, hidden, location.hash, recordsResource.data, queueLocationJump])
   useEffect(() => {
     const nextView = hidden && params.get('view') === 'written' ? 'written' : 'list'
     setView((current) => (current === nextView ? current : nextView))
@@ -474,7 +466,7 @@ export function RecordsPage() {
     },
     [visiblePages],
   )
-  useReadingPosition(
+  const returning = useReadingPosition(
     { criteria, pageKey, view },
     Boolean(streamData) && (view !== 'written' || Boolean(written.data)),
     (saved) => {
@@ -483,6 +475,35 @@ export function RecordsPage() {
       setView(hidden ? saved.view : 'list')
     },
   )
+  useLayoutEffect(() => {
+    // A scope recheck can remount this route before the verified records arrive.
+    if (initialJumpCaptured.current || (fullRequested && !hidden) || !recordsResource.data) return
+    initialJumpCaptured.current = true
+    const period = consumeRecordPeriod()
+    if (period && hidden) setCriteria(criteriaFromSearch(period))
+    const captured = consumeRecordJump()
+    // The popstate guard temporarily removed the old fragment. A reader may
+    // have scrolled away from that target before leaving this history entry.
+    if (
+      returning &&
+      captured &&
+      !captured.originHref &&
+      records.some((record) => recordAnchor(record) === captured.targetAnchorId)
+    ) {
+      replaceRecordJumpHash(captured.targetAnchorId)
+      completeRecordJump()
+      return
+    }
+    queueLocationJump(captured, location.hash)
+  }, [
+    fullRequested,
+    hidden,
+    location.hash,
+    recordsResource.data,
+    queueLocationJump,
+    returning,
+    records,
+  ])
   const recordNavigation = useRef({
     view,
     pageKey,

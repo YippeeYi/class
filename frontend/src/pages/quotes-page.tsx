@@ -1,5 +1,5 @@
 import { ArrowUpRight, Quote as QuoteIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -44,7 +44,7 @@ export function QuotesPage() {
   const anchor = hash.startsWith('#quote-') ? hash.slice(1) : ''
   const restoredAnchor = useRef(returning ? anchor : '')
   const quoteAvailable = Boolean(anchor && quotes.some((quote) => `quote-${quote.id}` === anchor))
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (anchor === restoredAnchor.current) return
     restoredAnchor.current = ''
     if (!quoteAvailable) return

@@ -1,9 +1,11 @@
-import { lazy, type ReactElement, Suspense, useEffect } from 'react'
-import { Route, Routes, useLocation } from 'react-router'
+import { lazy, type ReactElement, Suspense, useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Outlet, Route, Routes, useLocation } from 'react-router'
+import { PageSkeleton } from '@/components/archive/async-state'
 import { AppShell } from '@/components/layout/app-shell'
 import { BackgroundRoot } from '@/components/layout/background-root'
 import { Spinner } from '@/components/ui/spinner'
-import { ArchiveProvider, useArchiveSnapshot } from '@/features/archive/archive-context'
+import { ArchiveProvider, useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { AccessChecking, AccessGate } from '@/features/auth/access-gate'
 import { useAuth } from '@/features/auth/auth-context'
 import { DataUpdateMonitor } from '@/features/data/data-update-monitor'
@@ -97,40 +99,81 @@ function ProtectedApp(): ReactElement {
   return (
     <AccessGate>
       <DataUpdateMonitor />
-      <ArchiveProvider key={token}>
-        <HomeInitializationGate>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<HomePage />} />
-              <Route path="records" element={<RecordsPage />} />
-              <Route path="people" element={<PeoplePage />} />
-              <Route path="person" element={<PersonPage />} />
-              <Route path="quotes" element={<QuotesPage />} />
-              <Route path="timeline" element={<TimelinePage />} />
-              <Route path="search" element={<SearchPage />} />
-              <Route path="quiz" element={<QuizPage />} />
-              <Route path="materials" element={<MaterialsPage />} />
-              <Route path="map" element={<MealMapPage />} />
-              <Route path="qb" element={<QbPage />} />
-              <Route path="backgrounds" element={<BackgroundsPage />} />
-              <Route path="credits" element={<CreditsPage />} />
-            </Route>
-          </Routes>
-        </HomeInitializationGate>
-      </ArchiveProvider>
+      <ArchiveRoutes key={token} />
     </AccessGate>
   )
 }
 
-function HomeInitializationGate({ children }: { children: ReactElement }): ReactElement {
-  const location = useLocation()
-  const archive = useArchiveSnapshot()
-  const isHome = normalizeAppPathname(location.pathname) === '/'
+function ArchiveRoutes() {
+  // Only remember the cover for this visit. The archive itself must still
+  // unmount on each change of permission, including a background recheck.
+  const { pathname } = useLocation()
+  const [entered, setEntered] = useState(false)
+  useLayoutEffect(() => {
+    if (normalizeAppPathname(pathname) !== '/') setEntered(false)
+  }, [pathname])
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route
+          element={
+            <ArchiveProvider>
+              <Outlet />
+            </ArchiveProvider>
+          }
+        >
+          <Route
+            index
+            element={<HomeInitializationGate entered={entered} setEntered={setEntered} />}
+          />
+          <Route path="records" element={<RecordsPage />} />
+          <Route path="people" element={<PeoplePage />} />
+          <Route path="person" element={<PersonPage />} />
+          <Route path="quotes" element={<QuotesPage />} />
+          <Route path="timeline" element={<TimelinePage />} />
+          <Route path="search" element={<SearchPage />} />
+          <Route path="quiz" element={<QuizPage />} />
+          <Route path="materials" element={<MaterialsPage />} />
+          <Route path="map" element={<MealMapPage />} />
+          <Route path="qb" element={<QbPage />} />
+          <Route path="backgrounds" element={<BackgroundsPage />} />
+          <Route path="credits" element={<CreditsPage />} />
+        </Route>
+      </Route>
+    </Routes>
+  )
+}
 
-  useEffect(() => {
-    if (isHome) void archive.ensure()
-  }, [archive.ensure, isHome])
+function HomeInitializationGate({
+  entered,
+  setEntered,
+}: {
+  entered: boolean
+  setEntered: (entered: boolean) => void
+}): ReactElement {
+  const archive = useArchive()
+  const loading = !archive.data && !archive.error
+  useReadingPosition(null, entered && !loading, () => undefined)
+  // Keep the navigation behind the same full-screen gate as the cover.
+  useLayoutEffect(() => {
+    const root = document.getElementById('root')
+    if (entered || !loading || !root) return
+    const inert = root.inert
+    root.inert = true
+    return () => {
+      root.inert = inert
+    }
+  }, [entered, loading])
 
-  if (isHome && !archive.data && !archive.error) return <AccessChecking />
-  return children
+  if (entered && loading) return <PageSkeleton />
+  return loading ? (
+    createPortal(
+      <div className="fixed inset-0 z-50">
+        <AccessChecking />
+      </div>,
+      document.body,
+    )
+  ) : (
+    <HomePage entered={entered} setEntered={setEntered} />
+  )
 }

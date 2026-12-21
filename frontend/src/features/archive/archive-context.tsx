@@ -42,9 +42,13 @@ export function ArchiveProvider({ children }: { children: ReactNode }) {
 
 function SessionArchive({ children }: { children: ReactNode }) {
   const location = useLocation()
-  const currentRoute = useRef(location)
-  currentRoute.current = location
   const navigate = useNavigate()
+  // BrowserRouter's navigate function changes with the route. Navigation must
+  // not restart the permission check or clear the current reader.
+  const currentRoute = useRef({ location, navigate })
+  useLayoutEffect(() => {
+    currentRoute.current = { location, navigate }
+  }, [location, navigate])
   const [recordOrder, setRecordOrder] = useState<'ascending' | 'descending'>('descending')
   const [fullRequested, setFullRequested] = useState(false)
   const requestedScope = useRef(false)
@@ -66,7 +70,8 @@ function SessionArchive({ children }: { children: ReactNode }) {
       window.dispatchEvent(new Event('classrecordcacheclearing'))
       clearDataCache()
       setRecordNavigationScope(value)
-      const { pathname, search, hash } = currentRoute.current
+      const { location, navigate } = currentRoute.current
+      const { pathname, search, hash } = location
       if (!value && hash.startsWith('#record-')) {
         navigate({ pathname, search, hash: '' }, { replace: true })
       }
@@ -74,7 +79,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
       setPermission(value ? 'checking' : 'ordinary')
       setFullRequested(value)
     },
-    [navigate, positions],
+    [positions],
   )
   useEffect(() => {
     if (!fullRequested) return
@@ -267,19 +272,52 @@ export function useArchiveSnapshot() {
 
 // Keep visits in this tab only. A pending permission check cannot read or
 // overwrite the verified reader's positions, and changing scope clears them.
+function useReadingEntry() {
+  const { positions, full, fullRequested } = useArchiveSnapshot()
+  const { key, pathname } = useLocation()
+  const checking = fullRequested && !full
+  const [visit] = useState(() => {
+    const saved = checking ? undefined : positions.get(pathname)?.find((entry) => entry.key === key)
+    return { key, saved, top: checking ? window.scrollY : saved?.scrollY || 0 }
+  })
+  const top = visit.key === key ? visit.top : 0
+  return { checking, saved: visit.saved, positions, key, pathname, top }
+}
+
+// A short loading state must not clamp the document back to the top during a
+// recheck. Only the current viewport offset is available to the ordinary reader.
+export function useReadingPlaceholderTop() {
+  const { top } = useReadingEntry()
+  useLayoutEffect(() => {
+    // WebKit can reset the offset when removing a focused field or an image
+    // before its replacement has mounted. Align the placeholder before paint.
+    if (top > 0) window.scrollTo({ top, behavior: 'instant' })
+  }, [top])
+  return top
+}
+
 export function useReadingPosition<T>(
   state: T,
   ready: boolean,
   restore: (saved: T) => void,
   historyDepth = 1,
 ) {
-  const { positions, full, fullRequested } = useArchiveSnapshot()
-  const { key, pathname } = useLocation()
-  const checking = fullRequested && !full
-  const [saved] = useState(() =>
-    checking ? undefined : positions.get(pathname)?.find((entry) => entry.key === key),
-  )
+  const { checking, saved, positions, key, pathname, top } = useReadingEntry()
   const pending = useRef(saved)
+  // The ordinary results can be shorter than the verified page, even after
+  // the skeleton is gone. Reserve the current viewport until the check settles.
+  useLayoutEffect(() => {
+    if (!checking || top <= 0) return
+    const content = document.getElementById('page-content')
+    if (!content) return
+    const previous = content.style.minHeight
+    content.style.minHeight = `calc(100dvh - 4rem + ${top}px)`
+    content.dataset.readingCheck = ''
+    return () => {
+      content.style.minHeight = previous
+      delete content.dataset.readingCheck
+    }
+  }, [checking, top])
   // Measure the filtered DOM, after the restored controls have committed.
   const [restored, setRestored] = useState(!saved)
   // biome-ignore lint/correctness/useExhaustiveDependencies: only restore on entry, never on filter edits.
@@ -304,5 +342,6 @@ export function useReadingPosition<T>(
       entry.scrollY = window.scrollY
     }
   }, [checking, historyDepth, key, pathname, positions, ready, restored, state])
-  return Boolean(saved)
+  // Rechecking is not a fresh entry. Do not replay autofocus or anchor scrolling.
+  return checking || Boolean(saved)
 }
