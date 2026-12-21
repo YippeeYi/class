@@ -114,7 +114,7 @@ function openCover(source: NonNullable<ReturnType<typeof captureCover>>, rule: H
   const started = performance.now()
   const draw = (now: number) => {
     const t = (now - started) / 560
-    if (t >= 1 || !rule.isConnected || reduce()) {
+    if (!rule.isConnected || reduce()) {
       finish()
       return
     }
@@ -135,7 +135,8 @@ function openCover(source: NonNullable<ReturnType<typeof captureCover>>, rule: H
       ? `polygon(0 0, ${116 - edge}% 0, ${100 - edge}% 100%, 0 100%)`
       : `polygon(${edge - 16}% 0, 100% 0, 100% 100%, ${edge}% 100%)`
     gate.style.transform = `scale(${1 + ease(t / 0.64) * expansion})`
-    frame = requestAnimationFrame(draw)
+    // Paint the exact endpoints once, even when a slow frame crossed the deadline.
+    frame = requestAnimationFrame(t >= 1 ? finish : draw)
   }
   window.addEventListener('resize', finish)
   draw(started)
