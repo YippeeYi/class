@@ -1435,14 +1435,23 @@ try {
         await assertCoverPull(home)
       }
       await home.mouse.move(960, 500)
+      // Hold the first real exit before the round trips for the two inertia events.
+      await home.locator('.guide-cover').evaluate(cover => {
+        cover.addEventListener('wheel', () => {
+          cover.getAnimations().find(item => item.id === 'guide-cover-exit')?.pause()
+        }, { once: true })
+      })
       await home.mouse.wheel(0, 80)
-      await home.waitForFunction(() => document.querySelector('.guide-cover')?.dataset.state === 'leaving')
+      await home.waitForFunction(() => {
+        const cover = document.querySelector('.guide-cover')
+        return cover?.dataset.state === 'leaving' &&
+          cover.getAnimations().some(item => item.id === 'guide-cover-exit' && item.playState === 'paused')
+      })
       await home.mouse.wheel(0, 600)
       await home.mouse.wheel(0, -300)
       const exitState = await home.locator('.guide-cover').evaluate(element => {
         const exits = element.getAnimations().filter(item => item.id === 'guide-cover-exit')
         const [animation] = exits
-        animation.pause()
         const duration = animation.effect.getTiming().duration
         const samples = [0.2, 0.5, 0.85].map(progress => {
           animation.currentTime = duration * progress
