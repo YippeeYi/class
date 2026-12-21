@@ -410,23 +410,14 @@ try {
         await fit()
       }
       if (!admin) {
+        await page.evaluate(() => localStorage.setItem('classRecord:appearance:v1', JSON.stringify({ background:'cloud', theme:'midnight' })))
         await page.goto(sample.url + 'backgrounds')
-        const presets = page.getByRole('radiogroup',{name:'选择全站配色方案'})
-        const options = presets.locator('[data-theme-preset-option]')
-        await presets.getByRole('radio',{checked:true}).focus()
-        assert.equal(await options.count(),10)
-        for (const key of ['ArrowRight','ArrowLeft']) {
-          for (let index = 1; index <= 10; index++) {
-            await page.keyboard.press(key)
-            const target = options.nth((key === 'ArrowRight' ? index : 10-index) % 10)
-            await target.locator('[role="radio"][aria-checked="true"]').waitFor()
-            const { y, height } = await target.boundingBox()
-            assert.ok(y >= 63 && y + height <= 801, 'the full focused preset stays below the top bar and in view')
-          }
-        }
+        await page.waitForURL(url => url.href.replace(/\/$/, '') === sample.url.replace(/\/$/, ''))
+        await page.locator('.guide-cover').waitFor()
+        assert.equal(await page.locator('a[href$="/backgrounds"], [data-theme-preset-option]').count(), 0)
         await fit()
-        await page.locator('[data-theme-preset-option="midnight"]').click()
         await page.goto(sample.url + 'timeline?chapter=continuation')
+        await page.locator('[aria-label="篇章统计"]').scrollIntoViewIfNeeded()
         const ticks = page.locator('main .timeline-bars .recharts-cartesian-axis-tick-value')
         await ticks.first().waitFor()
         const axisColors = await ticks.evaluateAll(nodes => ({
@@ -434,7 +425,7 @@ try {
           colors:[...new Set(nodes.map(el => getComputedStyle(el).fill))],
           caption:getComputedStyle(document.querySelector('.timeline-totals')).color,
         }))
-        assert.equal(axisColors.dark,true)
+        assert.equal(axisColors.dark,false,'a retired palette never affects chart colors')
         assert.deepEqual(axisColors.colors,[axisColors.caption], 'both axes use the readable theme caption color')
       }
       await page.goto(sample.url + 'credits')
@@ -540,7 +531,7 @@ try {
   await outage.goto(sample.url + 'backgrounds')
   await outage.fill('#invite-code','DEMO')
   await outage.keyboard.press('Enter')
-  await outage.locator('[data-theme-preset-option]').first().waitFor()
+  await outage.locator('.guide-cover').waitFor()
   const validation = '**/rpc/refresh_invite_access'
   await outage.route(validation, route => route.fulfill({status:503, json:{message:'verification offline'}}))
   const destination = sample.url + 'records?chapter=continuation'
@@ -591,8 +582,8 @@ try {
   const manifest = pauseRequest(url => url.searchParams.get('asset')?.endsWith('/record-media-dimensions.txt'))
   try {
     await Promise.all([leaving.keyboard.press('Enter'), manifest.started, leaving.locator('[data-name]').first().waitFor()])
-    await leaving.goto(sample.url + 'backgrounds')
-    await leaving.locator('[data-theme-preset-option]').first().waitFor()
+    await leaving.goto(sample.url + 'credits')
+    await leaving.locator('main [data-slot="card"]').first().waitFor()
   } finally {
     manifest.release()
     await leaving.close()
@@ -659,7 +650,7 @@ try {
   }
   await quiz.close()
   assert.deepEqual(errors, [])
-  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, map, QB, appearance, credits, mobile quiz. Film:', sample.video)
+  console.log(engine.name(), 'sample preview passed: loopback only, three roles, auth, retry, date filters, people, restricted timeline, media, reading position, materials, map, QB, legacy style redirect, credits, mobile quiz. Film:', sample.video)
 } finally {
   await browser.close()
   sample.server.close()

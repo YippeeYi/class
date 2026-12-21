@@ -2,7 +2,6 @@ type RouteModuleLoader = () => Promise<unknown>
 
 export const routeModuleLoaders = {
   auth: () => import('@/pages/auth-page'),
-  backgrounds: () => import('@/pages/backgrounds-page'),
   credits: () => import('@/pages/credits-page'),
   materials: () => import('@/pages/materials-page'),
   qb: () => import('@/pages/qb-page'),
@@ -19,7 +18,6 @@ export const routeModuleLoaders = {
 
 const loadersByPath = new Map<string, RouteModuleLoader>([
   ['/auth', routeModuleLoaders.auth],
-  ['/backgrounds', routeModuleLoaders.backgrounds],
   ['/credits', routeModuleLoaders.credits],
   ['/materials', routeModuleLoaders.materials],
   ['/map', routeModuleLoaders.map],

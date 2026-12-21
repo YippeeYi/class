@@ -29,12 +29,60 @@ import { prepareRecordJump } from '@/lib/record-navigation'
 import { preloadRoute } from '@/lib/route-preload'
 import '@/styles/home.css'
 
-const tips = [
-  '图片均可点击查看大图。',
-  '人名可点击跳转至个人界面。',
-  '可以在风格页分别调整配色和背景。',
-  '看看注释吧！',
+const tips = ['图片均可点击查看大图。', '人名可点击跳转至个人界面。', '看看注释吧！']
+
+const chapters = [
+  { chapter: 'main', title: '正篇' },
+  { chapter: 'continuation', title: '续篇' },
 ]
+
+export function PosterSheet({ onEnter }: { onEnter?: () => void }) {
+  return (
+    <>
+      <div className="poster-sheet">
+        <div className="guide-masthead">
+          <div className="poster-dial" aria-hidden="true" />
+          <h1 className="guide-brand" data-guide-logo>
+            <ChronicleWordmark />
+          </h1>
+          <div className="poster-hand" aria-hidden="true">
+            <span />
+          </div>
+        </div>
+        <div className="poster-dots" aria-hidden="true" />
+        <div className="poster-steps" aria-hidden="true" />
+        {chapters.map(({ chapter, title }) => (
+          <Link
+            key={chapter}
+            className="poster-gate"
+            data-chapter={chapter}
+            to={`/records?chapter=${chapter}`}
+            onPointerDown={() => void preloadRoute('/records')}
+            onPointerEnter={() => void preloadRoute('/records')}
+            onFocus={() => void preloadRoute('/records')}
+          >
+            <span className="poster-caption">
+              {title}
+              <span className="poster-arrowbox" aria-hidden="true">
+                <span className="ink-arrow" />
+              </span>
+            </span>
+          </Link>
+        ))}
+        <Button
+          type="button"
+          variant="ghost"
+          className="guide-scroll-hint"
+          aria-label="向下滚动查看内容"
+          onClick={onEnter}
+        >
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </div>
+      <CoverNavigation active={Boolean(onEnter)} />
+    </>
+  )
+}
 
 type HomePhase = 'cover' | 'entering' | 'guide'
 
@@ -251,18 +299,11 @@ export function HomePage({
     filterProfanity(stripMarkup(value), hideProfanity).replace(/\s+/g, ' ').trim()
 
   const actionClassName = `guide-action ${interactiveSurfaceVariants({ kind: 'item' })}`
-  const volumes = [
-    {
-      chapter: 'main',
-      title: '正篇',
-      count: `${edition.visible.length - edition.continuation} 条`,
-    },
-    {
-      chapter: 'continuation',
-      title: '续篇',
-      count: edition.continuation ? `${edition.continuation} 条` : '待续',
-    },
-  ]
+  const volumes = chapters.map((chapter) => {
+    const main = chapter.chapter === 'main'
+    const count = main ? edition.visible.length - edition.continuation : edition.continuation
+    return { ...chapter, count: main || count ? `${count} 条` : '待续' }
+  })
   const openRandomRecord = () => {
     const record = edition.visible[Math.floor(Math.random() * edition.visible.length)]
     if (!record) return
@@ -280,50 +321,11 @@ export function HomePage({
             tabIndex={-1}
             aria-label="编日史封面，选择篇章或向下滚动进入导览"
           >
-            <div className="poster-sheet">
-              <div className="guide-masthead">
-                <div className="poster-dial" aria-hidden="true" />
-                <h1 className="guide-brand" data-guide-logo>
-                  <ChronicleWordmark />
-                </h1>
-                <div className="poster-hand" aria-hidden="true">
-                  <span />
-                </div>
-              </div>
-              <div className="poster-dots" aria-hidden="true" />
-              <div className="poster-steps" aria-hidden="true" />
-              {volumes.map(({ chapter, title }) => (
-                <Link
-                  key={chapter}
-                  className="poster-gate"
-                  data-chapter={chapter}
-                  to={`/records?chapter=${chapter}`}
-                  onPointerEnter={() => void preloadRoute('/records')}
-                  onFocus={() => void preloadRoute('/records')}
-                >
-                  <span className="poster-caption">
-                    {title}
-                    <span className="poster-arrowbox" aria-hidden="true">
-                      <span className="ink-arrow" />
-                    </span>
-                  </span>
-                </Link>
-              ))}
-              <Button
-                type="button"
-                variant="ghost"
-                className="guide-scroll-hint"
-                aria-label="向下滚动查看内容"
-                onClick={() => enterCoverRef.current()}
-              >
-                <ChevronDown aria-hidden="true" />
-              </Button>
-            </div>
-            <CoverNavigation />
+            <PosterSheet onEnter={() => enterCoverRef.current()} />
           </section>,
           document.body,
         )}
-      {phase !== 'cover' && (
+      {phase !== 'cover' && (archiveData || resource.error) && (
         <div className="guide-body" ref={contentRef} tabIndex={-1}>
           <h1 className="sr-only">编日史</h1>
           <div className="guide-content">

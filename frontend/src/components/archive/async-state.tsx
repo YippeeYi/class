@@ -18,7 +18,7 @@ export function PageSkeleton({ rows = 4 }: { rows?: number }) {
   const top = useReadingPlaceholderTop()
   const skeleton = (
     <div
-      className="grid divide-y rounded-lg bg-(--paper) px-5"
+      className="page-loading grid divide-y bg-(--paper) px-5"
       role="status"
       aria-label="正在加载"
       aria-busy="true"

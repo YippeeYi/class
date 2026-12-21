@@ -1,4 +1,4 @@
-import { type MouseEvent, useLayoutEffect, useRef } from 'react'
+import { type MouseEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router'
 import { isRecordJumpActive } from '@/lib/record-navigation'
 
@@ -46,7 +46,7 @@ function openCover(source: NonNullable<ReturnType<typeof captureCover>>, rule: H
     flight.append(sheet)
     document.body.append(flight)
     const slide = flight.animate(
-      [{ transform: 'translateX(0)' }, { transform: 'translateX(100%)' }],
+      [{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }],
       {
         duration: 320,
         easing: 'cubic-bezier(.65,0,.22,1)',
@@ -121,53 +121,65 @@ export function usePosterTravel(pathname: string) {
   const previous = useRef(pathname)
   const pending = useRef<ReturnType<typeof captureCover>>(undefined)
   const cancel = useRef<(() => void) | undefined>(undefined)
-  const returning = useRef<HTMLElement | null>(null)
+  const returnRef = useRef<HTMLDivElement>(null)
+  const [returnKey, setReturnKey] = useState<string | null>(null)
+  const returning = returnKey === location.key
+
+  // Move the artwork over the current page, then hand off to the interactive
+  // cover in one paint. No intermediate screen or copy of private content.
+  useLayoutEffect(() => {
+    if (returnKey === null) return
+    const sheet = returnRef.current
+    if (!sheet || !returning) {
+      setReturnKey(null)
+      return
+    }
+    const pull = sheet.animate(
+      [{ transform: 'translateY(-100%)' }, { transform: 'translateY(0)' }],
+      {
+        id: 'poster-return',
+        duration: 420,
+        easing: 'cubic-bezier(.65,0,.22,1)',
+        fill: 'both',
+      },
+    )
+    pull.onfinish = () => navigate('/')
+    return () => {
+      pull.onfinish = null
+      pull.cancel()
+    }
+  }, [returnKey, returning, navigate])
 
   useLayoutEffect(() => {
+    const from = previous.current
+    // A page may normalize its query string immediately after mounting.
+    // That update must not interrupt its in-flight motion.
+    if (from === pathname) return
     cancel.current?.()
     cancel.current = undefined
-    const from = previous.current
     previous.current = pathname
     const source = pending.current
     pending.current = undefined
-    const curtain = returning.current
-    returning.current = null
+    if (reduce() || pathname === '/') return
     const rule = document.querySelector<HTMLElement>('.poster-rule')
-    if (curtain) {
-      curtain.remove()
-    }
-    if (reduce()) return
     if (source && rule && from === '/') {
       cancel.current = openCover(source, rule)
-    } else if (pathname === '/' && (from !== '/' || curtain)) {
-      const cover = document.querySelector('.guide-cover')
-      const panels = cover?.querySelectorAll('.poster-sheet, .poster-tools')
-      const reveal = Array.from(panels ?? [], (panel) =>
-        panel.animate(
-          [
-            { transform: curtain ? 'translateX(100vw)' : 'translateX(16px)' },
-            { transform: 'translateX(0)' },
-          ],
-          { duration: curtain ? 320 : 200, easing: 'cubic-bezier(.2,.5,.33,1)' },
-        ),
-      )
-      cancel.current = () => {
-        for (const motion of reveal) motion.cancel()
-      }
-    } else if (from !== pathname && !location.hash && !isRecordJumpActive()) {
+    } else if (!location.hash && !isRecordJumpActive()) {
       const section = document.getElementById('page-content')
       const back = action === 'POP' || (from === '/person' && pathname === '/people')
       const slide = section?.animate(
-        [{ translate: back ? '16px 0' : '-16px 0' }, { translate: '0 0' }],
-        { duration: 200, easing: 'cubic-bezier(.2,0,0,1)' },
+        [{ translate: back ? '8px 0' : '-8px 0' }, { translate: '0 0' }],
+        { id: 'page-entry', duration: 180, easing: 'cubic-bezier(.2,0,0,1)' },
       )
-      cancel.current = () => slide?.cancel()
+      cancel.current = () => {
+        if (slide?.playState === 'running') slide.cancel()
+      }
     }
-  }, [pathname, location, action])
+  }, [pathname, location.hash, action])
 
   useLayoutEffect(() => () => cancel.current?.(), [])
 
-  return (event: MouseEvent) => {
+  const onNavigate = (event: MouseEvent) => {
     if (
       event.defaultPrevented ||
       event.button !== 0 ||
@@ -188,21 +200,10 @@ export function usePosterTravel(pathname: string) {
     }
     if (!event.target.closest('[data-cover-return]')) return
     event.preventDefault()
-    if (returning.current) return
+    if (returning) return
     cancel.current?.()
-    const curtain = document.createElement('div')
-    curtain.className = 'poster-curtain'
-    returning.current = curtain
-    document.body.append(curtain)
-    const close = curtain.animate(
-      [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }],
-      { duration: 200, easing: 'cubic-bezier(.45,0,.7,.55)', fill: 'forwards' },
-    )
-    close.onfinish = () => navigate('/')
-    cancel.current = () => {
-      close.onfinish = null
-      close.cancel()
-      curtain.remove()
-    }
+    setReturnKey(location.key)
   }
+
+  return { onNavigate, returning, returnRef }
 }

@@ -1,10 +1,11 @@
 import { RefreshCw } from 'lucide-react'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 
 import { ImageViewer } from '@/components/archive/image-viewer'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
+import { useVisible } from '@/hooks/use-visible'
 import type { MarkupNode } from '@/lib/markup'
 import {
   getImageDimensions,
@@ -55,31 +56,6 @@ function MediaFailure({
       </Button>
     </span>
   )
-}
-
-function useVisible<T extends HTMLElement>() {
-  const ref = useRef<T | null>(null)
-  const [visible, setVisible] = useState(false)
-  useEffect(() => {
-    const element = ref.current
-    if (!element || visible) return
-    if (!('IntersectionObserver' in window)) {
-      setVisible(true)
-      return
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setVisible(true)
-          observer.disconnect()
-        }
-      },
-      { rootMargin: '250px' },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [visible])
-  return { ref, visible }
 }
 
 function ImageMediaRenderer({ src }: { src: string }) {

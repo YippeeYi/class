@@ -13,8 +13,8 @@
 - token 通过 `x-class-record-access` 请求头发送。表 RLS、Storage policy 和签名 URL 都在服务端重新验证 token，修改浏览器本地数据不能生成权限。
 - 普通会话只能读取未隐藏档案；普通记录、箴言和补充均支持 `hidden`。管理员会话才可读取隐藏记录、全部书面页和隐藏题图。
 - 浏览器候选凭证采用 90 天闲置期限和 365 天绝对期限；每次恢复页面都要调用 `refresh_invite_access` 服务端复验；可见标签页每分钟、重新可见及跨标签页凭证变更时也会复验，过期或撤销后卸载受保护页面。
-- 前端不提交评论、收藏、表情、分享、答题结果、纠错或其他业务数据。仅访问凭证、缓存、外观偏好和全屏偏好保存在本机。
-- “移除访问权限”会清除凭证、外观和 Web Storage，并清理内存数据、签名 URL、IndexedDB、Cache Storage 和同源 Service Worker；下次访问需要新邀请码。
+- 前端不提交评论、收藏、表情、分享、答题结果、纠错或其他业务数据。仅访问凭证、缓存、内容偏好和全屏偏好保存在本机。
+- “移除访问权限”会清除凭证和 Web Storage，并清理内存数据、签名 URL、IndexedDB、Cache Storage 和同源 Service Worker；下次访问需要新邀请码。
 - 已签发的普通资源 URL 最长有效 600 秒；地图、全部书面页、`hidden/` 和 `images/quiz/` 等敏感资源最长 180 秒。
 
 更完整的威胁模型、撤销与管理员检查方式见 [访问权限安全模型](docs/access-security-model.md)。
@@ -34,7 +34,6 @@
 | `/quiz` | 答题。由记录、页补充、人物和名言实时生成选择、填空、判断题；支持题型/内容筛选、换题、即时判题和本次页面分数。 |
 | `/materials?id=...` | 资料阅读。URL 保存当前资料；目录与正文独立滚动，非法 ID 会回退到第一项并提示。 |
 | `/map` | 私有地图。固定比例占位、短时签名加载、有界自动重签和手动重试；可进入统一大图查看器。 |
-| `/backgrounds` | 风格设置。独立组合配色和背景，选择即时生效并持久化。 |
 | `/credits` | 致谢。展示分组成员、致谢正文和附件说明，支持统一正文标记。 |
 | `/404`、未知路径 | 公开 404，不挂载档案数据。受保护路由允许尾斜杠，但不会把未知子路径放入受保护应用。 |
 
@@ -108,16 +107,11 @@
 - 注解使用 shadcn HoverCard；正文插图直接显示缩略图，点击后使用统一大图查看器。
 - 大图查看器组合 shadcn Dialog、Tooltip 和 Button，支持 1×–8× 缩放、滚轮/双击/双指缩放、拖动、方向键移动、复位和焦点锁定；打开期间统一冻结 document 与页面内独立滚动容器，关闭时恢复原位置和样式。
 
-### 风格设置
+### 界面与内容偏好
 
-外观状态统一保存在 `classRecord:appearance:v1`：
-
-- 配色：随背景自动取色，加 5 套浅色预设（纸白、雾蓝、暖杏、柔苔、莓霜）和 4 套深色预设（夜墨、深海、松夜、极光）。
-- 背景：纸本、山、云；图片背景包含署名安全外链、预览 loading/error/retry 和代表色。
+全站统一使用纸色、墨色、朱红和群青。旧版 `/backgrounds` 地址会返回封面，浏览器中保存的旧配色和背景不再生效。
 
 内容偏好单独保存在 `classRecord:contentPreferences:v1`。主页“隐藏脏话”默认开启，只在解析完成的人类可读文本节点上动态替换为 `***`，不修改源 JSON，也不处理标记 ID、参数和资源路径。
-
-`public/theme-bootstrap.js` 会在 React 启动前恢复背景、配色、dark class 和已缓存 palette，避免首屏闪白。运行期换背景先解码，再通过固定双层背景淡入。
 
 ## 数据来源与数据流
 
@@ -141,7 +135,7 @@
 
 1. `AuthProvider` 从本机读取候选 token，并调用 `refresh_invite_access`。未通过前不挂载业务数据树。
 2. `ArchiveProvider` 按需并行加载记录和人物，再从记录派生名言；其中一类失败时保留已成功的数据，并向页面暴露部分失败。
-3. 页面专属数据在进入页面后再加载：书面页、资料、隐藏题、地图元数据、风格资源和致谢不会由主页全量预取。
+3. 页面专属数据在进入页面后再加载：书面页、资料、隐藏题、地图元数据和致谢不会由主页全量预取。
 4. `loadCached` 合并同授权范围、同 key 的在途请求。默认缓存层为内存 → 15 分钟 sessionStorage → IndexedDB（24 小时新鲜、最多 7 天 stale）→ 网络。
 5. 网络失败时只允许回退到同一授权范围内仍在 stale 窗口的数据。缓存 scope 包含授权时间，新的邀请码不会读取旧会话缓存。
 6. hidden 数据和管理员隐藏题不写入 sessionStorage/IndexedDB；签名 URL 也从不持久化。
@@ -169,7 +163,7 @@
 
 - `frontend/src/components/ui/` 是 shadcn CLI 生成的 Base UI / Nova 组件源码，按项目约定只读。业务修改不得直接编辑这里。
 - `components/archive/filter-toggle.tsx` 统一记录、人物、搜索和答题中的持久筛选：底层复用 shadcn Toggle，固定 outline variant、默认尺寸和 pressed/focus/disabled 契约。
-- `SegmentedTabsList` 统一记录模式、人物记录模式、统计指标和风格顶层分区；状态仍由 shadcn Tabs 管理，共享层只绘制选中移动反馈。
+- `SegmentedTabsList` 统一记录模式、人物记录模式和统计指标；状态仍由 shadcn Tabs 管理，共享层只绘制选中移动反馈。
 - `PageHeading` + `PageHeaderProvider` 统一页面标题与响应式顶栏操作；`AsyncState` 统一 loading、empty、error、retry。
 - `RecordCard`、`RecordFilters`、`ImageViewer`、`SelectionMotionLayer` 和 `interactiveSurfaceVariants` 分别统一记录、筛选、大图、选中动画与可点击业务表面。
 - Button、IconButton、Select、Dialog、AlertDialog、HoverCard、Tooltip、Input、RadioGroup、Sidebar、Card、Table、ScrollArea 等都组合 shadcn 组件；业务源码不再用原生 button/input/select 复制控件状态机。
@@ -180,11 +174,11 @@
 ```text
 .
 ├─ frontend/
-│  ├─ public/                    # 首屏脚本、Logo 与背景
+│  ├─ public/                    # 图标、应用清单与静态资源
 │  ├─ src/
 │  │  ├─ components/ui/          # 只读 shadcn Base UI 组件
 │  │  ├─ components/archive/     # 可复用档案业务组件
-│  │  ├─ components/layout/      # AppShell、页头、背景根层
+│  │  ├─ components/layout/      # AppShell、页头、封面转场
 │  │  ├─ features/auth/          # 邀请门禁与凭证生命周期
 │  │  ├─ features/archive/       # 全站档案数据 Context
 │  │  ├─ features/records/       # 书面页数据、映射与呈现

@@ -34,7 +34,7 @@ export function QbPage() {
         <>
           {!ready && (
             <div
-              className="absolute flex items-center gap-3 text-sm text-muted-foreground"
+              className="page-loading absolute flex items-center gap-3 text-sm text-muted-foreground"
               role="status"
             >
               <Spinner />

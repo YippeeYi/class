@@ -19,7 +19,6 @@ const notFound = await readFrontend('src/pages/not-found-page.tsx')
 const auth = await readFrontend('src/pages/auth-page.tsx')
 const materials = await readFrontend('src/pages/materials-page.tsx')
 const credits = await readFrontend('src/pages/credits-page.tsx')
-const backgroundsPage = await readFrontend('src/pages/backgrounds-page.tsx')
 const records = await readFrontend('src/pages/records-page.tsx')
 const recordJumpHighlight = await readFrontend('src/features/records/use-record-jump-highlight.ts')
 const writtenRecordPages = await readFrontend('src/features/records/written-record-pages.tsx')
@@ -40,8 +39,6 @@ const quoteNavigation = await readFrontend('src/lib/quote-navigation.ts')
 const recordIdentity = await readFrontend('src/lib/record-identity.ts')
 const routePreload = await readFrontend('src/lib/route-preload.ts')
 const pageTitle = await readFrontend('src/lib/page-title.ts')
-const themeBootstrap = await readFrontend('public/theme-bootstrap.js')
-const backgrounds = await readFrontend('src/components/layout/background-root.tsx')
 const styles = await readFrontend('src/styles/tailwind.css')
 const imageViewer = await readFrontend('src/components/archive/image-viewer.tsx')
 const recordCard = await readFrontend('src/components/archive/record-card.tsx')
@@ -90,17 +87,10 @@ assert.match(index, /base-uri 'none'/, 'the document CSP must block base URL inj
 const documentCsp = /http-equiv="Content-Security-Policy"[\s\S]*?content="([^"]+)"/.exec(index)?.[1]
 const mediaDirective = "media-src 'self' https://xyeftofxlxbpqctuuqup.supabase.co"
 assert.ok(documentCsp.split(';').map((value) => value.trim()).includes(mediaDirective), 'static hosts must permit signed video from the configured Supabase project')
-assert.match(index, /theme-bootstrap\.js/, 'the selected background must be restored before React starts')
+assert.doesNotMatch(index, /theme-bootstrap|classRecord:appearance:|backgroundPalette:/, 'first paint must ignore retired style preferences')
+assert.match(index, /<html[^>]*background-color: var\(--background, #fff0d3\)/, 'the browser must start with the paper color before CSS loads')
+assert.match(index, /<meta name="theme-color" content="#fff0d3"/, 'browser chrome and document paint must match')
 assert.doesNotMatch(index, /preload[^>]+logo-guide\.png/, 'non-guide routes must not preload the guide illustration')
-assert.match(index, /<script vite-ignore src="%BASE_URL%theme-bootstrap\.js"/, 'the synchronous theme bootstrap must bypass module bundling without a build warning')
-assert.match(themeBootstrap, /backgroundPalette:v1/, 'the first paint must reuse the cached background palette')
-assert.match(themeBootstrap, /classRecord:appearance:v1/, 'the first paint must restore the unified appearance preference')
-assert.match(themeBootstrap, /dataset\.themePreset/, 'the selected theme preset must be applied before React starts')
-assert.doesNotMatch(
-  themeBootstrap,
-  /rel = 'preload'|\.webp/,
-  'the synchronous bootstrap must paint only the thumbnail and leave original loading to React',
-)
 assert.match(main, /BrowserRouter basename/, 'router basename must follow the Pages project path')
 assert.match(main, /<AppErrorBoundary>/, 'the application root must recover from render and lazy chunk errors')
 assert.match(errorBoundary, /getDerivedStateFromError/, 'the root error boundary must render a fallback')
@@ -133,22 +123,15 @@ assert.match(contentPreferences, /classRecord:contentPreferences:v1/, 'content p
 assert.match(contentPreferences, /hideProfanity: true/, 'profanity hiding must have an explicit safe default')
 assert.match(profanity, /PROFANITY_TERMS[\s\S]*PROFANITY_LATIN_TOKENS/, 'profanity terms must be maintained centrally')
 assert.match(profanity, /value\.replace\(profanityPattern, '\*\*\*'\)/, 'matched display text must use one reversible replacement')
-assert.match(backgrounds, /BASE_URL/, 'background assets must use the Vite base URL')
-assert.match(backgrounds, /extractPalette/, 'image backgrounds must update the theme palette')
-assert.match(backgrounds, /PALETTE_KEY/, 'derived background palettes must be cached')
-assert.equal(
-  (backgrounds.match(/fixed inset-0/g) || []).length,
-  3,
-  'the steady background, prior crossfade, and selected thumbnail fallback must be the only full-screen fixed layers',
-)
-assert.match(styles, /\.background-layer[\s\S]*contain: strict/, 'background paint must stay in a stable compositing layer')
+assert.match(styles, /--background: var\(--poster-paper\)/, 'the reading surface uses the poster paper color')
+assert.match(styles, /--foreground: var\(--poster-ink\)/, 'the reading surface uses the poster ink color')
 assert.doesNotMatch(shell, /backdrop-blur-xl/, 'the sticky app bar must not re-blur the full page during fast scrolling')
 assert.match(shell, /requestFullscreen/, 'the fullscreen control is missing')
 assert.match(shell, /classRecord:keepFullscreen/, 'fullscreen preference must survive document navigation')
 assert.match(shell, /href="#page-content"/, 'the skip-to-content link is missing')
 assert.match(shell, /setOpenMobile\(false\)/, 'mobile sidebar must close after navigation')
 assert.match(shell, /<SidebarMenuButton[\s\S]*isActive=\{isActive\}/, 'active navigation must use the shadcn SidebarMenuButton state API')
-assert.match(shell, /app-main-surface/, 'the selected background must remain visible through one shared surface')
+assert.match(shell, /app-main-surface/, 'archive pages must share one reading surface')
 assert.match(shell, /recordJumpOwnsScroll[\s\S]*isRecordJumpActive\(\)/, 'route resets must yield scroll ownership to measured record jumps')
 assert.match(shell, /<Breadcrumb/, 'brand and current-page title must share the application top bar')
 assert.match(shell, /const isHomePage = normalizeAppPathname\(location\.pathname\) === '\/'/, 'the root breadcrumb must use its homepage form')
@@ -252,71 +235,14 @@ assert.equal(
 )
 assert.match(materials, /flex h-full min-h-0 flex-col overflow-hidden/, 'materials must lock its outer viewport')
 assert.match(credits, /!hasContent/, 'credits must expose an explicit empty state')
-assert.match(backgroundsPage, /noopener noreferrer/, 'external background credits must open safely')
-assert.match(backgroundsPage, /<RadioGroup/, 'background choices must use a radio-group contract')
-assert.doesNotMatch(backgroundsPage, /hover:-translate-y/, 'background choices must not jump on hover')
-assert.doesNotMatch(styles, /\.appearance-choice:hover\s*\{[^}]*transform:/, 'appearance choice hover must preserve its exact control bounds')
-assert.match(styles, /\.appearance-choice:has\(\[data-slot="radio-group-item"\]:focus-visible\)[\s\S]*outline: 2px solid/, 'appearance choices must expose keyboard focus with a non-shadow boundary')
-assert.match(backgroundsPage, /ratio=\{4 \/ 3\}/, 'background cards must expose a substantial preview area')
-assert.match(backgroundsPage, /backdrop-blur-md/, 'background metadata must remain readable on a restrained translucent surface')
-assert.match(backgroundsPage, /data-background-swatch/, 'background palette swatches must be integrated with their metadata')
-assert.match(backgroundsPage, /data-theme-preset-option/, 'designed theme presets must expose compact visual previews')
-assert.match(backgroundsPage, /data-theme-mode-group/, 'light and dark presets must be visibly grouped')
-assert.match(backgroundsPage, /setThemePreset/, 'theme presets must use the shared appearance controller')
-assert.match(backgroundsPage, /title="风格"/, 'the appearance page must use its new user-facing name')
-assert.match(
-  shell,
-  /label: NAVIGATION_PAGE_NAMES\['\/backgrounds'\]/,
-  'global navigation must read the style-page name from the shared title map',
-)
-assert.match(pageTitle, /'\/backgrounds': '风格'/, 'the shared route map must expose the style page under its new name')
-assert.match(home, /可以在风格页分别调整配色和背景/, 'the homepage tip retains the current style-page name')
-assert.match(backgroundsPage, /value: 'palette'[\s\S]*value: 'background'/, 'palette and background must be the only style sections')
-assert.doesNotMatch(backgroundsPage, /value: 'box'|方框|data-box-style-id/, 'the removed box-style feature must not remain in the style page')
-assert.match(backgroundsPage, /<SegmentedTabsList[\s\S]{0,240}ariaLabel="风格设置分区"/, 'style section navigation must reuse the shadcn Tabs moving-selection composition')
-assert.doesNotMatch(backgroundsPage, /\{items\.length\}/, 'the style page must not display palette counts')
-assert.doesNotMatch(backgrounds, /BoxStyleId|setBoxStyle|box:/, 'removed box-style state must not remain in the appearance controller')
-assert.doesNotMatch(themeBootstrap, /dataset\.boxStyle/, 'removed box style must not restore during bootstrap')
+assert.doesNotMatch(pageTitle, /风格/, 'the retired style page must not be in the shared title map')
+assert.doesNotMatch(shell, /\/backgrounds|风格/, 'neither navigation menu may link to appearance settings')
+assert.doesNotMatch(home, /风格页/, 'the cover must not advertise removed controls')
+assert.doesNotMatch(routePreload, /backgrounds/, 'hover and focus must not request a retired page')
+assert.doesNotMatch(app, /BackgroundRoot|BackgroundsPage/, 'the shell must not mount an appearance controller or a style page')
+assert.doesNotMatch(styles, /data-theme-preset|appearance-choice|background-layer|data-background-visible/, 'only the fixed paper palette belongs in the shell')
 assert.doesNotMatch(recordIdentity, /#箴-|#补-/, 'paper text uses unnumbered source labels')
 assert.match(recordIdentity, /fileName: ''/, 'supplemental display records must not carry visible JSON file names')
-assert.match(backgroundsPage, /data-theme-preset-option="auto"[\s\S]*<Sparkles/, 'automatic palette must use one compact business control')
-assert.match(backgroundsPage, /id="theme-preset-auto" value="auto"/, 'automatic palette must participate in the shared accessible radio group')
-assert.doesNotMatch(backgroundsPage, /<ThemePresetOption[\s\S]*preset=\{themePresets\.find/, 'automatic palette must not return to a full preset card')
-assert.match(backgroundsPage, /group\/background-choice/, 'each background preview needs an isolated hover group')
-assert.doesNotMatch(backgroundsPage, /group-hover\/card:scale/, 'background image hover must not inherit the outer shadcn Card group')
-assert.match(backgroundsPage, /<Label[\s\S]*data-background-id=[\s\S]*appearance-choice group\/background-choice/, 'the visual background boundary must use the shadcn Label as its real hit target')
-assert.match(backgrounds, /swatch:/, 'each background must expose a representative palette swatch')
-assert.match(backgrounds, /APPEARANCE_KEY/, 'background and theme choices must persist as one appearance preference')
-assert.match(backgrounds, /paper[\s\S]*mist[\s\S]*apricot[\s\S]*sage[\s\S]*ink[\s\S]*midnight[\s\S]*pine/, 'appearance presets must cover distinct light and dark directions')
-assert.match(backgrounds, /mode: 'light'[\s\S]*mode: 'dark'/, 'each designed theme must declare its display mode')
-assert.match(themeBootstrap, /darkThemes/, 'all dark presets must restore dark component variants before React starts')
-assert.match(backgrounds, /if \(cached\) \{[\s\S]*applyPalette\(cached\)[\s\S]*return/, 'cached background palettes must skip repeated image sampling')
-assert.match(backgrounds, /mountain\.webp/, 'the mountain background must use the optimized WebP asset')
-assert.match(backgrounds, /cloud\.webp/, 'the cloud background must use the optimized WebP asset')
-assert.match(backgrounds, /mountain-preview\.jpg/, 'the mountain chooser must use a dedicated thumbnail')
-assert.match(backgrounds, /cloud-preview\.jpg/, 'the cloud chooser must use a dedicated thumbnail')
-assert.match(
-  backgroundsPage,
-  /<BackgroundPreview\s+src=\{item\.preview\}/,
-  'the chooser must never render each unselected original background',
-)
-assert.doesNotMatch(backgroundsPage, /src=\{item\.image\}/, 'originals must stay in the background renderer')
-assert.match(
-  backgrounds,
-  /setPendingPreview\(selected\.preview \? current : null\)[\s\S]*decodeBackground\(selected\.image, 'high'\)\.then/,
-  'a selected thumbnail must remain visible until its original has decoded',
-)
-assert.match(
-  backgrounds,
-  /key=\{`\$\{visible\}:\$\{visibleOriginalReady \? 'original' : 'preview'\}`\}/,
-  'the decoded original must crossfade over the retained thumbnail instead of replacing it in place',
-)
-assert.match(themeBootstrap, /mountain-preview\.jpg/, 'the first paint must use the dedicated background thumbnail')
-assert.match(
-  backgrounds,
-  /extractPalette\(visibleBackground\.preview \|\| visibleBackground\.image\)/,
-  'automatic palette extraction must prefer the already-small background thumbnail',
-)
 assert.match(styles, /@import "@fontsource-variable\/geist"/, 'the interface must use the installed compressed variable-font package')
 assert.doesNotMatch(styles, /Google Sans Flex|GoogleSansFlex/, 'the obsolete multi-megabyte public font must not be requested')
 assert.equal(
@@ -326,17 +252,11 @@ assert.equal(
   false,
   'the obsolete uncompressed font must not inflate the release artifact',
 )
-assert.equal(await existsFrontend('public/images/backgrounds/mountain.webp'), true)
-assert.equal(await existsFrontend('public/images/backgrounds/cloud.webp'), true)
-assert.equal(await existsFrontend('public/images/backgrounds/mountain-preview.jpg'), true)
-assert.equal(await existsFrontend('public/images/backgrounds/cloud-preview.jpg'), true)
 assert.doesNotMatch(home, /(?:campus|main-volume|next-volume)\.webp/, 'the geometric cover needs no photographic assets')
 for (const asset of ['favicon.svg', 'favicon.ico', 'chronicle.webmanifest', 'apple-touch-icon.png']) {
   assert.ok(index.includes(`href="%BASE_URL%${asset}"`), asset)
   assert.ok(await existsFrontend(`public/${asset}`), asset)
 }
-assert.equal(await existsFrontend('public/images/backgrounds/mountain.jpg'), false)
-assert.equal(await existsFrontend('public/images/backgrounds/cloud.jpg'), false)
 assert.match(records, /criteriaFromSearch\(params\)/, 'record filters must restore from URL changes')
 assert.match(records, /function recordsSearch[\s\S]*replaceRouteState/, 'record view and filters must commit through one URL-state boundary')
 assert.doesNotMatch(writtenRecordPages, /value=\{String\(safeIndex\)\}/, 'the written page selector must not expose a zero-based index')
@@ -365,7 +285,7 @@ assert.match(recordCard, /record-surface/, 'record cards must expose one busines
 assert.match(recordJumpHighlight, /target\.dataset\.recordJumpHighlight = 'true'/, 'record highlights must publish their semantic state')
 assert.match(records, /beginJumpHighlight\(target\)[\s\S]*scrollTargetIntoView/, 'record location must publish its semantic highlight before the target starts moving')
 assert.doesNotMatch(recordJumpHighlight, /target\.classList\.add\('ring-2'/, 'record highlights must not rely on a box-shadow ring')
-assert.match(styles, /\.record-surface \{[\s\S]*--record-rest-border: var\(--border\)[\s\S]*border: 1px solid var\(--record-rest-border\)/, 'written records need one stable box-model boundary in every palette')
+assert.match(styles, /\.record-surface \{[\s\S]*--record-rest-border: var\(--rule\)[\s\S]*border: 0 solid var\(--record-rest-border\)/, 'the jump tint must reach the wedge without a full-width rule')
 assert.match(styles, /data-record-jump-highlight="true"[\s\S]*border-color:[\s\S]*background-color:[\s\S]*box-shadow: none;/, 'record jump feedback must use an in-box border and surface tint that cannot be clipped by a scrolling ancestor')
 assert.match(records, /const dismissJumpPanel[\s\S]*fadeJumpHighlight\(target\)/, 'dismissing record jump actions must fade the target highlight')
 assert.match(records, /onStay=\{\(\) => dismissJumpPanel\(jumpPanel\.targetAnchorId, true\)\}/, 'staying at the target must dismiss the attached actions')
@@ -527,7 +447,7 @@ assert.match(
 )
 assert.doesNotMatch(quiz, /<Alert className="quiz-result-feedback"/, 'quiz feedback must not add a nested result card')
 assert.doesNotMatch(quiz, /result === 'correct' && 'text-\[oklch/, 'quiz feedback must not hard-code a light-theme success color')
-assert.match(styles, /\.dark \.quiz-question-card[\s\S]*--quiz-type-ink:[\s\S]*--quiz-success-foreground:[\s\S]*--quiz-error-foreground:/, 'dark quiz surfaces and state text need dedicated semantic contrast tokens')
+assert.match(styles, /\.quiz-question-card[\s\S]*--quiz-type-ink:[\s\S]*--quiz-success-foreground:[\s\S]*--quiz-error-foreground:/, 'quiz surfaces and state text need dedicated semantic contrast tokens')
 assert.match(styles, /--quiz-option-surface:[\s\S]*--quiz-option-disabled-foreground:/, 'quiz options need shared readable surface and foreground tokens')
 assert.match(styles, /\.quiz-option:not\(:disabled\):hover[\s\S]*\.quiz-option:not\(:disabled\):active[\s\S]*aria-pressed="true"/, 'quiz default, hover, pressed and selected states must use the shared semantic option system')
 assert.doesNotMatch(styles, /\.quiz-option:not\(:disabled\):hover\s*\{[^}]*transform:/, 'quiz option hover must not lift or move the control')
@@ -598,9 +518,11 @@ assert.match(markupContent, /whitespace-normal break-words/, 'shadcn table cells
 assert.match(markupContent, /function tableGeometry[\s\S]*visibleTextUnits/, 'markup table widths must account for their actual visible cell content')
 assert.match(markupContent, /<colgroup>[\s\S]*geometry\.columns/, 'markup tables must apply balanced content-aware column widths')
 assert.match(styles, /\.record-markup \{[\s\S]*contain: inline-size/, 'long table content must not enlarge an ancestor grid track')
-assert.match(styles, /\.app-main-surface \{[\s\S]*color-mix\(in oklch, var\(--background\) 68%, transparent\)/, 'the application surface must reveal the selected fixed background')
-assert.match(styles, /\.app-sidebar\[data-slot="sidebar-container"\][\s\S]*backdrop-filter: blur/, 'the desktop sidebar container must own one restrained translucent surface without relocating the rail')
-assert.match(shell, /<Sidebar collapsible="icon" className="app-sidebar" role="navigation" aria-label="主要导航">/, 'the business shell must opt the shadcn sidebar into background-aware styling')
+assert.match(styles, /\.app-main-surface \{\s*background: var\(--background\)/, 'the reading canvas must have a solid paper background')
+assert.match(styles, /\.app-topbar \{[^}]+background: var\(--background\)/, 'the top bar must use the reading canvas color')
+assert.match(styles, /\.app-sidebar\[data-slot="sidebar-container"\]\s*\{\s*background: var\(--sidebar\)/, 'the sidebar uses its own solid ink')
+assert.doesNotMatch(styles, /(?:\.app-topbar|\.app-sidebar\[data-slot="sidebar-container"\])\s*\{[^}]*backdrop-filter/, 'sticky navigation must not sample the scrolling content')
+assert.match(shell, /<Sidebar collapsible="icon" className="app-sidebar" role="navigation" aria-label="主要导航">/, 'the business shell must opt into the shared sidebar styling')
 assert.match(
   styles,
   /app-sidebar-navigation-item[\s\S]*:not\(\[data-active\]\):active \{[\s\S]*background: transparent;[\s\S]*:not\(\[data-active\]\):active[\s\S]*> span:last-child \{[\s\S]*font-weight: var\(--font-weight-medium\)/,
@@ -628,7 +550,6 @@ for (const component of [
 assert.doesNotMatch(styles, /\.app-navigation-item::before|\.app-selection-item::before/, 'selection must not return to a leading vertical marker')
 assert.match(shell, /useSelectionMotion<HTMLUListElement>[\s\S]*<SidebarMenu[\s\S]{0,200}ref=\{navigationMotion\.ref\}[\s\S]*<SelectionMotionLayer listItem \/>/, 'sidebar navigation must reuse one measured moving selection layer behind shadcn buttons')
 assert.doesNotMatch(shell, /app-sidebar-rail|function AppSidebarRail|<button[^>]+data-sidebar="rail"/, 'the business shell must not duplicate or replace the shadcn rail')
-assert.doesNotMatch(backgroundsPage, /SelectionMotion|app-spatial-selection|data-selection-option/, 'appearance choices must not move a shared frame between options')
 assert.match(segmentedTabs, /<TabsList[\s\S]*<SelectionMotionLayer \/>[\s\S]*<TabsTrigger/, 'mode switches must compose the moving layer from shadcn Tabs primitives')
 assert.match(selectionMotion, /visibleSelectionRect[\s\S]*indicator\.animate[\s\S]*app-selection-move/, 'rapid mode switching must continue from the visible shared selection position')
 assert.doesNotMatch(selectionMotion, /bridge|axis|data-box-style/i, 'selection motion must remain a single restrained horizontal surface')

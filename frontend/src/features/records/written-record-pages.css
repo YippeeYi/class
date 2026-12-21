@@ -103,6 +103,9 @@
 .written-imprint {
   padding: 1.5rem 2% 1rem;
 }
+.written-imprint h2 {
+  letter-spacing: -0.02em;
+}
 .written-record-image {
   pointer-events: auto;
   padding-top: 0.75rem;

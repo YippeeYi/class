@@ -428,6 +428,8 @@ try {
     const indicator = list.querySelector('.app-selection-indicator')?.getBoundingClientRect()
     const active = list.querySelector('[data-slot="tabs-trigger"][data-active]')?.getBoundingClientRect()
     return {
+      movingLayers: list.querySelectorAll('.app-selection-indicator').length,
+      transforms: [...list.querySelectorAll('[data-slot="tabs-trigger"]')].map(trigger => getComputedStyle(trigger).transform),
       activeLabel: list.querySelector('[data-slot="tabs-trigger"][data-active]')?.textContent?.trim(),
       centerDelta: indicator && active
         ? Math.abs(indicator.left + indicator.width / 2 - (active.left + active.width / 2))
@@ -451,6 +453,8 @@ try {
   await firstSegment.click()
   const interruptedSegmentedState = await readSegmentedAlignment()
   assert.equal(interruptedSegmentedState.activeLabel, '第一个模式')
+  assert.equal(interruptedSegmentedState.movingLayers, 1)
+  assert.ok(interruptedSegmentedState.transforms.every(value => value === 'none'))
   assert.ok(
     interruptedSegmentedState.animationIds.length <= 1,
     `rapid segmented switching must retain one interruptible animation: ${JSON.stringify(interruptedSegmentedState)}`,
@@ -476,6 +480,8 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await secondSegment.click()
   const reducedSegmentedState = await readSegmentedAlignment()
+  assert.equal(reducedSegmentedState.movingLayers, 1)
+  assert.ok(reducedSegmentedState.transforms.every(value => value === 'none'))
   assert.equal(reducedSegmentedState.switching, false)
   assert.deepEqual(reducedSegmentedState.animationIds, [])
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -765,12 +771,13 @@ try {
   )
   const initialJumpHighlight = await recordsFixture.locator('#record-r3').evaluate((target) => {
     const style = getComputedStyle(target)
+    const wedge = getComputedStyle(target, '::before')
     return {
       active: target.getAttribute('data-record-jump-highlight'),
       cycle: target.getAttribute('data-record-jump-cycle'),
-      borderStyle: style.borderStyle,
-      borderWidth: style.borderWidth,
-      borderColor: style.borderColor,
+      borderStyle: wedge.borderTopStyle,
+      borderWidth: wedge.borderTopWidth,
+      borderColor: wedge.borderTopColor,
       backgroundColor: style.backgroundColor,
       boxShadow: style.boxShadow,
     }
@@ -1388,90 +1395,8 @@ try {
   await largeDailyValue.waitFor({ state: 'visible' })
   assert.notEqual(await largeDailyValue.textContent(), '9,876,543', 'large daily values must use compact visible notation')
 
-  const themeOptions = page.locator('[data-theme-preset-option]')
-  assert.equal(await themeOptions.count(), 10, 'automatic plus nine designed light/dark theme presets must remain available')
-  const themeModeGroups = page.locator('[data-theme-mode-group]')
-  assert.equal(await themeModeGroups.count(), 3, 'automatic, light, and dark choices must have separate visual groups')
-  assert.equal(await page.locator('[data-theme-mode="light"]').count(), 5, 'five distinct light themes must remain available')
-  assert.equal(await page.locator('[data-theme-mode="dark"]').count(), 4, 'four distinct dark themes must remain available')
-  const autoThemeControl = page.locator('[data-theme-preset-option="auto"]')
-  const autoThemeGeometry = await autoThemeControl.evaluate((element) => ({
-    height: element.getBoundingClientRect().height,
-    width: element.getBoundingClientRect().width,
-    radioSlot: element.querySelector('[data-slot="radio-group-item"]')?.getAttribute('data-slot'),
-    hasPreview: Boolean(element.querySelector('[data-theme-preview]')),
-  }))
-  assert.equal(
-    autoThemeGeometry.radioSlot,
-    'radio-group-item',
-    'automatic palette must share the same shadcn RadioGroup as designed palettes',
-  )
-  assert.ok(
-    autoThemeGeometry.height >= 40 && autoThemeGeometry.height <= 52,
-    `automatic palette control must retain a readable touch target without becoming oversized: ${JSON.stringify(autoThemeGeometry)}`,
-  )
-  assert.equal(autoThemeGeometry.hasPreview, false, 'automatic palette must not render a full preview card')
-  const appearanceTabsGeometry = await page
-    .getByRole('tablist', { name: '风格设置分区' })
-    .evaluate((list) => {
-    const bounds = list.getBoundingClientRect()
-    return {
-      height: bounds.height,
-      triggers: [...list.querySelectorAll('[data-slot="tabs-trigger"]')].map((trigger) => {
-        const triggerBounds = trigger.getBoundingClientRect()
-        return {
-          top: triggerBounds.top - bounds.top,
-          bottom: bounds.bottom - triggerBounds.bottom,
-          height: triggerBounds.height,
-        }
-      }),
-    }
-  })
-  assert.ok(
-    appearanceTabsGeometry.height >= 40 && appearanceTabsGeometry.height <= 54,
-    `appearance tab rail must reuse the compact standard control height: ${JSON.stringify(appearanceTabsGeometry)}`,
-  )
-  appearanceTabsGeometry.triggers.forEach((trigger) => {
-    assert.ok(
-      trigger.top >= -1 && trigger.bottom >= -1 && trigger.height >= 40,
-      `appearance tab controls must stay fully inside the rail: ${JSON.stringify(appearanceTabsGeometry)}`,
-    )
-  })
-  const designedThemeOptions = page.locator('[data-theme-preset-option]:not([data-theme-preset-option="auto"])')
-  const themePreviewColors = await designedThemeOptions.evaluateAll((options) =>
-    options.map((option) => {
-      const preview = option.querySelector('[data-theme-preview]')
-      const accent = option.querySelector('.appearance-preset-preview-accent')
-      return {
-        id: option.getAttribute('data-theme-preset-option'),
-        background: preview ? getComputedStyle(preview).backgroundColor : '',
-        accent: accent ? getComputedStyle(accent).backgroundColor : '',
-      }
-    }),
-  )
-  assert.equal(themePreviewColors.length, 9, 'all designed light/dark themes need compact previews')
-  assert.equal(new Set(themePreviewColors.map((item) => `${item.background}|${item.accent}`)).size, 9, 'every designed theme preset needs a distinct visible preview')
-  await page.locator('[data-theme-preset-option="midnight"]').click()
-  await page.waitForFunction(() => {
-    const value = JSON.parse(localStorage.getItem('classRecord:appearance:v1') || 'null')
-    return value?.theme === 'midnight' && document.documentElement.dataset.themePreset === 'midnight' && document.documentElement.classList.contains('dark')
-  })
-  const darkThemeTokens = await page.evaluate(() => {
-    const styles = getComputedStyle(document.documentElement)
-    return ['--background', '--foreground', '--card', '--border', '--primary'].map((name) => styles.getPropertyValue(name).trim())
-  })
-  await page.locator('[data-theme-preset-option="paper"]').click()
-  await page.waitForFunction(() => document.documentElement.dataset.themePreset === 'paper' && !document.documentElement.classList.contains('dark'))
-  const lightThemeTokens = await page.evaluate(() => {
-    const styles = getComputedStyle(document.documentElement)
-    return ['--background', '--foreground', '--card', '--border', '--primary'].map((name) => styles.getPropertyValue(name).trim())
-  })
-  assert.notDeepEqual(lightThemeTokens, darkThemeTokens, 'switching light/dark presets must update the complete surface token set')
-  const themeContrasts = await page.evaluate((ids) => {
+  const theme = await page.evaluate(() => {
     const root = document.documentElement
-    const original = root.dataset.themePreset
-    const originallyDark = root.classList.contains('dark')
-    const darkIds = new Set(['ink', 'midnight', 'pine', 'aurora'])
     const relativeLuminance = (value) => {
       const oklch = value.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/)
       if (oklch) {
@@ -1532,74 +1457,58 @@ try {
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
     }
     window.__contrastRatio = ratio
-    const output = ids.map((id) => {
-      root.dataset.themePreset = id
-      root.classList.toggle('dark', darkIds.has(id))
-      const styles = getComputedStyle(root)
-      const quiz = [...document.querySelectorAll('[data-quiz-theme-fixture]')].map((card) => {
-        const cardStyles = getComputedStyle(card)
-        const options = [...card.querySelectorAll('[data-quiz-option-state]')].map((option) => {
-          const optionStyles = getComputedStyle(option)
-          const label = option.querySelector('.quiz-option-label')
-          const labelStyles = getComputedStyle(label)
-          return {
-            state: option.getAttribute('data-quiz-option-state'),
-            background: optionStyles.backgroundColor,
-            foreground: optionStyles.color,
-            text: ratio(optionStyles.backgroundColor, optionStyles.color),
-            labelBackground: labelStyles.backgroundColor,
-            labelForeground: labelStyles.color,
-            label: ratio(labelStyles.backgroundColor, labelStyles.color),
-          }
-        })
+    const styles = getComputedStyle(root)
+    const quiz = [...document.querySelectorAll('[data-quiz-theme-fixture]')].map((card) => {
+      const cardStyles = getComputedStyle(card)
+      const options = [...card.querySelectorAll('[data-quiz-option-state]')].map((option) => {
+        const optionStyles = getComputedStyle(option)
+        const label = option.querySelector('.quiz-option-label')
+        const labelStyles = getComputedStyle(label)
         return {
-          type: card.getAttribute('data-question-type'),
-          typeText: ratio(cardStyles.getPropertyValue('--quiz-type-surface'), cardStyles.getPropertyValue('--quiz-type-ink')),
-          success: ratio(cardStyles.getPropertyValue('--quiz-success-surface'), cardStyles.getPropertyValue('--quiz-success-foreground')),
-          successEmphasis: ratio(cardStyles.getPropertyValue('--quiz-success-emphasis'), cardStyles.getPropertyValue('--quiz-success-emphasis-foreground')),
-          error: ratio(cardStyles.getPropertyValue('--quiz-error-surface'), cardStyles.getPropertyValue('--quiz-error-foreground')),
-          errorEmphasis: ratio(cardStyles.getPropertyValue('--quiz-error-emphasis'), cardStyles.getPropertyValue('--quiz-error-emphasis-foreground')),
-          options,
+          state: option.getAttribute('data-quiz-option-state'),
+          background: optionStyles.backgroundColor,
+          foreground: optionStyles.color,
+          text: ratio(optionStyles.backgroundColor, optionStyles.color),
+          labelBackground: labelStyles.backgroundColor,
+          labelForeground: labelStyles.color,
+          label: ratio(labelStyles.backgroundColor, labelStyles.color),
         }
       })
       return {
-        id,
-        page: ratio(styles.getPropertyValue('--background'), styles.getPropertyValue('--foreground')),
-        card: ratio(styles.getPropertyValue('--card'), styles.getPropertyValue('--card-foreground')),
-        primary: ratio(styles.getPropertyValue('--primary'), styles.getPropertyValue('--primary-foreground')),
-        muted: ratio(styles.getPropertyValue('--muted'), styles.getPropertyValue('--muted-foreground')),
-        quiz,
+        type: card.getAttribute('data-question-type'),
+        typeText: ratio(cardStyles.getPropertyValue('--quiz-type-surface'), cardStyles.getPropertyValue('--quiz-type-ink')),
+        success: ratio(cardStyles.getPropertyValue('--quiz-success-surface'), cardStyles.getPropertyValue('--quiz-success-foreground')),
+        successEmphasis: ratio(cardStyles.getPropertyValue('--quiz-success-emphasis'), cardStyles.getPropertyValue('--quiz-success-emphasis-foreground')),
+        error: ratio(cardStyles.getPropertyValue('--quiz-error-surface'), cardStyles.getPropertyValue('--quiz-error-foreground')),
+        errorEmphasis: ratio(cardStyles.getPropertyValue('--quiz-error-emphasis'), cardStyles.getPropertyValue('--quiz-error-emphasis-foreground')),
+        options,
       }
     })
-    root.dataset.themePreset = original
-    root.classList.toggle('dark', originallyDark)
-    return output
-  }, ['auto', 'paper', 'mist', 'apricot', 'sage', 'rose', 'ink', 'midnight', 'pine', 'aurora'])
-  themeContrasts.forEach((theme) => {
-    assert.ok(theme.page >= 7, `${theme.id} page text contrast is too low: ${JSON.stringify(theme)}`)
-    assert.ok(theme.card >= 7, `${theme.id} card text contrast is too low: ${JSON.stringify(theme)}`)
-    assert.ok(theme.primary >= 4.5, `${theme.id} primary control contrast is too low: ${JSON.stringify(theme)}`)
-    assert.ok(theme.muted >= 4.5, `${theme.id} muted text contrast is too low: ${JSON.stringify(theme)}`)
-    theme.quiz.forEach((sample) => {
-      for (const [state, contrast] of Object.entries(sample).filter(
-        ([key]) => key !== 'type' && key !== 'options',
-      )) {
-        assert.ok(contrast >= 4.5, `${theme.id} ${sample.type} quiz ${state} contrast is too low: ${JSON.stringify(sample)}`)
-      }
-      sample.options.forEach((option) => {
-        assert.ok(option.text >= 4.5, `${theme.id} ${sample.type} quiz ${option.state} text contrast is too low: ${JSON.stringify(option)}`)
-        assert.ok(option.label >= 4.5, `${theme.id} ${sample.type} quiz ${option.state} label contrast is too low: ${JSON.stringify(option)}`)
-      })
+    return {
+      page: ratio(styles.getPropertyValue('--background'), styles.getPropertyValue('--foreground')),
+      card: ratio(styles.getPropertyValue('--card'), styles.getPropertyValue('--card-foreground')),
+      primary: ratio(styles.getPropertyValue('--primary'), styles.getPropertyValue('--primary-foreground')),
+      muted: ratio(styles.getPropertyValue('--muted'), styles.getPropertyValue('--muted-foreground')),
+      quiz,
+    }
+  })
+  assert.ok(theme.page >= 7, `page text contrast is too low: ${JSON.stringify(theme)}`)
+  assert.ok(theme.card >= 7, `card text contrast is too low: ${JSON.stringify(theme)}`)
+  assert.ok(theme.primary >= 4.5, `primary control contrast is too low: ${JSON.stringify(theme)}`)
+  assert.ok(theme.muted >= 4.5, `muted text contrast is too low: ${JSON.stringify(theme)}`)
+  theme.quiz.forEach((sample) => {
+    for (const [state, contrast] of Object.entries(sample).filter(
+      ([key]) => key !== 'type' && key !== 'options',
+    )) {
+      assert.ok(contrast >= 4.5, `${sample.type} quiz ${state} contrast is too low: ${JSON.stringify(sample)}`)
+    }
+    sample.options.forEach((option) => {
+      assert.ok(option.text >= 4.5, `${sample.type} quiz ${option.state} text contrast is too low: ${JSON.stringify(option)}`)
+      assert.ok(option.label >= 4.5, `${sample.type} quiz ${option.state} label contrast is too low: ${JSON.stringify(option)}`)
     })
   })
 
-  const assertQuizOptionInteractions = async (themeId) => {
-    await page.locator(`[data-theme-preset-option="${themeId}"]`).click()
-    await page.waitForFunction(
-      (id) => document.documentElement.dataset.themePreset === id,
-      themeId,
-    )
-    await page.waitForTimeout(220)
+  {
     const option = page.locator(
       '[data-quiz-theme-fixture="choice"] [data-quiz-option-state="default"]',
     )
@@ -1615,15 +1524,16 @@ try {
           bounds: target.getBoundingClientRect().toJSON(),
         }
       })
+    await option.scrollIntoViewIfNeeded()
     const normal = await readState()
-    assert.ok(normal.contrast >= 4.5, `${themeId} default quiz option contrast is too low`)
+    assert.ok(normal.contrast >= 4.5, `default quiz option contrast is too low`)
     await option.hover()
     const hovered = await readState()
     assert.ok(
       hovered.contrast >= 4.5,
-      `${themeId} hovered quiz option contrast is too low: ${JSON.stringify(hovered)}`,
+      `hovered quiz option contrast is too low: ${JSON.stringify(hovered)}`,
     )
-    assert.deepEqual(hovered.bounds, normal.bounds, `${themeId} quiz option hover must not move or resize`)
+    assert.deepEqual(hovered.bounds, normal.bounds, `quiz option hover must not move or resize`)
     await page
       .locator('[data-quiz-theme-fixture="choice"] [data-quiz-option-state="selected"]')
       .focus()
@@ -1631,31 +1541,31 @@ try {
     assert.equal(
       await option.evaluate((target) => document.activeElement === target),
       true,
-      `${themeId} keyboard traversal must focus the default quiz option`,
+      `keyboard traversal must focus the default quiz option`,
     )
     const focused = await readState()
     assert.ok(
       focused.contrast >= 4.5,
-      `${themeId} focused quiz option contrast is too low: ${JSON.stringify(focused)}`,
+      `focused quiz option contrast is too low: ${JSON.stringify(focused)}`,
     )
     assert.ok(
       focused.boxShadow !== 'none' || focused.outline !== 'none',
-      `${themeId} focused quiz option must keep an explicit keyboard indicator`,
+      `focused quiz option must keep an explicit keyboard indicator`,
     )
     const bounds = await option.boundingBox()
-    assert.ok(bounds, `${themeId} quiz option must be measurable before pressed-state testing`)
+    assert.ok(bounds, `quiz option must be measurable before pressed-state testing`)
     await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     await page.mouse.down()
     const pressed = await readState()
     await page.mouse.up()
-    assert.ok(pressed.contrast >= 4.5, `${themeId} pressed quiz option contrast is too low`)
-    assert.notEqual(pressed.background, hovered.background, `${themeId} quiz option press must keep a visible shadcn state change`)
+    assert.ok(pressed.contrast >= 4.5, `pressed quiz option contrast is too low`)
+    assert.notEqual(pressed.background, hovered.background, `quiz option press must keep a visible shadcn state change`)
     assert.ok(
       pressed.bounds.width < normal.bounds.width &&
         pressed.bounds.width >= normal.bounds.width * 0.97 &&
         pressed.bounds.height < normal.bounds.height &&
         pressed.bounds.height >= normal.bounds.height * 0.96,
-      `${themeId} quiz option press must use the shared restrained compression: ${JSON.stringify({ normal: normal.bounds, pressed: pressed.bounds })}`,
+      `quiz option press must use the shared restrained compression: ${JSON.stringify({ normal: normal.bounds, pressed: pressed.bounds })}`,
     )
     assert.ok(
       Math.abs(
@@ -1666,115 +1576,25 @@ try {
           pressed.bounds.top + pressed.bounds.height / 2 -
             (normal.bounds.top + normal.bounds.height / 2),
         ) <= 1.5,
-      `${themeId} button press must preserve its perceived centre without layout movement`,
+      `button press must preserve its perceived centre without layout movement`,
     )
     await page.waitForTimeout(240)
     const released = await readState()
     assert.ok(
       Math.abs(released.bounds.width - normal.bounds.width) <= 0.5 &&
         Math.abs(released.bounds.height - normal.bounds.height) <= 0.5,
-      `${themeId} quiz option release must settle to its exact original geometry: ${JSON.stringify({ normal: normal.bounds, released: released.bounds })}`,
+      `quiz option release must settle to its exact original geometry: ${JSON.stringify({ normal: normal.bounds, released: released.bounds })}`,
     )
   }
-  await assertQuizOptionInteractions('paper')
-  await assertQuizOptionInteractions('midnight')
-  await page.locator('[data-theme-preset-option="auto"]').click()
-  await page.waitForFunction(() => document.documentElement.dataset.themePreset === 'auto')
 
-  await page.locator('[data-theme-preset-option="pine"]').click()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('classRecord:appearance:v1') || 'null')?.theme === 'pine')
+  const legacyAppearance = JSON.stringify({ background: 'cloud', theme: 'pine' })
+  await page.evaluate(value => localStorage.setItem('classRecord:appearance:v1', value), legacyAppearance)
   await page.reload({ waitUntil: 'networkidle' })
   await waitForMarkupLayoutReady(page, { pageErrors, consoleProblems })
-  await page.waitForFunction(() => document.documentElement.dataset.themePreset === 'pine' && document.documentElement.classList.contains('dark'))
-  assert.equal(await page.locator('[data-theme-preset-option="pine"]').getAttribute('data-selected'), 'true', 'the selected dark preset must survive a full bootstrap and React remount')
-  await page.locator('[data-theme-preset-option="auto"]').click()
-  await page.waitForFunction(() => !document.documentElement.classList.contains('dark') && document.documentElement.dataset.themePreset === 'auto')
+  assert.equal(await page.evaluate(() => localStorage.getItem('classRecord:appearance:v1')), legacyAppearance)
+  assert.equal(await page.locator('[data-theme-preset], [data-background], .background-layer, html.dark').count(), 0)
+  assert.deepEqual(imageRequests.filter(path => path.includes('/images/backgrounds/')), [], 'the retired gallery must not load on startup or reload')
 
-  const paletteChoice = page.locator('[data-theme-preset-option="mist"]')
-  await paletteChoice.scrollIntoViewIfNeeded()
-  const paletteBoundsBefore = await paletteChoice.boundingBox()
-  await paletteChoice.hover()
-  await page.waitForTimeout(220)
-  const paletteBoundsAfter = await paletteChoice.boundingBox()
-  assert.deepEqual(paletteBoundsAfter, paletteBoundsBefore, 'palette hover must not move or resize its real label hit target')
-
-  await page.getByRole('tab', { name: /^背景/ }).click()
-  const backgroundCards = page.locator('[data-background-id]')
-  assert.equal(await backgroundCards.count(), 3, 'all baseline background choices must remain available')
-  await backgroundCards.last().scrollIntoViewIfNeeded()
-  await page.waitForFunction(() => [...document.querySelectorAll('[data-background-id] img')].every((image) => image.naturalWidth > 0))
-  const chooserImageRequests = imageRequests.filter((request) =>
-    /\/images\/backgrounds\/(?:mountain|cloud)(?:-preview)?\.(?:jpg|webp)$/u.test(request),
-  )
-  assert.deepEqual(
-    [...new Set(chooserImageRequests.map(withoutDeploymentBase))].sort(),
-    ['/images/backgrounds/cloud-preview.jpg', '/images/backgrounds/mountain-preview.jpg'],
-    `opening the chooser must request only its two compressed previews: ${JSON.stringify(chooserImageRequests)}`,
-  )
-  const mountainBoundsBefore = await page.locator('[data-background-id="mountain"]').boundingBox()
-  await page.locator('[data-background-id="mountain"]').hover()
-  await page.waitForTimeout(220)
-  const mountainBoundsAfter = await page.locator('[data-background-id="mountain"]').boundingBox()
-  assert.deepEqual(mountainBoundsAfter, mountainBoundsBefore, 'background hover must preserve the exact selectable-card geometry')
-  const backgroundHoverTransforms = await page.locator('[data-background-id] img').evaluateAll((images) =>
-    images.map((image) => ({
-      id: image.closest('[data-background-id]')?.getAttribute('data-background-id'),
-      scale: getComputedStyle(image).scale,
-    })),
-  )
-  assert.ok(
-    backgroundHoverTransforms.every((item) => item.scale === 'none'),
-    `background selection previews must not move when hovered: ${JSON.stringify(backgroundHoverTransforms)}`,
-  )
-  const backgroundGeometry = await backgroundCards.evaluateAll((cards) =>
-    cards.map((card) => {
-      const preview = card.querySelector('[data-slot="aspect-ratio"]')
-      const strip = card.querySelector('[data-background-swatch]')
-      const metadata = card.querySelector('.backdrop-blur-md')
-      const bounds = preview?.getBoundingClientRect()
-      return {
-        id: card.getAttribute('data-background-id'),
-        ratio: bounds ? bounds.width / bounds.height : 0,
-        width: bounds?.width || 0,
-        height: bounds?.height || 0,
-        computedAspect: preview ? getComputedStyle(preview).aspectRatio : '',
-        strip: strip ? getComputedStyle(strip).backgroundImage : '',
-        stripWidthRatio: strip ? strip.getBoundingClientRect().width / card.getBoundingClientRect().width : 1,
-        stripIntegrated: strip ? strip !== card.firstElementChild : false,
-        backdrop: metadata ? getComputedStyle(metadata).backdropFilter : '',
-      }
-    }),
-  )
-  backgroundGeometry.forEach((card) => {
-    assert.ok(Math.abs(card.ratio - 4 / 3) <= 0.02, `background ${card.id} must keep a stable 4:3 preview: ${JSON.stringify(card)}`)
-    assert.notEqual(card.strip, 'none', `background ${card.id} needs a representative theme strip`)
-    assert.ok(card.stripIntegrated && card.stripWidthRatio < 0.3, `background ${card.id} swatch must remain a secondary part of its metadata`)
-    assert.notEqual(card.backdrop, 'none', `background ${card.id} metadata needs its existing readable overlay`)
-  })
-  assert.ok(
-    await backgroundCards.evaluateAll((cards) => cards.every((card) => card.tagName === 'LABEL')),
-    'each background visual boundary must itself be the complete label hit target',
-  )
-  assert.equal(new Set(backgroundGeometry.map((card) => card.strip)).size, 3, 'background theme strips must reflect distinct source palettes')
-  const defaultBackgroundRadio = page.locator(
-    '[data-background-id="default"] [data-slot="radio-group-item"]',
-  )
-  await defaultBackgroundRadio.focus()
-  await page.keyboard.press('Shift+Tab')
-  await page.keyboard.press('Tab')
-  assert.equal(
-    await defaultBackgroundRadio.evaluate((radio) => radio.matches(':focus-visible')),
-    true,
-    'the focus assertion must enter the control through keyboard modality',
-  )
-  const focusedBackground = await page.locator('[data-background-id="default"]').evaluate((card) => ({
-    outline: getComputedStyle(card).outlineStyle,
-    outlineOffset: getComputedStyle(card).outlineOffset,
-    shadow: getComputedStyle(card).boxShadow,
-    bounds: card.getBoundingClientRect().toJSON(),
-  }))
-  assert.equal(focusedBackground.outline, 'solid', 'keyboard focus must use an explicit non-shadow boundary')
-  assert.ok(Number.parseFloat(focusedBackground.outlineOffset) >= 2, 'keyboard focus must remain separated from the selected border')
   const clippedShadowRisks = await page.locator('#root').evaluate((root) => {
     const risks = []
     const isVisible = (target) => {
@@ -1824,126 +1644,34 @@ try {
     [],
     `visible shadows need enough inset from every clipping ancestor: ${JSON.stringify(clippedShadowRisks)}`,
   )
-  await page.keyboard.press('ArrowRight')
-  await page.waitForFunction(() => document.querySelector('[data-background-id="mountain"]')?.getAttribute('data-selected') === 'true')
-  await page.locator('[data-background-id="cloud"]').click()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('classRecord:appearance:v1') || 'null')?.background === 'cloud')
-  await page.waitForFunction(() => document.querySelector('[data-background-visible="cloud"]'))
-  const selectedOriginalRequests = imageRequests.filter((request) =>
-    /\/images\/backgrounds\/(?:mountain|cloud)\.webp$/u.test(request),
-  )
-  assert.deepEqual(
-    [...new Set(selectedOriginalRequests.map(withoutDeploymentBase))].sort(),
-    ['/images/backgrounds/cloud.webp', '/images/backgrounds/mountain.webp'],
-    `only backgrounds actually selected during the test may request originals: ${JSON.stringify(selectedOriginalRequests)}`,
-  )
-  assert.ok(
-    selectedOriginalRequests.filter((request) => request.endsWith('/cloud.webp')).length <= 2 &&
-      selectedOriginalRequests.filter((request) => request.endsWith('/mountain.webp')).length <= 2,
-    `selected originals must stay within one decode and one render request when interception disables the HTTP cache: ${JSON.stringify(selectedOriginalRequests)}`,
-  )
   const surfaceGeometry = await page.locator('[data-case="app-surface"]').evaluate((surface) => {
-    const layers = document.querySelectorAll('[data-background-visible="cloud"] > .background-layer')
-    const layer = layers[layers.length - 1]
     const topbar = surface.querySelector('.app-topbar')
     const sidebar = surface.querySelector('[data-slot="sidebar-container"]')
-    const card = surface.querySelector('[data-slot="card"]')
     return {
-      layerImage: layer ? getComputedStyle(layer).backgroundImage : '',
       surfaceImage: getComputedStyle(surface).backgroundImage,
       surfaceColor: getComputedStyle(surface).backgroundColor,
       topbarBackdrop: topbar ? getComputedStyle(topbar).backdropFilter : '',
       sidebarBackdrop: sidebar ? getComputedStyle(sidebar).backdropFilter : '',
-      cardColor: card ? getComputedStyle(card).backgroundColor : '',
+      rootColor: getComputedStyle(document.documentElement).backgroundColor,
+      topbarColor: getComputedStyle(topbar).backgroundColor,
+      sidebarColor: getComputedStyle(sidebar).backgroundColor,
       rootImage: getComputedStyle(document.documentElement).backgroundImage,
       bodyColor: getComputedStyle(document.body).backgroundColor,
       rootOverscroll: getComputedStyle(document.documentElement).overscrollBehaviorY,
       bodyOverscroll: getComputedStyle(document.body).overscrollBehaviorY,
     }
   })
-  assert.match(surfaceGeometry.layerImage, /cloud\.webp/, 'the selected background must remain mounted behind the formal application surface')
-  assert.notEqual(surfaceGeometry.surfaceImage, 'none', 'the application surface needs a translucent readability gradient')
-  assert.match(surfaceGeometry.surfaceColor, /(?:\/ 0\)|, 0\))$/, `the application surface must not keep an opaque shadcn background: ${JSON.stringify(surfaceGeometry)}`)
-  assert.notEqual(surfaceGeometry.topbarBackdrop, 'none', 'the top bar must keep its existing bounded backdrop treatment')
-  assert.notEqual(surfaceGeometry.sidebarBackdrop, 'none', 'the sidebar must keep its existing bounded backdrop treatment')
-  assert.match(surfaceGeometry.rootImage, /cloud\.webp/, 'elastic overscroll must reveal the same selected image on the document canvas')
+  assert.equal(surfaceGeometry.rootColor, 'rgb(255, 240, 211)', 'legacy choices must not change the paper color')
+  assert.equal(surfaceGeometry.rootImage, 'none', 'the canvas must not restore a photo background')
+  assert.equal(surfaceGeometry.surfaceColor, surfaceGeometry.rootColor)
+  assert.equal(surfaceGeometry.surfaceImage, 'none')
+  assert.equal(surfaceGeometry.topbarColor, surfaceGeometry.rootColor)
+  assert.equal(surfaceGeometry.sidebarColor, 'rgb(22, 19, 16)')
+  assert.equal(surfaceGeometry.topbarBackdrop, 'none', 'the sticky header must not sample scrolling content')
+  assert.equal(surfaceGeometry.sidebarBackdrop, 'none', 'the sidebar must not blur the moving page')
   assert.match(surfaceGeometry.bodyColor, /(?:\/ 0\)|, 0\))$/, `the body must not cover the shared overscroll canvas: ${JSON.stringify(surfaceGeometry)}`)
   assert.equal(surfaceGeometry.rootOverscroll, 'none', 'the root must contain vertical elastic overscroll')
   assert.equal(surfaceGeometry.bodyOverscroll, 'none', 'the body must not reveal a mismatched canvas at either edge')
-
-  await page.getByRole('tab', { name: /^背景/ }).click()
-  await page.locator('[data-background-id="mountain"]').click()
-  await page.locator('[data-background-id="cloud"]').click()
-  const backgroundSelectionState = await page.locator('[data-background-id]').evaluateAll((cards) => {
-    const panel = cards[0]?.closest('[data-slot="tabs-content"]')
-    return {
-      selected: cards.filter((card) => card.getAttribute('data-selected') === 'true').map((card) => card.getAttribute('data-background-id')),
-      movingLayers: panel?.querySelectorAll('.app-selection-indicator, [data-selection-option]').length || 0,
-    }
-  })
-  assert.deepEqual(backgroundSelectionState.selected, ['cloud'], 'background selection must update directly on the chosen label')
-  assert.equal(backgroundSelectionState.movingLayers, 0, 'background selection must not mount a moving shared frame')
-  await page.getByRole('tab', { name: /^配色/ }).click()
-  await page.locator('[data-theme-preset-option="mist"]').click()
-  await page.locator('[data-theme-preset-option="paper"]').click()
-  const paletteSelectionState = await page.locator('[data-theme-preset-option]').evaluateAll((cards) => {
-    const panel = cards[0]?.closest('[data-slot="tabs-content"]')
-    return {
-      selected: cards.filter((card) => card.getAttribute('data-selected') === 'true').map((card) => card.getAttribute('data-theme-preset-option')),
-      movingLayers: panel?.querySelectorAll('.app-selection-indicator, [data-selection-option]').length || 0,
-    }
-  })
-  assert.deepEqual(paletteSelectionState.selected, ['paper'], 'palette selection must update directly on the chosen label')
-  assert.equal(paletteSelectionState.movingLayers, 0, 'palette selection must not mount a moving shared frame')
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.getByRole('tab', { name: /^背景/ }).click()
-  const reducedSelectionMotion = await page.getByRole('tablist', { name: '风格设置分区' }).evaluate((list) => ({
-    transforms: [...list.querySelectorAll('[data-slot="tabs-trigger"]')].map((trigger) => getComputedStyle(trigger).transform),
-    movingLayers: list.querySelectorAll('.app-selection-indicator').length,
-    switching: list.hasAttribute('data-selection-switching'),
-    animationIds: list.getAnimations({ subtree: true }).map((animation) => animation.id).filter(Boolean),
-  }))
-  assert.ok(reducedSelectionMotion.transforms.every((transform) => transform === 'none'))
-  assert.equal(reducedSelectionMotion.movingLayers, 1, 'reduced motion must retain one stable selected surface')
-  assert.equal(reducedSelectionMotion.switching, false)
-  assert.deepEqual(reducedSelectionMotion.animationIds, [])
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.getByRole('tab', { name: /^配色/ }).click()
-  await page.getByRole('tab', { name: /^背景/ }).click()
-  await page.getByRole('tab', { name: /^配色/ }).click()
-  const rapidSelectionState = await page.getByRole('tablist', { name: '风格设置分区' }).evaluate((list) => ({
-    active: [...list.querySelectorAll('[data-slot="tabs-trigger"][data-active]')].map((trigger) => trigger.textContent?.trim()),
-    transforms: [...list.querySelectorAll('[data-slot="tabs-trigger"]')].map((trigger) => getComputedStyle(trigger).transform),
-    movingLayers: list.querySelectorAll('.app-selection-indicator').length,
-    switching: list.hasAttribute('data-selection-switching'),
-    animationIds: list.getAnimations({ subtree: true }).map((animation) => animation.id).filter(Boolean),
-  }))
-  assert.equal(rapidSelectionState.active.length, 1)
-  assert.match(rapidSelectionState.active[0] || '', /^配色/)
-  assert.ok(rapidSelectionState.transforms.every((transform) => transform === 'none'))
-  assert.equal(rapidSelectionState.movingLayers, 1, 'rapid tab switching must retain one shared selected frame')
-  assert.equal(rapidSelectionState.switching, true)
-  assert.ok(
-    rapidSelectionState.animationIds.length <= 1,
-    'rapid appearance switching must retain one interruptible animation: ' + JSON.stringify(rapidSelectionState),
-  )
-  await page.waitForTimeout(260)
-  const settledAppearanceSelection = await page.getByRole('tablist', { name: '风格设置分区' }).evaluate((list) => {
-    const indicator = list.querySelector('.app-selection-indicator')?.getBoundingClientRect()
-    const active = list.querySelector('[data-slot="tabs-trigger"][data-active]')?.getBoundingClientRect()
-    return {
-      centerDelta: indicator && active
-        ? Math.abs(indicator.left + indicator.width / 2 - (active.left + active.width / 2))
-        : Number.POSITIVE_INFINITY,
-      sizeDelta: indicator && active
-        ? Math.max(Math.abs(indicator.width - active.width), Math.abs(indicator.height - active.height))
-        : Number.POSITIVE_INFINITY,
-    }
-  })
-  assert.ok(
-    settledAppearanceSelection.centerDelta <= 1 && settledAppearanceSelection.sizeDelta <= 1,
-    'appearance selection must settle exactly on its shadcn trigger: ' + JSON.stringify(settledAppearanceSelection),
-  )
 
   const sidebarFixture = page.locator('[data-sidebar-fixture]')
   await sidebarFixture.evaluate((fixture) => {
@@ -2109,76 +1837,67 @@ try {
   await sidebarFixture.evaluate((fixture) => {
     fixture.hidden = true
   })
-  await page.getByRole('tab', { name: /^配色/ }).click()
-  for (const themeId of [
-    'paper',
-    'mist',
-    'apricot',
-    'sage',
-    'rose',
-    'ink',
-    'midnight',
-    'pine',
-    'aurora',
-  ]) {
-    await page.locator(`[data-theme-preset-option="${themeId}"]`).click()
-    await page.waitForFunction(
-      (id) => document.documentElement.dataset.themePreset === id,
-      themeId,
-    )
-    const recordMaterial = await recordsFixture.locator('#record-r3').evaluate((target) => {
-      const transition = target.style.transition
-      const animation = target.style.animation
-      // Compare theme colors without sampling an in-flight card transition.
-      target.style.transition = 'none'
-      target.style.animation = 'none'
-      const borderState = () => {
-        const style = getComputedStyle(target)
-        return { style: style.borderStyle, width: style.borderWidth, color: style.borderColor }
+  const recordMaterial = await recordsFixture.locator('#record-r3').evaluate((target) => {
+    const transition = target.style.transition
+    const animation = target.style.animation
+    // Compare the record boundary without sampling an in-flight card transition.
+    target.style.transition = 'none'
+    target.style.animation = 'none'
+    const borderState = () => {
+      const style = getComputedStyle(target)
+      const wedge = getComputedStyle(target, '::before')
+      return {
+        style: wedge.borderTopStyle, width: wedge.borderTopWidth, color: wedge.borderTopColor,
+        clip: wedge.clipPath, length: parseFloat(wedge.width), fullWidth: target.clientWidth,
+        border: style.borderWidth, height: target.offsetHeight,
       }
-      try {
-        target.removeAttribute('data-record-jump-highlight')
-        const normalState = borderState()
-        target.setAttribute('data-record-jump-highlight', 'true')
-        const highlightedState = borderState()
-        return { normalState, highlightedState }
-      } finally {
-        target.removeAttribute('data-record-jump-highlight')
-        target.style.transition = transition
-        target.style.animation = animation
-      }
-    })
-    assert.equal(
-      recordMaterial.normalState.style,
-      'solid',
-      `${themeId} written records must retain a material boundary`,
-    )
-    assert.ok(
-      Number.parseFloat(recordMaterial.normalState.width) >= 1,
-      `${themeId} written record boundary must remain visible: ${JSON.stringify(recordMaterial)}`,
-    )
-    assert.doesNotMatch(
-      recordMaterial.normalState.color,
-      /(?:\/ 0\)|, 0\))$/,
-      `${themeId} written record boundary must not become transparent`,
-    )
-    assert.equal(
-      recordMaterial.highlightedState.style,
-      'solid',
-      `${themeId} jump state must retain a semantic boundary`,
-    )
-    assert.ok(
-      Number.parseFloat(recordMaterial.highlightedState.width) >= 1,
-      `${themeId} jump highlight must retain the quiet material boundary: ${JSON.stringify(recordMaterial)}`,
-    )
-    assert.notEqual(
-      recordMaterial.highlightedState.color,
-      recordMaterial.normalState.color,
-      `${themeId} jump highlight must remain distinguishable from the normal boundary`,
-    )
+    }
+    try {
+      target.removeAttribute('data-record-jump-highlight')
+      const normalState = borderState()
+      target.setAttribute('data-record-jump-highlight', 'true')
+      const highlightedState = borderState()
+      return { normalState, highlightedState }
+    } finally {
+      target.removeAttribute('data-record-jump-highlight')
+      target.style.transition = transition
+      target.style.animation = animation
+    }
+  })
+  for (const state of Object.values(recordMaterial)) {
+    assert.equal(state.border, '0px', 'record boundaries never draw a full-width rule')
+    assert.match(state.clip, /^polygon\(/, 'each record starts with a tapered wedge')
+    assert.ok(state.length > 0 && state.length < state.fullWidth / 3, 'the wedge stays short')
   }
-  await page.locator('[data-theme-preset-option="auto"]').click()
-  await page.waitForFunction(() => document.documentElement.dataset.themePreset === 'auto')
+  assert.equal(recordMaterial.normalState.height, recordMaterial.highlightedState.height)
+  assert.equal(
+    recordMaterial.normalState.style,
+    'solid',
+    `written records must retain a material boundary`,
+  )
+  assert.ok(
+    Number.parseFloat(recordMaterial.normalState.width) >= 1,
+    `written record boundary must remain visible: ${JSON.stringify(recordMaterial)}`,
+  )
+  assert.doesNotMatch(
+    recordMaterial.normalState.color,
+    /(?:\/ 0\)|, 0\))$/,
+    `written record boundary must not become transparent`,
+  )
+  assert.equal(
+    recordMaterial.highlightedState.style,
+    'solid',
+    `jump state must retain a semantic boundary`,
+  )
+  assert.ok(
+    Number.parseFloat(recordMaterial.highlightedState.width) >= 1,
+    `jump highlight must retain the quiet material boundary: ${JSON.stringify(recordMaterial)}`,
+  )
+  assert.notEqual(
+    recordMaterial.highlightedState.color,
+    recordMaterial.normalState.color,
+    `jump highlight must remain distinguishable from the normal boundary`,
+  )
   await page.setViewportSize({ width: 390, height: 720 })
   await assertFullscreenImageViewer(page, '390px')
   await page.setViewportSize({ width: 1280, height: 1000 })
@@ -2190,10 +1909,12 @@ try {
       scrollY: window.scrollY,
       maximum: Math.max(0, document.documentElement.scrollHeight - viewportHeight),
       rootImage: getComputedStyle(document.documentElement).backgroundImage,
+      rootColor: getComputedStyle(document.documentElement).backgroundColor,
     }
   })
   assert.ok(Math.abs(bottomBoundary.scrollY - bottomBoundary.maximum) <= 1, `the document must clamp its final scroll position: ${JSON.stringify(bottomBoundary)}`)
-  assert.match(bottomBoundary.rootImage, /cloud\.webp/, 'the selected root background must remain continuous at the lower scroll edge')
+  assert.equal(bottomBoundary.rootImage, 'none', 'the reading canvas must not reload a photograph at the scroll boundary')
+  assert.equal(bottomBoundary.rootColor, surfaceGeometry.rootColor, 'the paper color stays constant at the scroll boundary')
 
   const teacherSection = page.locator('[data-people-role="teacher"]')
   await teacherSection.scrollIntoViewIfNeeded()
@@ -2214,78 +1935,65 @@ try {
     const style = getComputedStyle(element)
     return { background: style.backgroundColor, border: style.borderColor, color: style.color, transform: `${style.translate} ${style.scale}` }
   }
-  const originalTheme = await page.evaluate(() => ({ preset: document.documentElement.dataset.themePreset, dark: document.documentElement.classList.contains('dark') }))
-  for (const preset of ['paper', 'midnight']) {
-    await page.evaluate(preset => {
-      document.documentElement.dataset.themePreset = preset
-      document.documentElement.classList.toggle('dark', preset === 'midnight')
-    }, preset)
-    await page.waitForTimeout(650)
-    for (const width of [320, 390, 768, 1024, 1280, 1920]) {
-      await page.setViewportSize({ width, height: 1000 })
-      await page.mouse.move(0, 0)
-      await page.evaluate(() => document.activeElement?.blur())
-      await page.waitForTimeout(300)
-      for (const info of await guide.locator('[data-guide-info]').all()) {
-        const before = await info.evaluate(panelPaint)
-        await info.hover()
-        await page.waitForTimeout(150)
-        assert.deepEqual(await info.evaluate(panelPaint), before, 'pure information has no hover feedback')
-        assert.equal(await info.evaluate(e => e.tabIndex >= 0 || getComputedStyle(e).cursor === 'pointer'), false)
+  for (const width of [320, 390, 768, 1024, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.waitForTimeout(300)
+    for (const info of await guide.locator('[data-guide-info]').all()) {
+      const before = await info.evaluate(panelPaint)
+      await info.hover()
+      await page.waitForTimeout(150)
+      assert.deepEqual(await info.evaluate(panelPaint), before, 'pure information has no hover feedback')
+      assert.equal(await info.evaluate(e => e.tabIndex >= 0 || getComputedStyle(e).cursor === 'pointer'), false)
+    }
+    const geometry = await guide.evaluate(element => {
+      const rect = selector => {
+        const e = element.querySelector(selector), r = e.getBoundingClientRect()
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width }
       }
-      const geometry = await guide.evaluate(element => {
-        const rect = selector => {
-          const e = element.querySelector(selector), r = e.getBoundingClientRect()
-          return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width }
-        }
-        return {
-          overflow: element.scrollWidth > element.clientWidth + 1,
-          privacy: rect('.guide-privacy'), setting: rect('.guide-setting'), tip: rect('.guide-tip'), history: rect('.guide-history'),
-          columns: getComputedStyle(element.querySelector('.guide-content')).gridTemplateColumns.split(' ').length,
-        }
-      })
-      assert.equal(geometry.overflow, false, `guide overflow at ${preset} ${width}px: ${JSON.stringify(geometry)}`)
-      assert.ok(geometry.privacy.y > Math.max(geometry.tip.bottom, geometry.history.bottom, geometry.setting.bottom))
-      for (const control of await guide.locator('[data-guide-panel], .guide-chapters a').all()) {
-        assert.ok((await control.boundingBox()).height >= 44)
+      return {
+        overflow: element.scrollWidth > element.clientWidth + 1,
+        privacy: rect('.guide-privacy'), setting: rect('.guide-setting'), tip: rect('.guide-tip'), history: rect('.guide-history'),
+        columns: getComputedStyle(element.querySelector('.guide-content')).gridTemplateColumns.split(' ').length,
       }
-      if (width === 390 || width === 1920) await guide.screenshot({ path: `/tmp/class-guide-${preset}-${width}.png` })
+    })
+    assert.equal(geometry.overflow, false, `guide overflow at ${width}px: ${JSON.stringify(geometry)}`)
+    assert.ok(geometry.privacy.y > Math.max(geometry.tip.bottom, geometry.history.bottom, geometry.setting.bottom))
+    for (const control of await guide.locator('[data-guide-panel], .guide-chapters a').all()) {
+      assert.ok((await control.boundingBox()).height >= 44)
     }
-    for (const control of await guide.locator('[data-guide-panel]').all()) {
-      await page.mouse.move(0, 0)
-      await page.waitForTimeout(220)
-      const before = await control.evaluate(panelPaint)
-      await control.hover()
-      await page.waitForTimeout(220)
-      assert.notEqual((await control.evaluate(panelPaint)).background, before.background)
-      await page.mouse.down()
-      await page.waitForTimeout(180)
-      assert.notEqual((await control.evaluate(panelPaint)).transform, before.transform)
-      await page.mouse.move(0, 0)
-      await page.mouse.up()
-    }
-    for (const control of await guide.locator('[data-guide-panel]').all()) {
-      await page.keyboard.press('Tab')
-      const focusTarget = await control.evaluate(e => e.tagName === 'LABEL') ? control.getByRole('switch')
-        : await control.getByRole('link').count() ? control.getByRole('link') : control
-      await focusTarget.focus()
-      assert.equal(await focusTarget.evaluate(e => e.matches(':focus-visible')), true)
-      assert.notEqual(await control.evaluate(e => getComputedStyle(e).boxShadow), 'none')
-    }
-    const excerpt = guide.locator('.guide-history-excerpt')
-    const originalText = await excerpt.innerText()
-    await excerpt.evaluate(e => { e.textContent = '超长历史内容'.repeat(100) + 'Unbroken'.repeat(100) })
-    await page.setViewportSize({ width: 320, height: 1000 })
-    assert.equal(await guide.evaluate(e => e.scrollWidth <= e.clientWidth + 1), true)
-    await excerpt.evaluate((e, text) => { e.textContent = text }, originalText)
+    if (width === 390 || width === 1920) await guide.screenshot({ path: `/tmp/class-guide-${width}.png` })
   }
-  await page.evaluate(({ preset, dark }) => {
-    if (preset) document.documentElement.dataset.themePreset = preset
-    else delete document.documentElement.dataset.themePreset
-    document.documentElement.classList.toggle('dark', dark)
-  }, originalTheme)
+  for (const control of await guide.locator('[data-guide-panel]').all()) {
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(220)
+    const before = await control.evaluate(panelPaint)
+    await control.hover()
+    await page.waitForTimeout(220)
+    assert.notEqual((await control.evaluate(panelPaint)).background, before.background)
+    await page.mouse.down()
+    await page.waitForTimeout(180)
+    assert.notEqual((await control.evaluate(panelPaint)).transform, before.transform)
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+  }
+  for (const control of await guide.locator('[data-guide-panel]').all()) {
+    await page.keyboard.press('Tab')
+    const focusTarget = await control.evaluate(e => e.tagName === 'LABEL') ? control.getByRole('switch')
+      : await control.getByRole('link').count() ? control.getByRole('link') : control
+    await focusTarget.focus()
+    assert.equal(await focusTarget.evaluate(e => e.matches(':focus-visible')), true)
+    assert.notEqual(await control.evaluate(e => getComputedStyle(e).boxShadow), 'none')
+  }
+  const excerpt = guide.locator('.guide-history-excerpt')
+  const originalText = await excerpt.innerText()
+  await excerpt.evaluate(e => { e.textContent = '超长历史内容'.repeat(100) + 'Unbroken'.repeat(100) })
+  await page.setViewportSize({ width: 320, height: 1000 })
+  assert.equal(await guide.evaluate(e => e.scrollWidth <= e.clientWidth + 1), true)
+  await excerpt.evaluate((e, text) => { e.textContent = text }, originalText)
   await page.setViewportSize({ width: 1280, height: 1000 })
-  console.log('Guide passed: four content roles, light/dark, six widths, reading order, hover/press/focus and long text.')
+  console.log('Guide passed: four content roles, fixed paper, six widths, reading order, hover/press/focus and long text.')
   if (process.env.CLASS_RECORD_LAYOUT_SCREENSHOT) {
     await page.screenshot({ path: process.env.CLASS_RECORD_LAYOUT_SCREENSHOT, fullPage: true })
   }

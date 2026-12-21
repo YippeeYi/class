@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 
@@ -11,8 +11,13 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from '@/components/ui/chart'
-import { countTimelineBy as countBy, type TimelineMetric } from '@/features/timeline/timeline-model'
+import {
+  countTimelineBy as countBy,
+  type TimelineMetric,
+  timelineScale,
+} from '@/features/timeline/timeline-model'
 import { usePersistentHighlight } from '@/hooks/use-persistent-highlight'
+import { useVisible } from '@/hooks/use-visible'
 import { buildPieSectorPaths } from '@/lib/stats'
 import { cn } from '@/lib/utils'
 import type { RecordItem } from '@/types/domain'
@@ -217,7 +222,7 @@ export function buildAuthorPie(
   return { config, data, totalAuthors: sorted.length }
 }
 
-export function AuthorDistributionChartPanel({
+export const AuthorDistributionChartPanel = memo(function AuthorDistributionChartPanel({
   scope,
   pie,
   unit,
@@ -244,7 +249,7 @@ export function AuthorDistributionChartPanel({
       </CardContent>
     </Card>
   )
-}
+})
 
 export function AuthorDistributionChart({
   data,
@@ -382,21 +387,26 @@ export function AuthorDistributionChart({
   )
 }
 
-export function TimelineBarChart({
+export const TimelineBarChart = memo(function TimelineBarChart({
   data,
   xKey,
-  scale,
-  unit,
+  metric,
   interval = 'preserveStartEnd',
 }: {
   data: Array<{ value: number; [key: string]: unknown }>
   xKey: 'label' | 'day'
-  unit: string
-  scale: { max: number; ticks: number[] }
+  metric: TimelineMetric
   interval?: number | 'preserveStartEnd'
 }) {
+  const { ref, visible } = useVisible<HTMLDivElement>()
+  if (!visible) return <div ref={ref} className="h-56" aria-hidden="true" />
+  const scale = timelineScale(
+    data.map((item) => item.value),
+    metric,
+    xKey === 'day' ? 'day' : 'month',
+  )
   const chartConfig = {
-    value: { label: unit === '条' ? '记录条数' : '记录字数', color: 'var(--chart-1)' },
+    value: { label: metric === 'count' ? '记录条数' : '记录字数', color: 'var(--chart-1)' },
   } satisfies ChartConfig
   const showValues = data.length <= 5
   const tick = { fill: 'var(--muted-foreground)' }
@@ -437,4 +447,4 @@ export function TimelineBarChart({
       </BarChart>
     </ChartContainer>
   )
-}
+})

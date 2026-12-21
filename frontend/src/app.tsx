@@ -1,9 +1,8 @@
 import { lazy, type ReactElement, Suspense, useCallback, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Outlet, Route, Routes, useLocation } from 'react-router'
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { PageSkeleton } from '@/components/archive/async-state'
 import { AppShell } from '@/components/layout/app-shell'
-import { BackgroundRoot } from '@/components/layout/background-root'
 import { Spinner } from '@/components/ui/spinner'
 import { ArchiveProvider, useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { AccessChecking, AccessGate } from '@/features/auth/access-gate'
@@ -13,13 +12,10 @@ import { ContentPreferenceProvider } from '@/features/preferences/content-prefer
 import { DocumentTitleProvider } from '@/hooks/use-document-title'
 import { normalizeAppPathname, protectedPaths } from '@/lib/app-route'
 import { routeModuleLoaders } from '@/lib/route-preload'
-import { HomePage } from '@/pages/home-page'
+import { HomePage, PosterSheet } from '@/pages/home-page'
 
 const AuthPage = lazy(() =>
   routeModuleLoaders.auth().then((module) => ({ default: module.AuthPage })),
-)
-const BackgroundsPage = lazy(() =>
-  routeModuleLoaders.backgrounds().then((module) => ({ default: module.BackgroundsPage })),
 )
 const CreditsPage = lazy(() =>
   routeModuleLoaders.credits().then((module) => ({ default: module.CreditsPage })),
@@ -65,24 +61,22 @@ export function App() {
       locationKey={`${location.pathname}${location.search}`}
     >
       <ContentPreferenceProvider>
-        <BackgroundRoot>
-          <Suspense
-            fallback={
-              <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">
-                <div className="flex items-center gap-3" role="status">
-                  <Spinner className="size-5" />
-                  正在打开档案…
-                </div>
+        <Suspense
+          fallback={
+            <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">
+              <div className="flex items-center gap-3" role="status">
+                <Spinner className="size-5" />
+                正在打开档案…
               </div>
-            }
-          >
-            <Routes>
-              <Route path="/auth" element={<AuthPage />} />
-              <Route path="/404" element={<NotFoundPage />} />
-              <Route path="*" element={<AppEntry />} />
-            </Routes>
-          </Suspense>
-        </BackgroundRoot>
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="/auth" element={<AuthPage />} />
+            <Route path="/404" element={<NotFoundPage />} />
+            <Route path="*" element={<AppEntry />} />
+          </Routes>
+        </Suspense>
       </ContentPreferenceProvider>
     </DocumentTitleProvider>
   )
@@ -115,7 +109,8 @@ function ArchiveRoutes() {
   }, [pathname])
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route path="backgrounds" element={<Navigate replace to="/" />} />
+      <Route element={<AppShell cover={<PosterSheet />} />}>
         <Route
           element={
             <ArchiveProvider>
@@ -143,7 +138,6 @@ function ArchiveRoutes() {
           <Route path="materials" element={<MaterialsPage />} />
           <Route path="map" element={<MealMapPage />} />
           <Route path="qb" element={<QbPage />} />
-          <Route path="backgrounds" element={<BackgroundsPage />} />
           <Route path="credits" element={<CreditsPage />} />
         </Route>
       </Route>
@@ -160,20 +154,23 @@ function HomeInitializationGate({
 }): ReactElement {
   const archive = useArchive()
   const loading = !archive.data && !archive.error
+  // Shell links push a new entry after access has already been checked. The
+  // cover can take input while the guide fetches its data on a direct return.
+  const initializing = useNavigationType() !== 'PUSH' && loading
   useReadingPosition(null, entered && !loading, () => undefined)
   // Keep the navigation behind the same full-screen gate as the cover.
   useLayoutEffect(() => {
     const root = document.getElementById('root')
-    if (entered || !loading || !root) return
+    if (entered || !initializing || !root) return
     const inert = root.inert
     root.inert = true
     return () => {
       root.inert = inert
     }
-  }, [entered, loading])
+  }, [entered, initializing])
 
   if (entered && loading) return <PageSkeleton />
-  return loading ? (
+  return initializing ? (
     createPortal(
       <div className="fixed inset-0 z-50">
         <AccessChecking />

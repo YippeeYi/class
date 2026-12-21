@@ -39,15 +39,17 @@
   transform: scaleX(-1);
 }
 .poster-flight,
-.poster-curtain {
+.poster-return {
   position: fixed;
   inset: 0;
   z-index: 65;
   overflow: hidden;
+}
+.poster-flight {
   pointer-events: none;
 }
-.poster-curtain {
-  background: var(--poster-ink);
+.poster-return .poster-hand span {
+  animation-play-state: paused;
 }
 .poster-flight > .ink-arrow,
 .poster-flight .poster-sheet > .ink-arrow {
@@ -74,6 +76,19 @@
 @keyframes press-ink-out {
   to {
     opacity: 0;
+  }
+}
+
+/* Keep the loading region in layout and accessible while a cache hit resolves. */
+.page-loading {
+  animation: show-page-loading var(--interaction-duration-fast) step-end;
+}
+@keyframes show-page-loading {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -123,7 +138,7 @@
   display: none;
 }
 .poster-home-link:is(:hover, :focus-visible) svg:first-child {
-  translate: -3px 0;
+  translate: 0 2px;
 }
 .app-topbar [data-slot="breadcrumb-page"] {
   font-weight: 800;

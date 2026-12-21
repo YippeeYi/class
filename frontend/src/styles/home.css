@@ -300,6 +300,7 @@ body:has(.guide-home)::-webkit-scrollbar {
   translate: calc(0.09em * var(--arrow-direction, 1)) -0.09em;
 }
 .guide-cover .guide-scroll-hint,
+.poster-return .guide-scroll-hint,
 .poster-flight .guide-scroll-hint {
   position: absolute;
   bottom: max(3.5svh, 1rem, env(safe-area-inset-bottom));
@@ -313,6 +314,7 @@ body:has(.guide-home)::-webkit-scrollbar {
   border-radius: 50%;
 }
 .guide-cover .guide-scroll-hint svg,
+.poster-return .guide-scroll-hint svg,
 .poster-flight .guide-scroll-hint svg {
   width: 60%;
   height: 60%;
@@ -347,6 +349,7 @@ body:has(.guide-home)::-webkit-scrollbar {
       -9vw 9vw 0 currentColor;
   }
   .guide-cover .guide-scroll-hint,
+  .poster-return .guide-scroll-hint,
   .poster-flight .guide-scroll-hint {
     bottom: calc(23vw + max(1.2rem, env(safe-area-inset-bottom)));
   }

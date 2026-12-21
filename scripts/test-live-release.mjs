@@ -150,7 +150,7 @@ try {
     }
     await page.reload()
     await waitQbContent(page)
-    for (const route of ['records', 'people', 'quotes', 'timeline', 'quiz', 'materials', 'map', 'backgrounds', 'credits', 'search?q=记录']) {
+    for (const route of ['records', 'people', 'quotes', 'timeline', 'quiz', 'materials', 'map', 'credits', 'search?q=记录']) {
       await page.goto(origin + route)
       await page.locator('main').waitFor()
       await page.waitForFunction(() => !/正在打开档案|正在验证访问权限|正在准备页面插图/.test(document.body.innerText))

@@ -1,5 +1,5 @@
 import {
-  ArrowLeft,
+  ArrowDown,
   ArrowUpRight,
   BookOpenText,
   ChartColumn,
@@ -12,12 +12,12 @@ import {
   Maximize2,
   Menu,
   Minimize2,
-  Palette,
   Quote,
   Search,
 } from 'lucide-react'
 import {
   type CSSProperties,
+  type ReactElement,
   Suspense,
   useCallback,
   useEffect,
@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
 import { ChronicleLogo, ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { SelectionMotionLayer, useSelectionMotion } from '@/components/archive/selection-motion'
@@ -94,13 +95,7 @@ const navigation = [
   { to: '/quiz', label: NAVIGATION_PAGE_NAMES['/quiz'], icon: ListChecks },
   { to: '/materials', label: NAVIGATION_PAGE_NAMES['/materials'], icon: Files },
   { to: '/map', label: NAVIGATION_PAGE_NAMES['/map'], icon: MapIcon },
-  {
-    to: '/backgrounds',
-    label: NAVIGATION_PAGE_NAMES['/backgrounds'],
-    icon: Palette,
-    section: '附页',
-  },
-  { to: '/credits', label: NAVIGATION_PAGE_NAMES['/credits'], icon: Heart },
+  { to: '/credits', label: NAVIGATION_PAGE_NAMES['/credits'], icon: Heart, section: '附页' },
 ]
 
 const FULLSCREEN_STORAGE_KEY = 'classRecord:keepFullscreen'
@@ -122,9 +117,10 @@ function preloadNavigationTarget(pathname: string) {
   void preloadRoute(pathname)
 }
 
-export function CoverNavigation() {
+export function CoverNavigation({ active }: { active: boolean }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
+    if (!active) return
     // While the archive is inert, its sidebar shortcut belongs to the cover directory.
     const toggleDirectory = (event: KeyboardEvent) => {
       if (event.key !== 'b' || !(event.ctrlKey || event.metaKey)) return
@@ -134,13 +130,14 @@ export function CoverNavigation() {
     }
     document.addEventListener('keydown', toggleDirectory)
     return () => document.removeEventListener('keydown', toggleDirectory)
-  }, [])
+  }, [active])
 
   return (
     <nav className="poster-tools" aria-label="封面导航">
       <Link
         to="/search"
         aria-label="搜索"
+        onPointerDown={() => preloadNavigationTarget('/search')}
         onPointerEnter={() => preloadNavigationTarget('/search')}
         onFocus={() => preloadNavigationTarget('/search')}
       >
@@ -157,6 +154,7 @@ export function CoverNavigation() {
               <Link
                 key={to}
                 to={to}
+                onPointerDown={() => preloadNavigationTarget(to)}
                 onPointerEnter={() => preloadNavigationTarget(to)}
                 onFocus={() => preloadNavigationTarget(to)}
               >
@@ -262,6 +260,7 @@ function ArchiveNavigation() {
               tooltip={label}
               aria-label={label}
               className="app-sidebar-navigation-item h-11 gap-3 rounded-lg px-3 text-data tracking-[0.08em] [&_svg]:size-[1.125rem] group-data-[collapsible=icon]:[&_svg]:size-4"
+              onPointerDown={() => preloadNavigationTarget(to)}
               onPointerEnter={() => preloadNavigationTarget(to)}
               onFocus={() => preloadNavigationTarget(to)}
               render={<NavLink to={destination} />}
@@ -371,11 +370,11 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
   )
 }
 
-export function AppShell() {
+export function AppShell({ cover }: { cover: ReactElement }) {
   const { clearAccess } = useAuth()
   const location = useLocation()
   const pathname = normalizeAppPathname(location.pathname)
-  const onNavigate = usePosterTravel(pathname)
+  const { onNavigate, returning, returnRef } = usePosterTravel(pathname)
   const isViewportLocked = viewportLockedPaths.has(pathname)
   const isWideContent = wideContentPaths.has(pathname)
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
@@ -486,6 +485,13 @@ export function AppShell() {
           style={{ '--sidebar-width': 'clamp(12rem, 17vw, 15rem)' } as CSSProperties}
           className="min-w-0 max-w-full"
         >
+          {returning &&
+            createPortal(
+              <div ref={returnRef} className="poster-return" aria-hidden="true">
+                <div inert>{cover}</div>
+              </div>,
+              document.body,
+            )}
           <RouteScrollManager />
           <CloseMobileSidebar key={location.key} />
           <a
@@ -521,7 +527,7 @@ export function AppShell() {
                       title="返回封面"
                       className="poster-home-link"
                     >
-                      <ArrowLeft aria-hidden="true" />
+                      <ArrowDown aria-hidden="true" />
                       <ChronicleWordmark />
                     </BreadcrumbLink>
                   </BreadcrumbItem>
@@ -558,7 +564,7 @@ export function AppShell() {
               </Breadcrumb>
               <div
                 id={PAGE_HEADER_ACTIONS_ID}
-                className="ml-auto hidden min-w-0 shrink-0 items-center gap-2 sm:flex"
+                className="ml-auto hidden min-h-10 min-w-0 flex-auto items-center justify-end gap-2 sm:flex"
               />
               {document.fullscreenEnabled && (
                 <Button
@@ -590,7 +596,7 @@ export function AppShell() {
             >
               <Suspense
                 fallback={
-                  <div className="grid min-h-48 place-items-center text-sm text-muted-foreground">
+                  <div className="page-loading grid min-h-48 place-items-center text-sm text-muted-foreground">
                     <div className="flex items-center gap-3" role="status" aria-live="polite">
                       <Spinner className="size-5" />
                       正在打开档案…

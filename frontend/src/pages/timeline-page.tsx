@@ -25,7 +25,6 @@ import {
   timelineMetricValue as metricValue,
   recordMentions,
   timelineMonthStats,
-  timelineScale,
   topTimelineEntries as topEntries,
 } from '@/features/timeline/timeline-model'
 import { usePersistentHighlight } from '@/hooks/use-persistent-highlight'
@@ -193,16 +192,6 @@ export function TimelinePage() {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([key, items]) => ({ key, label: key, value: metricValue(items, metric) }))
   }, [archivePeriods, metric])
-  const overallMonthScale = timelineScale(
-    allMonths.map((item) => item.value),
-    metric,
-    'month',
-  )
-  const dailyScale = timelineScale(
-    daily.map((item) => item.value),
-    metric,
-    'day',
-  )
   const dailyAuthorLegend = useMemo(
     () => [...authors.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
     [authors],
@@ -356,12 +345,7 @@ export function TimelinePage() {
               </CardHeader>
               <CardContent>
                 {allMonths.length ? (
-                  <TimelineBarChart
-                    data={allMonths}
-                    xKey="label"
-                    scale={overallMonthScale}
-                    unit={unit}
-                  />
+                  <TimelineBarChart data={allMonths} xKey="label" metric={metric} />
                 ) : (
                   <EmptyState title="没有可绘制的月份" description="目前没有月份已知的记录。" />
                 )}
@@ -541,13 +525,7 @@ export function TimelinePage() {
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <TimelineBarChart
-                        data={daily}
-                        xKey="day"
-                        scale={dailyScale}
-                        interval={2}
-                        unit={unit}
-                      />
+                      <TimelineBarChart data={daily} xKey="day" metric={metric} interval={2} />
                     </CardContent>
                   </Card>
                   <Card id="timeline-daily" tabIndex={-1} className="timeline-panel timeline-daily">

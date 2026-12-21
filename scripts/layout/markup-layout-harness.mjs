@@ -1,6 +1,6 @@
 export const markupLayoutHarness = String.raw`<!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><script src="/theme-bootstrap.js"></script></head>
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
   <body>
     <main id="root"></main>
     <script type="module">
@@ -13,13 +13,11 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       import { SelectionMotionLayer, useSelectionMotion } from '/src/components/archive/selection-motion.tsx'
       import { TooltipProvider } from '/src/components/ui/tooltip.tsx'
       import { DailyDistributionCell } from '/src/features/timeline/daily-distribution.tsx'
-      import { BackgroundsPage } from '/src/pages/backgrounds-page.tsx'
       import { HomePage } from '/src/pages/home-page.tsx'
       import { PeoplePage } from '/src/pages/people-page.tsx'
       import { PersonPage } from '/src/pages/person-page.tsx'
       import { QuizPage, SecretImage } from '/src/pages/quiz-page.tsx'
       import { RecordsPage } from '/src/pages/records-page.tsx'
-      import { BackgroundRoot } from '/src/components/layout/background-root.tsx'
       import { Badge } from '/src/components/ui/badge.tsx'
       import { Button } from '/src/components/ui/button.tsx'
       import { Input } from '/src/components/ui/input.tsx'
@@ -359,7 +357,6 @@ export const markupLayoutHarness = String.raw`<!doctype html>
         return e(MemoryRouter, null,
           e(TitleBoundary, null,
           e(ContentPreferenceProvider, null,
-          e(BackgroundRoot, null,
             e(React.Fragment, null,
               e(LocationProbe),
               e(TooltipProvider, { delay: 0 },
@@ -384,7 +381,6 @@ export const markupLayoutHarness = String.raw`<!doctype html>
                 e(DailyGrid, { id: 'medium', width: '38rem', columns: 7 }),
                 e(DailyGrid, { id: 'wide', width: '52rem', columns: 10 }),
                 e(ProtectedArchiveProvider, null,e(RecordsRouteFixture)),
-                e('section', { 'data-case': 'backgrounds', style: { width: '68rem', maxWidth: '100%', margin: '24px auto' } }, e(BackgroundsPage)),
                 e('section', { 'data-case': 'quiz-theme', style: { display: 'grid', width: '68rem', maxWidth: '100%', gap: '12px', margin: '24px auto' } },
                   e(QuizThemeFixture, { type: 'choice' }),
                   e(QuizThemeFixture, { type: 'fill' }),
@@ -415,7 +411,6 @@ export const markupLayoutHarness = String.raw`<!doctype html>
                 ),
               ),
             ),
-          ),
           ),
           ),
         )

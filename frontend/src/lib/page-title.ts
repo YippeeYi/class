@@ -11,7 +11,6 @@ export const NAVIGATION_PAGE_NAMES = {
   '/quiz': '答题',
   '/materials': '资料',
   '/map': '地图',
-  '/backgrounds': '风格',
   '/credits': '致谢',
 } as const
 
@@ -19,6 +18,7 @@ export type PageName = (typeof NAVIGATION_PAGE_NAMES)[keyof typeof NAVIGATION_PA
 
 const ROUTE_PAGE_NAMES: Readonly<Record<string, PageName | '验证' | '错误' | 'QB'>> = {
   ...NAVIGATION_PAGE_NAMES,
+  '/backgrounds': NAVIGATION_PAGE_NAMES['/'],
   '/person': NAVIGATION_PAGE_NAMES['/people'],
   '/auth': '验证',
   '/qb': 'QB',

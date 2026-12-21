@@ -94,19 +94,6 @@ const vite = await startApp()
 if ('listen' in vite) await vite.listen()
 const origin = vite.resolvedUrls.local[0]
 
-async function switchTheme(page, theme) {
-  await page.evaluate(async ({ source, theme }) => {
-    if (source) {
-      const { setThemePreset } = await import(source)
-      setThemePreset(theme)
-    } else {
-      // A static build exposes the appearance event, never the TypeScript modules.
-      window.dispatchEvent(new CustomEvent('classrecord:appearance', { detail: { background: 'default', theme } }))
-    }
-  }, { source: previewMode ? null : origin + 'src/components/layout/background-root.tsx', theme })
-  await page.waitForFunction(theme => document.documentElement.dataset.themePreset === theme, theme)
-}
-
 const browser = await engine.launch({ headless: true, ...(engine === chromium ? { executablePath: await findSystemChromium() } : {}) })
 const requests = []
 let validAccess = true
@@ -211,7 +198,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
 // Verify the actual fixture before measuring its layout or leaving the page.
 const routes = {
   '': '.guide-cover', records: '#record-r1', people: '[data-people-role]', person: '.record-surface',
-  quotes: '[data-quote-source]', timeline: '#timeline-year', backgrounds: '[data-theme-preset-option]',
+  quotes: '[data-quote-source]', timeline: '#timeline-year', backgrounds: '.guide-cover',
   quiz: '.quiz-question-card', materials: '[aria-label="资料阅读区"]', map: '.map-print:enabled',
   credits: 'main [data-slot="card"]', search: '#search-record', '404': '[data-slot="empty"]', missing: '[data-slot="empty"]',
 }
@@ -219,11 +206,41 @@ async function visitRoute(page, route) {
   await page.goto(origin + route)
   await page.locator('main').waitFor()
   const name = route.split(/[/?]/)[0]
+  if (name === 'backgrounds') {
+    await page.waitForURL(origin)
+    assert.equal(await page.locator('a[href$="/backgrounds"], [data-theme-preset-option]').count(), 0)
+  }
   if (name === 'qb') await waitQbContent(page)
   else await page.locator(routes[name]).first().waitFor()
   await page.waitForFunction(() => !/正在打开档案|正在验证访问权限|正在准备页面插图/.test(document.body.innerText))
   assert.equal(await page.getByText('页面发生意外错误', { exact: true }).count(), 0, route)
 }
+async function assertCoverPull(page) {
+  await page.locator('.poster-home-link').click()
+  const positions = await page.locator('.poster-return').evaluate(async el => {
+    const pull = el.getAnimations().find(animation => animation.id === 'poster-return')
+    pull.pause()
+    const points = [0, 0.5, 1].map(t => {
+      pull.currentTime = pull.effect.getTiming().duration * t
+      const { x, y } = el.getBoundingClientRect()
+      if (t === 0.5) {
+        const link = document.querySelector('.poster-home-link').getBoundingClientRect()
+        const hit = document.elementFromPoint(link.x + link.width / 2, link.y + link.height / 2)
+        if (!el.contains(hit)) throw new Error('The descending cover must intercept taps over the underlying navigation')
+      }
+      return { x, y }
+    })
+    pull.finish()
+    await pull.finished
+    return points
+  })
+  assert.ok(positions.every(({x,y}, i) => x === 0 && (!i || y > positions[i - 1].y)), 'the full poster descends on one axis')
+  assert.equal(positions[0].y, -page.viewportSize().height)
+  assert.equal(positions.at(-1).y, 0)
+  await page.locator('.guide-cover').waitFor()
+  assert.equal(await page.locator('.poster-return, .poster-flight').count(), 0, 'the interactive cover takes over without a second transition')
+}
+
 const waitCards = async (page, count) => {
   try {
     await page.waitForFunction((count) => document.querySelectorAll('main .record-surface').length === count, count)
@@ -535,17 +552,11 @@ try {
   assert.ok(Math.abs(await page.locator('#record-r1').evaluate((element) => element.getBoundingClientRect().top + scrollY) - nextRecordY) < 1, 'jump actions do not move following records')
   assert.ok(await jumpPanel.evaluate((element) => Math.abs(element.parentElement.parentElement.getBoundingClientRect().bottom - element.parentElement.previousElementSibling.getBoundingClientRect().bottom) < 1), 'jump actions do not enlarge the record wrapper')
   await page.screenshot({ path: '/tmp/class-record-jump-desktop.png' })
-  const lightJumpSurface = await jumpPanel.evaluate((element) => getComputedStyle(element).backgroundColor)
-  await switchTheme(page, 'ink')
-  await jumpPanel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
-  assert.notEqual(await jumpPanel.evaluate((element) => getComputedStyle(element).backgroundColor), lightJumpSurface, 'jump actions follow the dark theme surface')
+  assert.notEqual(await jumpPanel.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'jump actions have an opaque paper surface')
   await page.waitForFunction(() =>
     getComputedStyle(document.querySelector('[data-record-jump-actions]')).color ===
     getComputedStyle(document.body).color,
   )
-  await page.screenshot({ path: '/tmp/class-record-jump-dark.png' })
-  await switchTheme(page, 'auto')
-  await jumpPanel.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
   await page.evaluate(() => window.scrollBy({ top: -2, behavior: 'instant' }))
   assert.equal(await jumpPanel.count(), 1, 'programmatic scroll does not close jump actions')
   await jumpPanel.getByRole('button', { name: '留在此处' }).click()
@@ -954,7 +965,7 @@ try {
       holdValidation = undefined
       release.resolve()
     }
-    await history.locator('[data-theme-preset-option]').first().waitFor()
+    await history.locator('.guide-cover').waitFor()
     await history.goForward()
     await history.getByRole('link', { name: '人物一', exact: true }).waitFor()
     assert.deepEqual(redirects, [], 'leaving during validation must not replace a history entry with the login route')
@@ -1003,6 +1014,41 @@ try {
     }
     await picture.screenshot({ path: '/tmp/class-release-qb-image.png' })
     await images.close()
+  }
+  {
+    const direct = await contextFor()
+    const reader = await direct.newPage()
+    await reader.emulateMedia({ reducedMotion: 'no-preference' })
+    await visitRoute(reader, 'credits')
+    await reader.evaluate(() => {
+      window.__verificationShown = false
+      const observer = new MutationObserver(() => {
+        if (document.body.innerText.includes('正在验证访问权限')) window.__verificationShown = true
+        if (document.querySelector('.guide-cover')) observer.disconnect()
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    })
+    businessDelay = 150
+    await assertCoverPull(reader)
+    businessDelay = 0
+    assert.equal(await reader.evaluate(() => window.__verificationShown), false, 'returning from a direct credits visit must not flash the verification screen')
+    await reader.keyboard.press('Enter')
+    await reader.locator('.guide-cover').waitFor({ state: 'detached' })
+    await reader.locator('.guide-content').waitFor()
+    // Observe the animation before the timeline replaces its URL with the default period.
+    await reader.locator('#page-content').evaluate(content => {
+      const observer = new MutationObserver(() => {
+        const slide = content.getAnimations().find(animation => animation.id === 'page-entry')
+        if (!slide) return
+        observer.disconnect()
+        window.__timelineEntry = slide.finished.then(() => 'finished', () => 'cancelled')
+      })
+      observer.observe(content, { childList: true, subtree: true })
+    })
+    await reader.locator('.app-sidebar-navigation a[href$="/timeline"]').click()
+    await reader.waitForURL(url => url.searchParams.has('year') && url.searchParams.has('month'))
+    assert.equal(await reader.evaluate(() => window.__timelineEntry), 'finished', 'normalizing the timeline period must not cancel its entry animation')
+    await direct.close()
   }
   {
     const entryContext = await contextFor({ admin: true })
@@ -1124,15 +1170,15 @@ try {
       ), [['?chapter=main','正篇 · 2 条','正篇 2 条'],['?chapter=continuation','续篇 · 待续','续篇 待续']], 'chapter counts only include authorized main records')
       assert.equal(await home.locator('.guide-home a').count(), Number(hasHistory) + 2, 'archive links and eligible history navigation')
       for (const preset of ['paper', 'midnight']) {
+        await home.evaluate(theme => {
+          localStorage.setItem('classRecord:appearance:v1', JSON.stringify({ theme, background: 'mountain' }))
+        }, preset)
         for (const width of [320, 390, 768, 1024, 1920]) {
           await home.setViewportSize({ width, height: 900 })
           await home.reload()
           await home.locator('.guide-cover').waitFor()
           assert.equal(await home.locator('.guide-body').count(), 0)
-          await home.evaluate(preset => {
-            document.documentElement.dataset.themePreset = preset
-            document.documentElement.classList.toggle('dark', preset === 'midnight')
-          }, preset)
+          assert.equal(await home.evaluate(() => document.documentElement.classList.contains('dark')), false, 'legacy appearances cannot override the fixed paper palette')
           const cover = await home.locator('.guide-cover').boundingBox()
           const brand = await logo.boundingBox()
           const hint = await home.locator('.guide-scroll-hint').boundingBox()
@@ -1274,20 +1320,7 @@ try {
         assert.ok(Math.abs(frames.at(-1)[tip] - line[tip]) < 12 && frames.at(-1).width > line.width * 0.97)
         assert.equal(await home.locator('.poster-rule').evaluate(el => Math.sign(new DOMMatrix(getComputedStyle(el).transform).a)), direction)
         assert.equal(await home.locator('.guide-cover, #root[inert]').count(), 0)
-        await home.locator('.poster-home-link').click()
-        const positions = await home.locator('.guide-cover .poster-sheet').evaluate(async el => {
-          const [slide] = el.getAnimations()
-          slide.pause()
-          const points = [0,0.5,1].map(t => {
-            slide.currentTime = slide.effect.getTiming().duration * t
-            const { x,y } = el.getBoundingClientRect()
-            return { x,y }
-          })
-          slide.finish()
-          await slide.finished
-          return points
-        })
-        assert.ok(positions.every(({x,y}, i) => y === 0 && (!i || x < positions[i-1].x)), 'both returns travel to the left')
+        await assertCoverPull(home)
       }
       await home.mouse.move(960, 500)
       await home.mouse.wheel(0, 80)
@@ -1309,6 +1342,9 @@ try {
       assert.equal(exitState.count, 1, 'inertia cannot start a second exit animation')
       assert.equal(exitState.duration, 440)
       assert.ok(exitState.samples.every((y,i) => y < 0 && y > -900 && (!i || y < exitState.samples[i-1])), 'one upward slide reveals the guide')
+      await home.locator('.guide-cover').waitFor({ state: 'detached' })
+      await assertCoverPull(home)
+      await home.keyboard.press('Enter')
       await home.locator('.guide-cover').waitFor({ state: 'detached' })
       await home.emulateMedia({ reducedMotion: 'reduce' })
       await setting.focus()

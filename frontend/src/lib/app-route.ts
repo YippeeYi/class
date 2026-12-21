@@ -15,6 +15,7 @@ export const protectedPaths = new Set([
   '/materials',
   '/map',
   '/qb',
+  // Preserve the protected static entry for old bookmarks redirected to the cover.
   '/backgrounds',
   '/credits',
 ])

@@ -23,6 +23,9 @@ try {
   assert.equal(normalizeAppPathname('/records///'), '/records')
   assert.equal(normalizeAppPathname('/records/unknown'), '/records/unknown')
   assert.ok(protectedPaths.has('/qb'))
+  assert.ok(protectedPaths.has('/backgrounds'), 'bookmarks must keep a protected static route entry')
+  assert.equal('/backgrounds' in NAVIGATION_PAGE_NAMES, false)
+  assert.equal(pageNameForPath('/backgrounds/'), pageNameForPath('/'))
   assert.equal(protectedPaths.has('/qb/unknown'), false)
   assert.equal(pageNameForPath('/qb'), 'QB')
   assert.equal('/qb' in NAVIGATION_PAGE_NAMES, false, 'QB must not become a navigation page')
@@ -51,7 +54,7 @@ try {
   }
   assert.deepEqual(
     Object.values(NAVIGATION_PAGE_NAMES),
-    ['编日史', '记录', '人物', '名言', '统计', '搜索', '答题', '资料', '地图', '风格', '致谢'],
+    ['编日史', '记录', '人物', '名言', '统计', '搜索', '答题', '资料', '地图', '致谢'],
   )
   const app = await readFrontend('src/app.tsx')
   const shell = await readFrontend('src/components/layout/app-shell.tsx')

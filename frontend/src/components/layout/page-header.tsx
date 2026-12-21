@@ -40,7 +40,9 @@ export function PageHeaderActions({
   mobileClassName?: string
 }) {
   const [target, setTarget] = useState<HTMLElement | null>(null)
-  const [desktop, setDesktop] = useState(false)
+  const [desktop, setDesktop] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches,
+  )
 
   useLayoutEffect(() => {
     const media = window.matchMedia('(min-width: 640px)')
