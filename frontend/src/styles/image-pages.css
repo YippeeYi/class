@@ -13,6 +13,9 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
 }
+.map-print > span:first-child {
+  background: radial-gradient(circle, var(--rule) 0.8px, transparent 1px) center / 1rem 1rem;
+}
 .map-print:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -3px;
@@ -25,6 +28,7 @@
   justify-content: space-between;
   border-top: 1px solid var(--rule);
   padding: 0.875rem 1.25rem;
+  background: var(--paper);
 }
 #map-help > :last-child {
   display: none;
@@ -33,13 +37,13 @@
   display: inline-flex;
   gap: 0.5rem;
   align-items: center;
-  color: var(--primary);
-  font-weight: 600;
+  color: var(--poster-accent);
+  font-weight: 750;
 }
 .qb-print {
   background: var(--card);
   border-color: var(--rule);
-  box-shadow: var(--shadow-sm);
+  border-radius: 0;
 }
 .qb-print img {
   max-width: calc(100cqi - 2.5rem);

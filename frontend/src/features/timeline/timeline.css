@@ -38,7 +38,7 @@
 .timeline-totals {
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  border-block: 1px solid var(--rule);
+  border-block: 2px solid var(--foreground);
 }
 .timeline-month-stats {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -54,9 +54,17 @@
   overflow-wrap: anywhere;
 }
 .timeline-totals strong {
-  color: var(--primary);
-  font: 600 clamp(1.5rem, 3.2cqi, 2rem) / 1.1 var(--font-book);
+  color: var(--foreground);
+  font: italic 850 clamp(1.25rem, 2.55cqi, 2rem) / 1.1 var(--font-sans);
+  letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
+}
+.timeline-totals article:first-child {
+  color: var(--background);
+  background: var(--foreground);
+}
+.timeline-totals article:first-child strong {
+  color: inherit;
 }
 .timeline-month-stats article {
   display: flex;
@@ -66,6 +74,9 @@
 }
 .timeline-month-stats strong {
   color: var(--foreground);
+  font-family: var(--font-sans);
+  font-weight: 800;
+  font-style: italic;
 }
 
 .timeline-pair,
@@ -97,8 +108,19 @@
   min-width: 0;
 }
 .timeline-panel [data-slot="card-title"] {
+  font-family: var(--font-sans);
   font-size: 1.125rem;
-  font-weight: 600;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.timeline-panel [data-slot="card-title"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.88em;
+  height: 0.68em;
+  margin-right: 0.45em;
+  transform: skewX(-16deg);
+  background: linear-gradient(90deg, currentColor 25%, transparent 25% 44%, currentColor 44%);
 }
 .timeline-panel .period-head > div {
   min-width: 0;
@@ -146,6 +168,10 @@
 .period-choices button {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+.period-choices button > span:first-child {
+  font-size: 1rem;
+  font-weight: 750;
 }
 .period-choices button[aria-pressed="true"] {
   background: var(--primary);

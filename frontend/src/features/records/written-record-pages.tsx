@@ -1,4 +1,4 @@
-import { BookMarked, ChevronLeft, ChevronRight, Maximize2, Send } from 'lucide-react'
+import { BookMarked, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import {
   Fragment,
   type ReactNode,
@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/archive/async-state'
 import { ImageViewer } from '@/components/archive/image-viewer'
 import { mediaAffordanceClassName } from '@/components/archive/interaction'
 import { RecordCard } from '@/components/archive/record-card'
+import { ContinuationChapterIcon } from '@/components/archive/record-chapter-tabs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
@@ -325,8 +326,8 @@ export function WrittenRecordPages({
         <div key={page.page} className="written-record-text grid content-start">
           {currentEntry ? (
             <header className="written-imprint">
-              <h2 className="flex items-center gap-3 font-heading text-xl font-semibold tracking-wide text-primary">
-                <Send className="size-5" aria-hidden="true" />
+              <h2 className="flex items-center gap-3 font-heading text-xl font-bold tracking-wide">
+                <ContinuationChapterIcon className="size-5" aria-hidden="true" />
                 续篇 · {yearLabel(recordYear(currentEntry))}
               </h2>
               {safeIndex > 0 && !visiblePages[safeIndex - 1]?.page.startsWith('continuation/') && (

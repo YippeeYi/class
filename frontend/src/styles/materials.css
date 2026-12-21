@@ -22,11 +22,15 @@
   display: none;
 }
 .material-number {
-  color: var(--muted-foreground);
-  font-size: var(--text-meta);
+  color: var(--foreground);
+  font-size: var(--text-data);
+  font-weight: 750;
+  font-style: italic;
 }
 .material-index [aria-current] {
   scroll-margin-block: 0.25rem;
+  text-decoration: underline var(--seal) 2px;
+  text-underline-offset: 0.3em;
 }
 .material-index [aria-current] .material-number {
   color: var(--seal);
@@ -45,11 +49,25 @@
     clamp(1.125rem, 5cqi, 2.25rem);
 }
 .material-reading h2 {
+  position: relative;
+  font-family: var(--font-sans);
+  font-weight: 850;
+  letter-spacing: -0.025em;
   font-size: clamp(1.25rem, 4.5cqi, 1.75rem);
   line-height: 1.45;
   padding-bottom: 0.875rem;
   border-bottom: 1px solid var(--rule);
   margin-bottom: clamp(1rem, 4cqi, 1.625rem);
+}
+.material-reading h2::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: min(23%, 6rem);
+  height: 0.4rem;
+  background: var(--seal);
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
 }
 .material-reading .record-markup {
   font-family: var(--font-book);
@@ -79,6 +97,13 @@
   .material-index-title {
     display: flex;
     border-bottom: 1px solid var(--rule);
+    font-family: var(--font-sans);
+    font-weight: 800;
+    color: var(--background);
+    background: var(--foreground);
+  }
+  .material-index-title svg {
+    color: inherit;
   }
   .material-index-list {
     display: block;

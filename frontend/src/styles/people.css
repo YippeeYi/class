@@ -13,6 +13,30 @@
   border-bottom: 1px solid var(--rule);
 }
 
+[data-people-role] h2,
+.person-intro h1,
+.person-intro + div h2 {
+  font-family: var(--font-sans);
+  font-weight: 850;
+  letter-spacing: -0.025em;
+}
+[data-people-role] h2::before {
+  content: "";
+  display: inline-block;
+  width: 0.81em;
+  height: 0.81em;
+  margin-right: 0.5em;
+  background: var(--poster-accent);
+  transform: skewX(-12deg);
+}
+[data-people-role="teacher"] h2::before {
+  border-radius: 50%;
+  background: var(--seal);
+  transform: none;
+}
+[data-people-role="other"] h2::before {
+  background: linear-gradient(to right, currentColor 35%, transparent 35% 55%, currentColor 55%);
+}
 .people-table {
   table-layout: fixed;
   font-variant-numeric: tabular-nums;
@@ -26,12 +50,16 @@
 }
 .people-table th {
   font-size: var(--text-meta);
-  font-weight: 500;
-  color: var(--muted-foreground);
-  background: color-mix(in oklch, var(--muted) 66%, var(--paper));
+  font-weight: 650;
+  color: var(--background);
+  background: var(--foreground);
 }
 .people-table th:first-child {
   width: 4.5rem;
+}
+.people-table td:first-child {
+  font-style: italic;
+  font-weight: 750;
 }
 .people-table th:nth-child(2) {
   width: 20%;
@@ -52,7 +80,7 @@
   min-height: 2.25rem;
   align-items: center;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
 }
 .people-narrow-alias {
   display: none;
@@ -66,9 +94,28 @@
   padding: clamp(1rem, 3.5cqi, 2rem);
   margin-bottom: 1.75rem;
   background: var(--paper);
-  border: 1px solid var(--border);
-  border-top: 2px solid var(--primary);
+  border-top: 2px solid var(--foreground);
+  border-bottom: 1px solid var(--rule);
   overflow-wrap: anywhere;
+}
+.person-portrait {
+  position: relative;
+  isolation: isolate;
+}
+.person-portrait::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -0.45rem -0.38rem 32% 25%;
+  transform: skewX(-5deg);
+  background: var(--poster-red);
+}
+.person-portrait [data-slot="avatar-fallback"] {
+  font-family: var(--font-sans);
+  font-size: clamp(1.75rem, 8cqi, 3.75rem);
+  font-weight: 900;
+  color: var(--poster-paper);
+  background: var(--poster-blue);
 }
 .person-intro dl {
   display: flex;
@@ -77,6 +124,7 @@
 }
 .person-intro dl > div {
   display: flex;
+  min-width: 0;
   gap: 0.625rem;
 }
 .person-intro dt {
@@ -88,6 +136,7 @@
   border-top: 1px solid var(--border);
   padding-top: 0.875rem;
   min-width: 0;
+  font-family: var(--font-book);
 }
 @container roster (width >= 38rem) {
   .people-tools {

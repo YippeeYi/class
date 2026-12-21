@@ -1,0 +1,139 @@
+.entry-page {
+  grid-template-columns: minmax(0, 1.2fr) minmax(22rem, 1fr);
+}
+
+.entry-poster {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: var(--poster-paper);
+  background:
+    radial-gradient(circle at 8% 103%, var(--poster-ink) 0 20%, transparent 20.1%),
+    var(--poster-red);
+  clip-path: polygon(0 0, 100% 0, 93% 100%, 0 100%);
+}
+
+.entry-poster::before {
+  content: "";
+  position: absolute;
+  width: 83%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(var(--poster-ink) 0 1.8deg, transparent 1.8deg 30deg),
+    repeating-conic-gradient(currentColor 0 0.8deg, transparent 0.8deg 6deg);
+  mask-image:
+    radial-gradient(closest-side, transparent 87%, black 87.5%),
+    repeating-conic-gradient(from -70deg, black 0 120deg, transparent 120deg 180deg);
+  mask-composite: intersect;
+}
+
+.entry-poster::after {
+  content: "";
+  position: absolute;
+  inset: 77% -10% -20% 49%;
+  transform: rotate(-13deg);
+  background: var(--poster-blue);
+}
+
+.entry-title {
+  position: relative;
+  width: 91%;
+  transform: translateX(-2%) rotate(-10deg) skewX(-8deg);
+}
+
+.entry-hand {
+  position: absolute;
+  left: 48%;
+  width: 72%;
+  height: 1.1%;
+  transform-origin: left;
+  transform: rotate(-47deg);
+  color: var(--poster-ink);
+}
+.entry-hand::before,
+.entry-hand::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+}
+.entry-hand::before {
+  inset: 0;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.entry-hand::after {
+  top: 50%;
+  translate: -50% -50%;
+  width: 6.5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    currentColor 26%,
+    var(--poster-paper) 28% 54%,
+    currentColor 56%
+  );
+}
+
+.entry-form h1 {
+  font-size: clamp(1.75rem, 3vw, 2.75rem);
+  line-height: 1.2;
+  font-family: var(--font-sans);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  transform: skewX(-8deg);
+}
+.entry-form h1::after {
+  content: "";
+  display: inline-block;
+  width: 0.45em;
+  height: 0.45em;
+  margin-left: 0.2em;
+  background-color: var(--poster-red);
+}
+.entry-form :is([type="submit"], [data-slot="empty-content"] a) {
+  border-radius: 0;
+  font-weight: 750;
+}
+.entry-form [type="submit"] .lucide-arrow-right {
+  width: 1.4rem;
+  height: 1.4rem;
+  transition: translate var(--interaction-duration-standard) var(--interaction-ease-standard);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .entry-form [type="submit"]:hover .lucide-arrow-right {
+    translate: 0.25rem;
+  }
+}
+@media (width < 31rem), (width < 48rem) and (height >= 30rem) {
+  .entry-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: clamp(8rem, 31svh, 16rem) 1fr;
+  }
+  .entry-poster {
+    clip-path: polygon(0 0, 100% 0, 100% 90%, 0 100%);
+  }
+  .entry-title {
+    width: min(79%, 54svh, 25rem);
+  }
+  .entry-poster::before {
+    width: min(67%, 36svh, 18rem);
+  }
+  .entry-poster::after {
+    inset: 75% -10% -20% 72%;
+  }
+  .entry-hand {
+    height: 1.8%;
+    width: min(63%, 43svh);
+  }
+}
+@media (width >= 31rem) and (height < 30rem) {
+  .entry-form {
+    gap: 1rem;
+    padding: 0.875rem 1.5rem;
+  }
+  .entry-form [data-slot="card-header"] {
+    gap: 0.5rem;
+  }
+}

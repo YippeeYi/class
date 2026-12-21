@@ -26,7 +26,7 @@
 }
 
 @theme inline {
-  --font-heading: var(--font-book);
+  --font-heading: var(--font-sans);
   --font-sans:
     "Geist Variable", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
@@ -77,44 +77,60 @@
 }
 
 :root {
-  --background: oklch(0.972 0.009 100);
-  --foreground: oklch(0.291 0.027 184);
-  --card: oklch(0.996 0.007 97);
+  --poster-ink: rgb(22 19 16);
+  --poster-blue: rgb(23 39 190);
+  --poster-red: rgb(232 54 25);
+  --poster-paper: rgb(255 240 211);
+  --poster-accent: var(--poster-blue);
+  --seal: rgb(173 42 19);
+  --paper-texture:
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 35px,
+      color-mix(in oklab, var(--foreground) 3%, transparent) 36px
+    ),
+    linear-gradient(
+      155deg,
+      var(--background),
+      color-mix(in oklab, var(--secondary) 16%, var(--background))
+    );
+  --background: var(--poster-paper);
+  --foreground: var(--poster-ink);
+  --card: rgb(255 245 223);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.996 0.007 97);
+  --popover: rgb(255 248 232);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.4 0.065 183);
-  --primary-foreground: oklch(0.996 0.008 99);
-  --secondary: oklch(0.933 0.012 138);
-  --secondary-foreground: oklch(0.363 0.041 181);
-  --muted: oklch(0.939 0.011 118);
-  --muted-foreground: oklch(0.49 0.023 169);
-  --accent: oklch(0.928 0.013 153);
-  --accent-foreground: oklch(0.335 0.051 183);
-  --destructive: oklch(0.513 0.168 30);
-  --border: oklch(0.872 0.015 132);
-  --input: oklch(0.813 0.022 148);
-  --ring: oklch(0.509 0.064 181);
-  --chart-1: oklch(0.461 0.075 181);
-  --chart-2: oklch(0.575 0.134 36);
-  --chart-3: oklch(0.62 0.053 239);
-  --chart-4: oklch(0.686 0.108 77);
-  --chart-5: oklch(0.662 0.058 134);
-  --radius: 0.5rem;
-  --sidebar: oklch(0.951 0.011 123);
-  --sidebar-foreground: oklch(0.386 0.034 176);
+  --primary: var(--poster-accent);
+  --primary-foreground: rgb(255 251 240);
+  --secondary: rgb(239 221 189);
+  --secondary-foreground: var(--foreground);
+  --muted: rgb(242 229 204);
+  --muted-foreground: rgb(95 82 69);
+  --accent: rgb(231 228 228);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--seal);
+  --border: rgb(198 181 153);
+  --input: rgb(145 126 104);
+  --ring: var(--poster-accent);
+  --chart-1: var(--poster-blue);
+  --chart-2: var(--poster-red);
+  --chart-3: var(--poster-ink);
+  --chart-4: oklch(0.72 0.14 80);
+  --chart-5: oklch(0.56 0.088 190);
+  --radius: 0.125rem;
+  --sidebar: rgb(246 228 195);
+  --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.909 0.02 155);
-  --sidebar-accent-foreground: oklch(0.364 0.059 180);
-  --sidebar-border: oklch(0.879 0.018 135);
+  --sidebar-accent: rgb(231 216 192);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
-  --seal: oklch(0.521 0.149 34);
   --paper: color-mix(in oklch, var(--card) 95%, transparent);
-  --rule: color-mix(in oklch, var(--primary) 36%, var(--border));
-  --elevation-subtle: 0 1px 2px oklch(0.22 0.016 55 / 7%);
-  --elevation-raised: 0 2px 5px -3px oklch(0.22 0.016 55 / 12%);
-  --elevation-overlay: 0 8px 32px -10px rgb(25 47 42 / 22%), 0 3px 8px -4px rgb(25 47 42 / 10%);
+  --rule: color-mix(in oklab, var(--foreground) 61%, var(--border));
+  --elevation-subtle: 0 1px 0 rgb(22 19 16 / 12%);
+  --elevation-raised: 2px 2px 0 rgb(22 19 16 / 15%);
+  --elevation-overlay: 4px 4px 0 rgb(22 19 16 / 19%);
   --interaction-duration-fast: 120ms;
   --interaction-duration-press-in: 82ms;
   --interaction-duration-release: 210ms;
@@ -143,7 +159,8 @@
 }
 
 .dark {
-  --seal: oklch(0.788 0.125 36);
+  --poster-accent: rgb(156 186 255);
+  --seal: rgb(255 144 114);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -175,9 +192,9 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --elevation-subtle: 0 1px 2px rgb(0 0 0 / 16%);
-  --elevation-raised: 0 2px 5px -3px rgb(0 0 0 / 24%);
-  --elevation-overlay: 0 4px 10px -5px rgb(0 0 0 / 30%);
+  --elevation-subtle: 0 1px 0 rgb(0 0 0 / 24%);
+  --elevation-raised: 2px 2px 0 rgb(0 0 0 / 32%);
+  --elevation-overlay: 4px 4px 0 rgb(0 0 0 / 42%);
 }
 
 @layer base {
@@ -283,10 +300,11 @@
     text-wrap: pretty;
   }
   .lucide {
-    stroke-width: 1.75;
+    stroke-width: 2;
   }
   ::selection {
-    background: color-mix(in oklch, var(--primary) 22%, transparent);
+    color: var(--primary-foreground);
+    background: var(--primary);
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -412,6 +430,52 @@ body [data-slot="card"] {
 
 body
   :where(
+    [data-slot="card-title"],
+    [data-slot="dialog-title"],
+    [data-slot="alert-dialog-title"],
+    [data-slot="empty-title"]
+  ) {
+  font-weight: 750;
+  letter-spacing: 0.015em;
+}
+
+body [data-slot="empty-header"] {
+  position: relative;
+  padding-bottom: 1rem;
+}
+
+body [data-slot="empty-header"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 3.5rem;
+  height: 4px;
+  background: var(--seal);
+  clip-path: polygon(0 75%, 100% 0, 97% 100%, 0 100%);
+  pointer-events: none;
+}
+
+/* The search glyph and baseline belong to the same control on every index. */
+body .lucide-search:has(+ [data-slot="input"]) {
+  color: var(--foreground);
+  stroke-width: 2.35;
+  pointer-events: none;
+}
+
+body .lucide-search + [data-slot="input"] {
+  border-color: transparent;
+  border-bottom-color: var(--foreground);
+  border-radius: 0;
+  background-color: color-mix(in oklab, var(--popover) 75%, transparent);
+  caret-color: var(--poster-accent);
+}
+
+body .lucide-search + [data-slot="input"]:focus-visible {
+  border-color: var(--ring);
+}
+
+body
+  :where(
     [data-slot="input"],
     [data-slot="textarea"],
     [data-slot="select-trigger"],
@@ -514,7 +578,8 @@ body [data-slot="switch"][data-disabled] {
 }
 
 body [data-slot="toggle"][aria-pressed="true"] {
-  border-color: var(--interaction-border-selected);
+  border-color: var(--primary);
+  background-image: linear-gradient(135deg, var(--primary) 0 5px, transparent 5.5px);
   background-color: var(--interaction-surface-selected);
   color: var(--foreground);
 }
@@ -528,20 +593,23 @@ body [data-slot="tabs-trigger"]:not(:disabled):active {
   background-color: var(--interaction-surface-pressed);
 }
 
-/* Compact mode switches restore the project's original shared selected
-   surface. The shadcn Tabs root still owns value, keyboard and focus state;
-   this layer only moves between measured trigger bounds. */
+/* Keep the full trigger bounds for interrupted selection animations.
+   Only the printed wedge inside those bounds travels under the text. */
 body .app-segmented-control[data-segmented-control="true"] {
   position: relative;
   isolation: isolate;
   contain: paint;
   display: grid;
+  /* The selector is measured once before the hook supplies its column count. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   grid-template-columns: repeat(var(--selection-count), minmax(0, 1fr));
   height: auto;
   gap: 0;
   overflow: hidden;
   padding: 3px;
-  background: color-mix(in oklch, var(--muted) 87%, var(--border));
+  border-radius: 0;
+  background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat;
 }
 
 body .app-segmented-control[data-segmented-control="true"] > .app-selection-indicator {
@@ -551,14 +619,11 @@ body .app-segmented-control[data-segmented-control="true"] > .app-selection-indi
   left: 0;
   width: var(--selection-width, 0px);
   height: var(--selection-height, 0px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-concentric-inset);
-  background: var(--card);
+  background: var(--selection-ink, var(--seal));
+  clip-path: polygon(8% 100%, 92% calc(100% - 4px), 90% 100%);
   transform: translate3d(var(--selection-x, 0px), var(--selection-y, 0px), 0);
   transform-origin: top left;
-  transition:
-    background-color var(--interaction-duration-standard) var(--interaction-ease-standard),
-    border-color var(--interaction-duration-standard) var(--interaction-ease-standard);
+  transition: background-color var(--interaction-duration-standard) var(--interaction-ease-standard);
   pointer-events: none;
 }
 
@@ -577,13 +642,20 @@ body
 body
   .app-segmented-control[data-segmented-control="true"]
   > .app-segmented-trigger[data-slot="tabs-trigger"][data-active] {
-  color: var(--primary);
-  font-weight: 600;
+  color: var(--foreground);
+  font-weight: 750;
 }
 
 .app-segmented-trigger[data-slot="tabs-trigger"]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  body .app-segmented-control[data-segmented-control="true"] > .app-selection-indicator {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }
 
 body
@@ -1263,9 +1335,9 @@ body .app-interactive-media:not(:disabled):active {
   }
 
   .quiz-question-card {
-    --quiz-type-accent: oklch(0.54 0.1 245);
-    --quiz-type-surface: oklch(0.95 0.025 245);
-    --quiz-type-ink: oklch(0.39 0.085 245);
+    --quiz-type-accent: var(--poster-accent);
+    --quiz-type-surface: var(--muted);
+    --quiz-type-ink: var(--poster-accent);
     --quiz-success-surface: oklch(0.96 0.025 155);
     --quiz-success-foreground: oklch(0.37 0.1 155);
     --quiz-success-emphasis: oklch(0.53 0.11 155);
@@ -1278,9 +1350,9 @@ body .app-interactive-media:not(:disabled):active {
     --quiz-hint-foreground: oklch(0.42 0.075 67);
     --quiz-hint-emphasis: oklch(0.59 0.105 76);
     --quiz-option-surface: color-mix(in oklch, var(--card) 92%, var(--muted));
-    --quiz-option-hover-surface: color-mix(in oklch, var(--quiz-type-accent) 8%, var(--card));
-    --quiz-option-pressed-surface: color-mix(in oklch, var(--quiz-type-accent) 13%, var(--card));
-    --quiz-option-selected-surface: color-mix(in oklch, var(--quiz-type-accent) 16%, var(--card));
+    --quiz-option-hover-surface: color-mix(in oklab, var(--quiz-type-accent) 8%, var(--card));
+    --quiz-option-pressed-surface: color-mix(in oklab, var(--quiz-type-accent) 13%, var(--card));
+    --quiz-option-selected-surface: color-mix(in oklab, var(--quiz-type-accent) 16%, var(--card));
     --quiz-option-foreground: var(--foreground);
     --quiz-option-disabled-surface: color-mix(in oklch, var(--muted) 52%, var(--card));
     --quiz-option-disabled-foreground: color-mix(
@@ -1290,19 +1362,15 @@ body .app-interactive-media:not(:disabled):active {
     );
   }
   .quiz-question-card[data-question-type="fill"] {
-    --quiz-type-accent: oklch(0.59 0.105 76);
-    --quiz-type-surface: oklch(0.96 0.032 82);
-    --quiz-type-ink: oklch(0.4 0.08 67);
+    --quiz-type-accent: var(--seal);
+    --quiz-type-ink: var(--foreground);
   }
   .quiz-question-card[data-question-type="judge"] {
-    --quiz-type-accent: oklch(0.53 0.08 170);
-    --quiz-type-surface: oklch(0.95 0.027 170);
-    --quiz-type-ink: oklch(0.37 0.065 170);
+    --quiz-type-accent: var(--foreground);
+    --quiz-type-ink: var(--foreground);
   }
   .dark .quiz-question-card {
-    --quiz-type-accent: oklch(0.73 0.105 245);
-    --quiz-type-surface: oklch(0.285 0.04 245);
-    --quiz-type-ink: oklch(0.88 0.065 238);
+    --quiz-type-ink: var(--foreground);
     --quiz-success-surface: oklch(0.28 0.045 155);
     --quiz-success-foreground: oklch(0.86 0.09 155);
     --quiz-success-emphasis: oklch(0.68 0.12 155);
@@ -1314,16 +1382,6 @@ body .app-interactive-media:not(:disabled):active {
     --quiz-hint-surface: oklch(0.295 0.042 72);
     --quiz-hint-foreground: oklch(0.9 0.065 78);
     --quiz-hint-emphasis: oklch(0.76 0.105 78);
-  }
-  .dark .quiz-question-card[data-question-type="fill"] {
-    --quiz-type-accent: oklch(0.76 0.105 78);
-    --quiz-type-surface: oklch(0.295 0.042 72);
-    --quiz-type-ink: oklch(0.9 0.065 78);
-  }
-  .dark .quiz-question-card[data-question-type="judge"] {
-    --quiz-type-accent: oklch(0.74 0.085 165);
-    --quiz-type-surface: oklch(0.285 0.038 165);
-    --quiz-type-ink: oklch(0.88 0.06 160);
   }
   .quiz-question-header {
     background: transparent;
@@ -1468,6 +1526,13 @@ body .app-interactive-media:not(:disabled):active {
   white-space: normal;
 }
 
+/* References on a redaction share its reversed ink and reveal immediately.
+   The link button's default color transition would otherwise lag the text. */
+.record-redacted :is(a, button) {
+  color: inherit;
+  transition-property: background-color;
+}
+
 .record-latex .katex-html :is(.markup-link, .record-annotation) {
   position: relative;
   z-index: 1;
@@ -1548,7 +1613,7 @@ body .app-interactive-media:not(:disabled):active {
   flex: 0 0 auto;
   place-items: center;
   border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--quiz-type-accent) 12%, var(--muted));
+  background: color-mix(in oklab, var(--quiz-type-accent) 12%, var(--muted));
   color: var(--quiz-type-ink);
   font-size: 0.8125rem;
   font-weight: 700;
@@ -1797,7 +1862,7 @@ body .app-interactive-media:not(:disabled):active {
   color: var(--sidebar-primary);
 }
 .app-sidebar-imprint svg {
-  width: 5.5rem;
+  width: clamp(5.5rem, 9vw, 7rem);
   height: auto;
 }
 
@@ -1946,21 +2011,34 @@ body
   box-sizing: border-box;
   overflow: clip;
   cursor: pointer;
-  border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
-  border-radius: var(--radius-panel);
-  background: color-mix(in oklch, var(--background) 62%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--paper);
   color: var(--foreground);
-  box-shadow: var(--elevation-subtle);
   transform-origin: center;
   translate: 0 0;
   scale: 1;
   transition:
-    border-radius var(--interaction-duration-slow) var(--interaction-ease-standard),
     border-color var(--interaction-duration-standard) var(--interaction-ease-standard),
-    background-color var(--interaction-duration-standard) var(--interaction-ease-standard),
-    box-shadow var(--interaction-duration-standard) var(--interaction-ease-standard),
     translate var(--interaction-duration-release) var(--interaction-ease-standard),
     scale var(--interaction-duration-release) var(--interaction-ease-standard);
+}
+
+.appearance-choice::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+  background: var(--seal);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--interaction-duration-standard) var(--interaction-ease-standard);
+  pointer-events: none;
+}
+
+.appearance-choice[data-selected="true"]::after {
+  transform: scaleX(1);
 }
 
 /* Keep the motion cadence of shadcn/Base UI overlays, popups and stateful
@@ -1977,6 +2055,22 @@ body
 ) {
   animation-duration: var(--interaction-duration-fast);
   animation-timing-function: var(--interaction-ease-standard);
+}
+
+body
+  :is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="hover-card-content"],
+    [data-slot="select-content"],
+    [data-slot="dialog-content"]:not(.image-viewer-dialog),
+    [data-slot="alert-dialog-content"]
+  ) {
+  border-radius: var(--radius-control);
+  box-shadow:
+    0 0 0 1px var(--rule),
+    var(--elevation-overlay);
 }
 
 body
@@ -2001,19 +2095,15 @@ body [data-slot="switch-thumb"] {
 }
 @media (hover: hover) and (pointer: fine) {
   .appearance-choice:hover {
-    border-color: color-mix(in oklch, var(--primary) 38%, var(--border));
-    background: color-mix(in oklch, var(--background) 76%, transparent);
-    box-shadow: var(--elevation-subtle);
+    border-color: var(--foreground);
   }
 }
 .appearance-choice[data-selected="true"] {
-  border-color: color-mix(in oklch, var(--primary) 72%, var(--border));
-  background: color-mix(in oklch, var(--primary) 7%, var(--background));
-  box-shadow: var(--elevation-subtle);
+  border-color: var(--foreground);
+  background: var(--background);
 }
 .appearance-choice:not(:has([data-slot="radio-group-item"][data-disabled])):active {
-  background: color-mix(in oklch, var(--primary) 10%, var(--background));
-  box-shadow: var(--elevation-subtle);
+  background: var(--interaction-surface-pressed);
   translate: 0 var(--app-surface-press-shift);
   scale: var(--app-surface-press-scale);
   transition-duration: var(--interaction-duration-press-in);
@@ -2028,7 +2118,6 @@ body [data-slot="switch-thumb"] {
   border-color: var(--ring);
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  box-shadow: var(--elevation-subtle);
 }
 .appearance-choice:has([data-slot="radio-group-item"][data-disabled]) {
   cursor: not-allowed;
@@ -2150,8 +2239,8 @@ body [data-slot="switch-thumb"] {
 
 #root .record-surface[data-record-jump-highlight="true"] {
   z-index: 1;
-  border-color: color-mix(in oklch, var(--primary) 76%, var(--record-rest-border));
-  background-color: color-mix(in oklch, var(--primary) 6%, var(--card));
+  border-color: color-mix(in oklab, var(--primary) 76%, var(--record-rest-border));
+  background-color: color-mix(in oklab, var(--primary) 6%, var(--card));
   box-shadow: none;
 }
 
@@ -2162,8 +2251,8 @@ body [data-slot="switch-thumb"] {
 
 @keyframes record-jump-highlight-fade {
   0% {
-    border-color: color-mix(in oklch, var(--primary) 76%, var(--record-rest-border));
-    background-color: color-mix(in oklch, var(--primary) 6%, var(--card));
+    border-color: color-mix(in oklab, var(--primary) 76%, var(--record-rest-border));
+    background-color: color-mix(in oklab, var(--primary) 6%, var(--card));
   }
   100% {
     border-color: var(--record-rest-border);
@@ -2608,14 +2697,6 @@ body [data-slot="switch-thumb"] {
   --sidebar-ring: oklch(0.72 0.11 172);
 }
 
-[data-theme-preview] {
-  --appearance-preview-bg: oklch(0.972 0.009 100);
-  --appearance-preview-card: oklch(0.996 0.007 97);
-  --appearance-preview-text: oklch(0.291 0.027 184);
-  --appearance-preview-muted: oklch(0.49 0.023 169);
-  --appearance-preview-accent: oklch(0.4 0.065 183);
-  --appearance-preview-border: oklch(0.872 0.015 132);
-}
 [data-theme-preview="paper"] {
   --appearance-preview-bg: oklch(0.982 0.006 82);
   --appearance-preview-card: oklch(0.995 0.003 82 / 88%);
@@ -2689,21 +2770,84 @@ body [data-slot="switch-thumb"] {
   --appearance-preview-border: oklch(0.44 0.065 292);
 }
 .appearance-preset-preview {
-  border-color: var(--appearance-preview-border);
+  isolation: isolate;
   background: var(--appearance-preview-bg);
-}
-.appearance-preset-preview-card {
-  border-color: var(--appearance-preview-border);
-  background: var(--appearance-preview-card);
+  border-block: 1px solid var(--appearance-preview-border);
+  overflow: hidden;
 }
 .appearance-preset-preview-heading {
+  z-index: 1;
+  transform: rotate(-7deg) skewX(-6deg);
   color: var(--appearance-preview-text);
 }
 .appearance-preset-preview-copy {
-  background: var(--appearance-preview-muted);
+  position: absolute;
+  left: 5%;
+  bottom: 8%;
+  height: 4px;
+  width: 28%;
+  background: repeating-linear-gradient(
+    112deg,
+    var(--appearance-preview-muted) 0 3px,
+    transparent 3px 5px
+  );
 }
 .appearance-preset-preview-accent {
+  position: absolute;
+  inset: auto -6% -10% auto;
+  width: min(39%, 4.5rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
   background: var(--appearance-preview-accent);
+}
+
+.appearance-preset-preview::before {
+  content: "";
+  position: absolute;
+  inset: 14% 8%;
+  background: var(--appearance-preview-card);
+  transform: skewX(-12deg);
+}
+
+.appearance-preset-preview::after {
+  content: "";
+  position: absolute;
+  right: 6%;
+  top: 8%;
+  width: 18%;
+  height: 8%;
+  background: var(--appearance-preview-accent);
+  transform: skewX(-12deg);
+}
+
+.appearance-paper-preview {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background-image: var(--paper-texture);
+}
+
+.appearance-paper-preview::before {
+  content: "";
+  position: absolute;
+  top: -8%;
+  left: -6%;
+  width: 29%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--poster-red);
+}
+
+.appearance-paper-preview::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 32%;
+  height: 62%;
+  background: var(--poster-blue);
+  clip-path: polygon(82% 0, 100% 0, 100% 100%, 0 100%);
 }
 
 /* Keep this final so no page, component or theme rule declared later can

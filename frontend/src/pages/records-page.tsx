@@ -221,6 +221,30 @@ export function RecordsPage() {
   const [params] = useSearchParams()
   const [view, setView] = useState<'list' | 'written'>('list')
   const [criteria, setCriteria] = useState<RecordCriteria>(() => criteriaFromSearch(params))
+  const readingRoot = useRef<HTMLDivElement>(null)
+  const chapterFrom = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    // Only a chapter tab press moves the text. History, links and permission rechecks stay still.
+    const from = chapterFrom.current
+    chapterFrom.current = null
+    if (from === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const target = readingRoot.current?.querySelector<HTMLElement>(
+      view === 'list' ? '.record-register' : '.written-record-text, [data-slot="empty"]',
+    )
+    if (!target) return
+    const order = ['', 'main', 'continuation']
+    const forward = order.indexOf(criteria.chapter || '') > order.indexOf(from)
+    const style = getComputedStyle(target)
+    const slide = target.animate(
+      [{ translate: forward ? 'min(4vw, 2rem)' : 'max(-4vw, -2rem)' }, { translate: '0' }],
+      {
+        id: 'record-chapter-move',
+        duration: Number.parseFloat(style.getPropertyValue('--interaction-duration-slow')) || 200,
+        easing: style.getPropertyValue('--interaction-ease-standard').trim() || 'ease-out',
+      },
+    )
+    return () => slide.cancel()
+  }, [criteria.chapter, view])
   const [pageKey, setPageKey] = useState('')
   const suppressNextLocationJump = useRef(false)
   const replaceRouteState = useCallback(
@@ -733,7 +757,7 @@ export function RecordsPage() {
     />
   ) : undefined
   return (
-    <div className={view === 'list' ? 'record-index' : 'record-book'}>
+    <div ref={readingRoot} className={view === 'list' ? 'record-index' : 'record-book'}>
       <PageHeading
         title="记录"
         compact
@@ -799,6 +823,9 @@ export function RecordsPage() {
         records={sources}
         value={criteria}
         onChange={(value) => {
+          if (value !== EMPTY_RECORD_CRITERIA && value.chapter !== criteria.chapter) {
+            chapterFrom.current = criteria.chapter || ''
+          }
           setJumpError('')
           setJumpPanel(null)
           replaceRouteState(view, value)

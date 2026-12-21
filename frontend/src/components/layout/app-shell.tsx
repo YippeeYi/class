@@ -1,4 +1,6 @@
 import {
+  ArrowLeft,
+  ArrowUpRight,
   BookOpenText,
   ChartColumn,
   ContactRound,
@@ -8,6 +10,7 @@ import {
   LogOut,
   Map as MapIcon,
   Maximize2,
+  Menu,
   Minimize2,
   Palette,
   Quote,
@@ -26,6 +29,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-rou
 import { ChronicleLogo, ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { SelectionMotionLayer, useSelectionMotion } from '@/components/archive/selection-motion'
 import { PAGE_HEADER_ACTIONS_ID, PageHeaderProvider } from '@/components/layout/page-header'
+import { usePosterTravel } from '@/components/layout/poster-travel'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -46,6 +50,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import {
   Sidebar,
   SidebarContent,
@@ -73,6 +78,7 @@ import { completeRecordJump, isRecordJumpActive } from '@/lib/record-navigation'
 import { preloadRoute } from '@/lib/route-preload'
 import { cn } from '@/lib/utils'
 import { revealSelectedItem } from '@/lib/viewport-scroll'
+import '@/styles/press.css'
 
 const navigation = [
   { to: '/records', label: NAVIGATION_PAGE_NAMES['/records'], icon: BookOpenText, section: '纪事' },
@@ -114,6 +120,56 @@ function isNavigationActive(activePath: string, destination: string) {
 
 function preloadNavigationTarget(pathname: string) {
   void preloadRoute(pathname)
+}
+
+export function CoverNavigation() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    // While the archive is inert, its sidebar shortcut belongs to the cover directory.
+    const toggleDirectory = (event: KeyboardEvent) => {
+      if (event.key !== 'b' || !(event.ctrlKey || event.metaKey)) return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen((current) => !current)
+    }
+    document.addEventListener('keydown', toggleDirectory)
+    return () => document.removeEventListener('keydown', toggleDirectory)
+  }, [])
+
+  return (
+    <nav className="poster-tools" aria-label="封面导航">
+      <Link
+        to="/search"
+        aria-label="搜索"
+        onPointerEnter={() => preloadNavigationTarget('/search')}
+        onFocus={() => preloadNavigationTarget('/search')}
+      >
+        <Search />
+      </Link>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger render={<Button variant="ghost" size="icon" aria-label="目录" />}>
+          <Menu className="size-[60%]" />
+        </SheetTrigger>
+        <SheetContent className="poster-directory">
+          <SheetTitle>目录</SheetTitle>
+          <nav aria-label="档案目录">
+            {navigation.map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                onPointerEnter={() => preloadNavigationTarget(to)}
+                onFocus={() => preloadNavigationTarget(to)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+                <ArrowUpRight className="ml-auto" aria-hidden="true" />
+              </Link>
+            ))}
+          </nav>
+        </SheetContent>
+      </Sheet>
+    </nav>
+  )
 }
 
 function RouteScrollManager() {
@@ -241,12 +297,12 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
               size="lg"
               tooltip="编日史"
               aria-label="编日史"
-              className="app-sidebar-imprint gap-3 rounded-lg hover:bg-transparent"
+              className="app-sidebar-imprint rounded-lg hover:bg-transparent"
               onPointerEnter={() => preloadNavigationTarget('/')}
               onFocus={() => preloadNavigationTarget('/')}
-              render={<Link to="/" />}
+              render={<Link to="/" data-cover-return />}
             >
-              <ChronicleLogo className="group-data-[collapsible=icon]:size-8" />
+              <ChronicleLogo className="hidden size-8 group-data-[collapsible=icon]:block" />
               <ChronicleWordmark />
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -319,6 +375,7 @@ export function AppShell() {
   const { clearAccess } = useAuth()
   const location = useLocation()
   const pathname = normalizeAppPathname(location.pathname)
+  const onNavigate = usePosterTravel(pathname)
   const isViewportLocked = viewportLockedPaths.has(pathname)
   const isWideContent = wideContentPaths.has(pathname)
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
@@ -425,6 +482,7 @@ export function AppShell() {
     <PageHeaderProvider registerTitle={registerTitle}>
       <TooltipProvider>
         <SidebarProvider
+          onClickCapture={onNavigate}
           style={{ '--sidebar-width': 'clamp(12rem, 17vw, 15rem)' } as CSSProperties}
           className="min-w-0 max-w-full"
         >
@@ -443,16 +501,28 @@ export function AppShell() {
               isViewportLocked && 'h-svh min-h-0 overflow-hidden',
             )}
           >
-            <header className="app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b px-4 lg:gap-3 lg:px-6">
+            <header className="app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 px-4 lg:gap-3 lg:px-6">
+              <span
+                className="ink-arrow poster-rule"
+                aria-hidden="true"
+                data-chapter={
+                  pathname === '/records'
+                    ? new URLSearchParams(location.search).get('chapter')
+                    : undefined
+                }
+              />
               <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
                   <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
                     <BreadcrumbLink
-                      render={<Link to="/" />}
-                      className="truncate font-heading text-base font-semibold tracking-[0.08em] text-primary sm:text-lg"
+                      render={<Link to="/" data-cover-return />}
+                      aria-label="返回编日史封面"
+                      title="返回封面"
+                      className="poster-home-link"
                     >
-                      编日史
+                      <ArrowLeft aria-hidden="true" />
+                      <ChronicleWordmark />
                     </BreadcrumbLink>
                   </BreadcrumbItem>
                   {!isHomePage && (

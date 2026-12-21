@@ -18,17 +18,18 @@
     'aurora',
   ])
   const darkThemes = new Set(['ink', 'midnight', 'pine', 'aurora'])
+  // sRGB equivalents of the background tokens used once the styles load.
   const themeColors = {
-    auto: '#f7f6ef',
-    paper: '#f8f5ef',
-    mist: '#eef5f7',
-    apricot: '#faf1e7',
-    ink: '#1d232d',
-    sage: '#f0f5ed',
-    rose: '#f8f0f2',
-    midnight: '#171e31',
-    pine: '#19271f',
-    aurora: '#1d1b2e',
+    auto: '#fff0d3',
+    paper: '#fbf9f5',
+    mist: '#eef7fd',
+    apricot: '#fff4ea',
+    ink: '#0c1219',
+    sage: '#f1f6ee',
+    rose: '#fef2f7',
+    midnight: '#080f1c',
+    pine: '#0b170e',
+    aurora: '#110e1d',
   }
   const properties = [
     '--primary',
@@ -53,6 +54,7 @@
     root.dataset.backgroundBootstrap = id
     root.dataset.themePreset = theme
     root.classList.toggle('dark', darkThemes.has(theme))
+    root.style.backgroundColor = `var(--background, ${themeColors[theme]})`
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', themeColors[theme])
 
     const paletteCache = JSON.parse(localStorage.getItem(paletteKey) || '{}')
@@ -67,10 +69,21 @@
     if (preview) {
       const scriptUrl = document.currentScript?.src || document.baseURI
       const previewUrl = new URL(`images/backgrounds/${preview}`, scriptUrl).href
-      root.style.background =
-        `linear-gradient(to bottom, rgb(20 18 15 / .34), rgb(20 18 15 / .52)), url("${previewUrl}") center / cover fixed`
+      // Match BackgroundRoot before the original image has decoded.
+      const shade = !globalThis.CSS?.supports('color', 'light-dark(white, black)')
+        ? 'rgb(209 212 202 / .18)'
+        : darkThemes.has(theme)
+          ? 'rgb(27 34 32 / .24)'
+          : 'rgb(247 246 239 / .24)'
+      root.style.backgroundImage = `radial-gradient(circle at 50% 20%, transparent 0 32%, ${shade} 100%), linear-gradient(to bottom, rgb(24 20 16 / .16), rgb(24 20 16 / .34)), url("${previewUrl}")`
+      root.style.backgroundPosition = 'center'
+      root.style.backgroundSize = 'cover'
+      root.style.backgroundRepeat = 'no-repeat'
+      root.style.backgroundAttachment = 'fixed'
+    } else {
+      root.style.backgroundImage = 'var(--paper-texture, none)'
     }
   } catch {
-    // The regular React background loader remains the fallback.
+    document.documentElement.style.backgroundColor ||= `var(--background, ${themeColors.auto})`
   }
 })()

@@ -1,4 +1,3 @@
-import { Heart } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -11,8 +10,14 @@ import { loadScopedCredits } from '@/services/data'
 
 function CreditSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-2 border-b py-5 last:border-0 @xl:grid-cols-[10rem_minmax(0,1fr)] @xl:gap-6 @xl:py-6">
-      <h2 className="font-heading text-lg font-semibold leading-8 text-primary">{title}</h2>
+    <section className="grid gap-2 border-b border-(--rule) py-5 last:border-0 @xl:grid-cols-[10rem_minmax(0,1fr)] @xl:gap-6 @xl:py-6">
+      <h2 className="text-xl font-extrabold leading-8 text-foreground">
+        <span
+          aria-hidden="true"
+          className="mr-2 inline-block size-3 -skew-x-12 bg-(--poster-accent)"
+        />
+        {title}
+      </h2>
       <div className="grid min-w-0 gap-3">{children}</div>
     </section>
   )
@@ -34,16 +39,18 @@ export function CreditsPage() {
         <EmptyState title="暂无可展示内容" description="致谢页面还没有可显示的资料。" />
       )}
       {credits && hasContent ? (
-        <Card className="@container gap-0 rounded-md bg-(--paper) px-5 pt-7 pb-1 wrap-anywhere sm:px-10 sm:pt-9 sm:pb-4 lg:px-12">
+        <Card className="@container gap-0 rounded-none bg-(--paper) px-5 pt-7 pb-1 wrap-anywhere ring-0 sm:px-10 sm:pt-9 sm:pb-4 lg:px-12">
           <PageHeading
             title={credits.title || '致谢'}
             showTitleInContent
-            className="mb-5 max-w-none text-center text-primary"
+            className="mb-5 max-w-none text-center text-foreground [&>h1]:-skew-x-6 [&>h1]:font-sans [&>h1]:text-4xl [&>h1]:font-black @xl:[&>h1]:text-5xl"
           />
-          <div className="flex items-center gap-4 text-(--seal)" aria-hidden="true">
-            <span className="h-px flex-1 bg-(--rule)" />
-            <Heart className="size-4 fill-current" />
-            <span className="h-px flex-1 bg-(--rule)" />
+          <div className="flex items-center gap-2" aria-hidden="true">
+            <span className="h-px flex-1 bg-foreground" />
+            <span className="size-1.5 rounded-full bg-(--seal)" />
+            <span className="size-4 rounded-full bg-(--seal)" />
+            <span className="size-1.5 rounded-full bg-(--seal)" />
+            <span className="h-px flex-1 bg-foreground" />
           </div>
           {credits.sections.map((section) => (
             <CreditSection key={section.id} title={section.title || '制作成员'}>

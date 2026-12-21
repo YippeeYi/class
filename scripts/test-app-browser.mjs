@@ -458,6 +458,17 @@ try {
   await page.goto(origin + 'records')
   await waitCards(page, 4)
   console.log('Public records ready')
+  const brandMarks = page.locator('[data-cover-return] :is(img, svg[role="img"]):visible')
+  for (const [width, mark] of [[1280, 'wordmark'], [1280, 'icon'], [390, 'wordmark']]) {
+    if (mark === 'icon') await page.getByRole('button', { name: '切换侧栏' }).click()
+    await page.setViewportSize({ width, height: 900 })
+    await page.waitForFunction(mobile => Boolean(document.querySelector('[data-slot="sidebar"]')) !== mobile, width < 768)
+    assert.equal(await brandMarks.count(), 1, 'the sidebar and top bar share one visible logo')
+    assert.equal(await brandMarks.evaluate(el => el.localName), mark === 'icon' ? 'img' : 'svg')
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.locator('[data-slot="sidebar"][data-state="collapsed"]').waitFor()
+  await page.getByRole('button', { name: '切换侧栏' }).click()
   assert.equal(await page.getByRole('combobox', { name: '全部年份' }).innerText(), '全部年份')
   assert.equal(await page.getByRole('button', { name: '查看注解', exact: true }).count(), 3)
   await page.getByRole('tab', { name: '正序', exact: true }).click()
@@ -1085,8 +1096,10 @@ try {
       await logo.waitFor()
       assert.equal(await logo.getByRole('img', { name: '编日史' }).count(), 1)
       assert.ok(await logo.locator('svg path').count() >= 3)
-      await home.locator('.guide-print').evaluate(image => image.decode())
-      assert.ok((await home.locator('.guide-print').getAttribute('src')).endsWith('/images/campus.webp'))
+      assert.deepEqual(await home.locator('.guide-cover .poster-gate').evaluateAll(links =>
+        links.map(link => [link.innerText.trim(), new URL(link.href).search])),
+      [['正篇', '?chapter=main'], ['续篇', '?chapter=continuation']])
+      assert.equal(await home.locator('.guide-cover img').count(), 0)
       assert.equal(await home.locator('.guide-body').count(), 0, 'the logo phase has no guide body')
       await home.keyboard.press('Enter')
       await home.locator('.guide-cover').waitFor({ state: 'detached' })
@@ -1125,13 +1138,16 @@ try {
           const hint = await home.locator('.guide-scroll-hint').boundingBox()
           const masthead = await home.locator('.guide-masthead').boundingBox()
           assert.ok(cover.y === 0 && cover.height >= 899, 'opaque cover fills the viewport')
-          const imprint = await home.locator('.guide-imprint').boundingBox()
-          const center = (brand.y + brand.height / 2 - masthead.y) / masthead.height
-          assert.ok(brand.y > 100 && center > 0.32 && center < 0.5, 'wordmark stays in the open sky with a safe top margin')
-          assert.ok(Math.abs(brand.x + brand.width / 2 - width / 2) < 1 && imprint.y + imprint.height < masthead.y + masthead.height * 0.61)
-          assert.ok(hint.height >= 44 && hint.y > masthead.y + masthead.height, 'the visible entry has room for touch')
-          assert.ok(masthead.width >= Math.min(width * 0.75, 1088) && masthead.width <= width - 32, 'long rules retain side margins')
-          assert.ok(hint.y > brand.y + brand.height && hint.y + hint.height < 880)
+          assert.equal(masthead.width, width)
+          assert.ok(brand.y > 50 && Math.abs(brand.x + brand.width / 2 - width / 2) < 1)
+          assert.ok(brand.x >= 0 && brand.x + brand.width <= width, 'the wordmark fits the viewport')
+          assert.ok(hint.height >= 44 && hint.y > brand.y + brand.height && hint.y + hint.height < 880)
+          const controls = await home.locator('.poster-tools a, .poster-tools button, .poster-gate').evaluateAll(items =>
+            items.map(item => {
+              const { width, height, x, y } = item.getBoundingClientRect()
+              return width >= 44 && height >= 44 && item.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+            }))
+          assert.deepEqual(controls, [true,true,true,true], 'each poster entry has a reachable touch target')
           assert.equal(await home.locator('#root').evaluate(e => e.inert), true, 'covered content cannot receive focus')
           assert.equal(await home.locator('.guide-masthead').evaluate(e => getComputedStyle(e).animationName), 'none')
           if (width === 390 || width === 1920) await home.screenshot({ path: `/tmp/class-curtain-${hasHistory}-${preset}-${width}.png` })
@@ -1156,7 +1172,7 @@ try {
           assert.equal(await home.evaluate(() => window.scrollY), 0, 'default guide fits without vertical scrolling')
           assert.equal(await home.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), 'none')
           assert.ok((await home.locator('.guide-content').boundingBox()).width <= 896)
-          await home.locator('.guide-volume img').evaluateAll(images => Promise.all(images.map(image => image.decode())))
+          assert.equal(await home.locator('.guide-volume img').count(), 0)
           const [firstVolume, nextVolume] = await home.locator('.guide-volume').evaluateAll(links =>
             links.map(link => link.getBoundingClientRect().toJSON()))
           assert.ok(Math.abs(firstVolume.width - nextVolume.width) < 1 && firstVolume.height === nextVolume.height)
@@ -1213,71 +1229,86 @@ try {
       await home.emulateMedia({ reducedMotion: 'no-preference' })
       await home.reload()
       await home.locator('.guide-cover').waitFor()
-      const ruleFrames = await home.locator('.guide-masthead').evaluate(element => {
-        const animations = element.getAnimations({ subtree: true }).filter(animation => animation.animationName === 'guide-rule-unfold')
-        const sample = time => {
-          for (const animation of animations) { animation.pause(); animation.currentTime = time }
-          return ['::before', '::after'].map(pseudo => {
-            const style = getComputedStyle(element, pseudo)
-            return { scale: new DOMMatrix(style.transform).a, opacity: Number(style.opacity) }
+      await home.keyboard.press('Control+b')
+      await home.locator('.poster-directory').waitFor()
+      await home.keyboard.press('Escape')
+      await home.locator('.poster-directory').waitFor({ state: 'detached' })
+      assert.equal(await home.locator('[data-slot="sidebar"]').getAttribute('data-state'), 'expanded', 'the directory shortcut leaves the underlying sidebar unchanged')
+      for (const chapter of ['main', 'continuation']) {
+        const gate = home.locator(`.guide-cover .poster-gate[data-chapter="${chapter}"]`)
+        await gate.hover()
+        const direction = chapter === 'main' ? 1 : -1
+        const tip = chapter === 'main' ? 'right' : 'left'
+        const heading = await gate.locator('.ink-arrow').evaluate(el => {
+          const matrix = new DOMMatrix(getComputedStyle(el).transform)
+          return [Math.sign(matrix.a), Math.sign(matrix.b)]
+        })
+        assert.deepEqual(heading, [direction, -1], 'each gate points up toward the center')
+        await home.evaluate(() => {
+          window.posterFrames = []
+          const track = () => {
+            const tip = document.querySelector('.poster-flight > .ink-arrow')
+            if (tip) {
+              const copy = document.querySelector('.poster-flight .poster-sheet > .ink-arrow')
+              const axis = tip.getBoundingClientRect()
+              window.posterFrames.push({
+                width: axis.width, left: axis.left, right: axis.right, top: axis.top,
+                direction: Math.sign(new DOMMatrix(getComputedStyle(tip).transform).a),
+                joined: copy?.style.transform === tip.style.transform && copy?.style.width === tip.style.width,
+              })
+            } else if (window.posterFrames.length) return
+            requestAnimationFrame(track)
+          }
+          requestAnimationFrame(track)
+        })
+        await gate.click()
+        await home.waitForURL(`**/records?chapter=${chapter}`)
+        await home.waitForFunction(() => document.querySelector('.poster-rule') && !document.querySelector('.guide-cover, .poster-flight'))
+        const frames = await home.evaluate(() => window.posterFrames)
+        const line = await home.locator('.poster-rule').evaluate(el => el.getBoundingClientRect().toJSON())
+        assert.ok(frames.length >= 3 && frames.every(frame => frame.joined), 'the contrasting halves of the arrow follow one axis')
+        assert.ok(frames.every((frame, i) => !i || frame.width >= frames[i-1].width - 1), 'the arrow draws its rule continuously')
+        assert.ok(frames[0].top > line.top && Math.abs(frames.at(-1).top - line.top) < 1)
+        assert.ok(frames.every(frame => frame.direction === direction), 'the arrow keeps its horizontal heading during flight')
+        assert.ok((frames.at(-1)[tip] - frames[0][tip]) * direction > 0)
+        assert.ok(Math.abs(frames.at(-1)[tip] - line[tip]) < 12 && frames.at(-1).width > line.width * 0.97)
+        assert.equal(await home.locator('.poster-rule').evaluate(el => Math.sign(new DOMMatrix(getComputedStyle(el).transform).a)), direction)
+        assert.equal(await home.locator('.guide-cover, #root[inert]').count(), 0)
+        await home.locator('.poster-home-link').click()
+        const positions = await home.locator('.guide-cover .poster-sheet').evaluate(async el => {
+          const [slide] = el.getAnimations()
+          slide.pause()
+          const points = [0,0.5,1].map(t => {
+            slide.currentTime = slide.effect.getTiming().duration * t
+            const { x,y } = el.getBoundingClientRect()
+            return { x,y }
           })
-        }
-        const frames = { count: animations.length, start: sample(0), middle: sample(650), end: sample(1150) }
-        for (const animation of animations) animation.finish()
-        return frames
-      })
-      assert.equal(ruleFrames.count, 2)
-      assert.deepEqual(ruleFrames.start, [{ scale: 0, opacity: 0 }, { scale: 0, opacity: 0 }])
-      assert.deepEqual(ruleFrames.middle[0], ruleFrames.middle[1], 'masthead rules expand symmetrically')
-      assert.ok(ruleFrames.middle[0].scale > 0 && ruleFrames.middle[0].scale < 1)
-      assert.deepEqual(ruleFrames.end, [{ scale: 1, opacity: 1 }, { scale: 1, opacity: 1 }])
+          slide.finish()
+          await slide.finished
+          return points
+        })
+        assert.ok(positions.every(({x,y}, i) => y === 0 && (!i || x < positions[i-1].x)), 'both returns travel to the left')
+      }
       await home.mouse.move(960, 500)
       await home.mouse.wheel(0, 80)
       await home.waitForFunction(() => document.querySelector('.guide-cover')?.dataset.state === 'leaving')
       await home.mouse.wheel(0, 600)
       await home.mouse.wheel(0, -300)
-      await home.waitForTimeout(250)
-      const liveExit = await home.locator('.guide-cover').evaluate(element => {
-        const logo = element.querySelector('.guide-masthead')
-        const style = getComputedStyle(logo)
-        return { connected: logo.isConnected, opacity: Number(style.opacity), brightness: style.filter, y: logo.getBoundingClientRect().y }
-      })
-      assert.ok(liveExit.connected && liveExit.opacity > 0 && liveExit.opacity < 1, 'logo stays mounted and visibly fades during real time')
-      assert.ok(Number(liveExit.brightness.match(/brightness\(([^)]+)\)/)?.[1]) < 1, 'logo darkens during real time')
-      assert.equal(await home.locator('.guide-cover').evaluate(e => e.getAnimations().filter(item => item.id === 'guide-cover-exit').length), 1, 'inertia cannot start a second exit animation')
       const exitState = await home.locator('.guide-cover').evaluate(element => {
-        const animation = element.getAnimations().find(item => item.id === 'guide-cover-exit')
-        const duration = animation.effect.getTiming().duration
+        const exits = element.getAnimations().filter(item => item.id === 'guide-cover-exit')
+        const [animation] = exits
         animation.pause()
-        const masthead = element.querySelector('.guide-masthead')
-        const darkening = masthead.getAnimations().find(item => item.effect.getKeyframes().some(frame => frame.filter))
-        darkening.pause()
-        animation.currentTime = duration / 2
-        darkening.currentTime = duration / 2
-        const brightness = getComputedStyle(masthead).filter
+        const duration = animation.effect.getTiming().duration
         const samples = [0.2, 0.5, 0.85].map(progress => {
           animation.currentTime = duration * progress
-          darkening.currentTime = duration * progress
-          const style = getComputedStyle(masthead)
-          return { opacity: Number(style.opacity), y: masthead.getBoundingClientRect().y }
+          return element.getBoundingClientRect().y
         })
-        animation.currentTime = duration / 2
-        darkening.currentTime = duration / 2
-        const result = { duration, brightness, samples, opacity: Number(getComputedStyle(element).opacity), logoBottom: element.querySelector('[data-guide-logo]').getBoundingClientRect().bottom }
         animation.play()
-        darkening.play()
-        return result
+        return { count: exits.length, samples, duration }
       })
-      assert.ok(exitState.duration >= 1000 && exitState.duration <= 1200, 'cover departure is deliberately slower')
-      const brightness = Number(exitState.brightness.match(/brightness\(([^)]+)\)/)?.[1])
-      assert.ok(brightness > 0.5 && brightness < 1, 'logo dims gradually without turning black')
-      assert.ok(exitState.opacity > 0.6 && exitState.opacity < 1 && exitState.logoBottom > 0, 'logo remains visible halfway through departure')
-      for (let i = 1; i < exitState.samples.length; i++) {
-        assert.ok(exitState.samples[i].opacity < exitState.samples[i - 1].opacity)
-        assert.ok(exitState.samples[i].y < exitState.samples[i - 1].y)
-        assert.ok(exitState.samples[i].y > 0, 'logo stays on screen while fading, rather than sliding out abruptly')
-      }
-      await home.locator('.guide-cover').screenshot({ path: `/tmp/class-guide-exit-${hasHistory}.png` })
+      assert.equal(exitState.count, 1, 'inertia cannot start a second exit animation')
+      assert.equal(exitState.duration, 440)
+      assert.ok(exitState.samples.every((y,i) => y < 0 && y > -900 && (!i || y < exitState.samples[i-1])), 'one upward slide reveals the guide')
       await home.locator('.guide-cover').waitFor({ state: 'detached' })
       await home.emulateMedia({ reducedMotion: 'reduce' })
       await setting.focus()
@@ -1424,12 +1455,12 @@ try {
       await touch('touchStart', 550)
       await touch('touchMove', 460)
       await touch('touchEnd')
-      await touchPage.waitForTimeout(300)
+      await touchPage.waitForFunction(() => document.querySelector('.guide-masthead')?.getBoundingClientRect().top < 0)
       const mobileLogoExit = await touchPage.locator('.guide-masthead').evaluate(element => ({
         opacity: Number(getComputedStyle(element).opacity),
         y: element.getBoundingClientRect().y,
       }))
-      assert.ok(mobileLogoExit.opacity > 0 && mobileLogoExit.opacity < 1 && mobileLogoExit.y < mobileLogoStart.y, 'mobile logo visibly moves and fades before unmount')
+      assert.ok(mobileLogoExit.opacity === 1 && mobileLogoExit.y < mobileLogoStart.y, 'the mobile poster slides away as one opaque plane')
       await touchPage.locator('.guide-cover').waitFor({ state: 'detached' })
       await touchPage.reload()
       await touchPage.locator('.guide-cover').waitFor()
@@ -1441,6 +1472,13 @@ try {
       assert.equal(await touchPage.locator('#root').evaluate(e => e.inert), false, 'route unmount clears inert')
       assert.equal(await touchPage.evaluate(() => document.documentElement.style.overflow), '', 'route unmount clears the scroll lock')
       assert.notEqual(await touchPage.evaluate(() => getComputedStyle(document.documentElement).scrollbarWidth), 'none', 'guide scrollbar styling does not leak to other routes')
+      await touchPage.getByRole('button', { name: '切换侧栏' }).click()
+      await touchPage.locator('[data-mobile=true] [data-cover-return]').click()
+      await touchPage.locator('.guide-cover').waitFor()
+      await touchPage.locator('[data-mobile=true]').waitFor({ state: 'hidden' })
+      await touchPage.getByRole('button', { name: '向下滚动查看内容' }).click()
+      await touchPage.locator('.guide-cover').waitFor({ state: 'detached' })
+      assert.equal(await touchPage.evaluate(() => document.documentElement.style.overflow), '', 'a sidebar return releases both scroll locks')
       await touchContext.close()
     }
     records.forEach((record, index) => Object.assign(record, originals[index]))

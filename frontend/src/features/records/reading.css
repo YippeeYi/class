@@ -24,13 +24,17 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--rule);
 }
 
-.record-book .record-filter-bar {
-  padding-bottom: 0;
-  border-bottom: 0;
+.record-filter-bar [data-slot="tabs-trigger"] {
+  font-size: clamp(1rem, 2cqi, 1.1875rem);
+}
+[data-background="default"]
+  .record-filter-bar
+  :is([data-slot="input"], [data-slot="select-trigger"]) {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: transparent;
 }
 .record-date-selects {
   display: grid;
@@ -88,23 +92,24 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  font-weight: 600;
+  font-weight: 800;
 }
 .record-volume h2 {
-  font-size: 1.625rem;
-  letter-spacing: 0.06em;
-  color: var(--primary);
+  font-size: clamp(1.375rem, 3cqi, 1.875rem);
+  letter-spacing: -0.02em;
+  color: var(--foreground);
 }
 .record-year {
-  color: var(--seal);
+  color: var(--poster-accent);
   letter-spacing: 0.04em;
   font-size: 1.125rem;
 }
 .record-year::after {
   content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border);
+  width: 4rem;
+  height: 0.5rem;
+  margin-left: auto;
+  background: radial-gradient(circle, currentColor 1.5px, transparent 2px) center / 0.5rem 100%;
 }
 @media (max-width: 39.999rem) {
   .record-volume p {
@@ -134,24 +139,32 @@
   container: register / inline-size;
   min-width: 0;
 }
-.record-register > [data-slot="collapsible"] {
+[data-background]:not([data-background="default"]) .record-register {
   background: var(--paper);
-}
-.record-entry + .record-entry {
-  margin-top: -1px;
 }
 .record-surface {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 0.5rem;
-  padding: 0.875rem clamp(0.875rem, 3cqi, 1.875rem) 1.125rem;
+  gap: 0.75rem;
+  padding: 1.125rem clamp(0.375rem, 1.5cqi, 1rem) 1.375rem;
 }
 .record-entry .record-surface {
   position: relative;
-  --record-rest-border: color-mix(in oklch, var(--border) 72%, var(--card));
+  --record-rest-border: var(--rule);
+  border-width: 1px 0 0;
   border-radius: 0;
   background-color: transparent;
+}
+.record-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 7%;
+  border-top: 3px solid;
+  border-top-color: inherit;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  pointer-events: none;
 }
 .record-head,
 .record-body {
@@ -181,13 +194,45 @@
   display: none;
 }
 .record-date {
-  color: var(--seal);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.9375rem;
-  font-weight: 500;
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  font-weight: 600;
 }
-.record-date:not(:has(time)) {
-  color: var(--muted-foreground);
+.record-date time {
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: baseline;
+  color: var(--foreground);
+  font-size: 1.125rem;
+  font-weight: 880;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: skewX(-9deg);
+}
+.record-date-year::after {
+  content: " /";
+}
+.record-date::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background-color: var(--seal);
+}
+.record-entry[data-chapter="continuation"] .record-date::before {
+  background-color: var(--poster-accent);
+  border-radius: 0;
+  transform: skewX(-14deg);
+}
+.record-dateline [data-slot="badge"] {
+  border-radius: 0;
+  font-weight: 600;
 }
 .record-attribution a {
   min-height: 2rem;
@@ -201,17 +246,22 @@
   min-height: 2.25rem;
 }
 .record-title {
-  margin-bottom: 0.5rem;
-  font-size: var(--text-section-title);
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: 0.03em;
+  margin-bottom: 0.625rem;
+  font-size: clamp(1.25rem, 3.05cqi, 1.875rem);
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+  color: var(--foreground);
+}
+.record-body > .record-markup {
+  font-family: var(--font-book);
+  font-size: clamp(1.03125rem, 1.95cqi, 1.1875rem);
 }
 
 @container register (min-width: 43rem) {
   .record-register .record-surface {
     grid-template-columns: minmax(10.5rem, 19%) minmax(0, 1fr);
-    padding-block: 1.5rem;
+    padding-block: clamp(1.5rem, 3.15cqi, 2rem);
     gap: clamp(1.25rem, 3cqi, 2rem);
   }
   .record-register .record-head {
@@ -222,13 +272,36 @@
     width: 100%;
   }
   .record-register .record-date {
-    font-size: 1.0625rem;
-    line-height: 1.8;
+    width: 100%;
+    align-items: center;
+    margin-bottom: 0.25rem;
   }
-  .record-register .record-body {
-    border-left: 1px solid var(--border);
-    padding-left: clamp(1.25rem, 3cqi, 2rem);
-    min-height: 100%;
+  .record-register .record-date:has(time)::before {
+    align-self: flex-start;
+    margin-top: 0.73rem;
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+  .record-register .record-date time {
+    flex-direction: column-reverse;
+    gap: 0.25rem;
+    font-size: 1.5rem;
+  }
+  .record-register .record-date time:has(.record-date-year) {
+    font-size: clamp(1.875rem, 2.4vw, 2.25rem);
+    line-height: 1.1;
+  }
+  .record-register .record-date-year {
+    font-size: var(--text-meta);
+    font-weight: 700;
+    letter-spacing: 0.15em;
+  }
+  .record-register .record-date-year::after {
+    content: none;
+  }
+  .record-register .record-actions {
+    width: 100%;
+    margin-left: 0;
   }
 }
 @media (pointer: coarse) {

@@ -157,7 +157,7 @@ export const RecordCard = memo(function RecordCard({
   }
 
   return (
-    <Collapsible className="record-entry relative min-w-0">
+    <Collapsible className="record-entry relative min-w-0" data-chapter={record.chapter || 'main'}>
       <Card
         id={anchor}
         tabIndex={-1}
@@ -168,7 +168,16 @@ export const RecordCard = memo(function RecordCard({
             {typeLabel && <Badge variant="secondary">{typeLabel}</Badge>}
             {record.date && (
               <span className="record-date">
-                <time dateTime={record.date}>{record.date}</time>
+                <time dateTime={record.date} title={record.date}>
+                  {record.date.length === 10 ? (
+                    <>
+                      <span className="record-date-year">{record.date.slice(0, 4)}</span>{' '}
+                      {record.date.slice(5).replace('-', '.')}
+                    </>
+                  ) : (
+                    record.date
+                  )}
+                </time>
                 {record.date.length === 4
                   ? ' · 月日待考'
                   : record.date.length === 7

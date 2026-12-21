@@ -1,4 +1,4 @@
-import { lazy, type ReactElement, Suspense, useLayoutEffect, useState } from 'react'
+import { lazy, type ReactElement, Suspense, useCallback, useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outlet, Route, Routes, useLocation } from 'react-router'
 import { PageSkeleton } from '@/components/archive/async-state'
@@ -107,10 +107,11 @@ function ProtectedApp(): ReactElement {
 function ArchiveRoutes() {
   // Only remember the cover for this visit. The archive itself must still
   // unmount on each change of permission, including a background recheck.
-  const { pathname } = useLocation()
-  const [entered, setEntered] = useState(false)
+  const { pathname, key } = useLocation()
+  const [guideKey, setGuideKey] = useState<string | null>(null)
+  const setEntered = useCallback((entered: boolean) => setGuideKey(entered ? key : null), [key])
   useLayoutEffect(() => {
-    if (normalizeAppPathname(pathname) !== '/') setEntered(false)
+    if (normalizeAppPathname(pathname) !== '/') setGuideKey(null)
   }, [pathname])
   return (
     <Routes>
@@ -124,7 +125,13 @@ function ArchiveRoutes() {
         >
           <Route
             index
-            element={<HomeInitializationGate entered={entered} setEntered={setEntered} />}
+            element={
+              <HomeInitializationGate
+                key={key}
+                entered={guideKey === key}
+                setEntered={setEntered}
+              />
+            }
           />
           <Route path="records" element={<RecordsPage />} />
           <Route path="people" element={<PeoplePage />} />

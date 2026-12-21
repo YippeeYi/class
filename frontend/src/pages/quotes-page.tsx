@@ -1,4 +1,4 @@
-import { ArrowUpRight, Quote as QuoteIcon } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
@@ -114,7 +114,7 @@ export function QuotesPage() {
                   data-quote-source
                   aria-labelledby={`text-${id} action-${id}`}
                   aria-describedby={`source-${id}`}
-                  className="absolute inset-0 z-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute inset-0 z-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   to={target}
                   onClick={(event) => {
                     if (!source || !destination) {
@@ -133,23 +133,26 @@ export function QuotesPage() {
                     navigate(recordClientHref(target))
                   }}
                 />
-                <Card className="h-fit gap-0 py-0 rounded-md bg-(--paper)">
+                <Card className="h-fit gap-0 py-0 rounded-none border-t-2 border-foreground bg-(--paper) ring-0">
                   <CardContent className="p-4 sm:p-5">
                     <div className="flex items-start justify-between gap-4">
-                      <QuoteIcon
-                        className="size-6 shrink-0 rotate-180 fill-current text-(--seal)"
+                      <svg
+                        className="h-7 w-10 shrink-0 fill-(--seal)"
+                        viewBox="0 0 40 28"
                         aria-hidden="true"
-                      />
-                      <span className="quote-index text-right text-meta tabular-nums text-muted-foreground">
+                      >
+                        <path d="M0 13 19 0l-8 13h6l-3 15H0ZM21 13 40 0l-8 13h6l-3 15H21Z" />
+                      </svg>
+                      <span className="quote-index -skew-x-12 text-right text-data font-extrabold tabular-nums text-foreground">
                         {quote.id}
                       </span>
                     </div>
                     <blockquote id={`text-${id}`} className="my-4">
-                      <MarkupContent content={quote.quote} className="font-heading font-medium" />
+                      <MarkupContent content={quote.quote} className="font-book font-medium" />
                     </blockquote>
                     <div className="quote-card-footer flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-meta">
                       <div id={`source-${id}`} className="grid min-w-0 gap-1">
-                        <span className="font-medium tabular-nums text-primary">
+                        <span className="font-bold tabular-nums text-primary">
                           {source && (source.chapter === 'continuation' ? '续篇 · ' : '正篇 · ')}
                           {quote.sourceDate || '日期待考'}
                         </span>

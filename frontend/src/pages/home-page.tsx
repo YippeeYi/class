@@ -15,6 +15,7 @@ import { ErrorState } from '@/components/archive/async-state'
 import { ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { GuideInfo } from '@/components/archive/guide-panel'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
+import { CoverNavigation } from '@/components/layout/app-shell'
 import { Button } from '@/components/ui/button'
 import { Item } from '@/components/ui/item'
 import { Label } from '@/components/ui/label'
@@ -25,6 +26,7 @@ import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { recordAnchorId } from '@/lib/record-identity'
 import { prepareRecordJump } from '@/lib/record-navigation'
+import { preloadRoute } from '@/lib/route-preload'
 import '@/styles/home.css'
 
 const tips = [
@@ -74,24 +76,13 @@ export function HomePage({
     const cover = coverRef.current
     if (!cover) return
     const root = document.getElementById('root')
-    const html = document.documentElement
-    const body = document.body
-    const previous = {
-      inert: root?.inert ?? false,
-      htmlOverflow: html.style.overflow,
-      bodyOverflow: body.style.overflow,
-      overscroll: body.style.overscrollBehavior,
-    }
+    const wasInert = root?.inert ?? false
     if (root) root.inert = true
-    html.style.overflow = 'hidden'
-    body.style.overflow = 'hidden'
-    body.style.overscrollBehavior = 'none'
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
     cover.focus({ preventScroll: true })
 
     let leaving = false
     let animation: Animation | undefined
-    let mastheadAnimation: Animation | undefined
     let distance = 0
     let lastWheelAt = 0
     let touchStart: { x: number; y: number } | undefined
@@ -101,32 +92,17 @@ export function HomePage({
       setPhase('entering')
       cover.dataset.state = 'leaving'
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      const duration = reducedMotion ? 240 : 1100
-      mastheadAnimation = cover.querySelector('.guide-masthead')?.animate(
-        [
-          { translate: '0 0', filter: 'brightness(1)', opacity: 1 },
-          {
-            translate: reducedMotion ? '0 0' : '0 -2vh',
-            filter: 'brightness(0.9)',
-            opacity: 0.85,
-            offset: 0.3,
-          },
-          {
-            translate: reducedMotion ? '0 0' : '0 -8vh',
-            filter: 'brightness(0.55)',
-            opacity: 0.35,
-            offset: 0.7,
-          },
-          { translate: reducedMotion ? '0 0' : '0 -12vh', filter: 'brightness(0.3)', opacity: 0 },
-        ],
-        { id: 'guide-masthead-exit', duration, easing: 'ease-in-out', fill: 'forwards' },
+      animation = cover.animate(
+        reducedMotion
+          ? [{ opacity: 1 }, { opacity: 0 }]
+          : [{ transform: 'translateY(0)' }, { transform: 'translateY(-100%)' }],
+        {
+          id: 'guide-cover-exit',
+          duration: reducedMotion ? 240 : 440,
+          easing: 'cubic-bezier(0.65,0,0.22,1)',
+          fill: 'forwards',
+        },
       )
-      animation = cover.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], {
-        id: 'guide-cover-exit',
-        duration,
-        easing: 'ease-in-out',
-        fill: 'forwards',
-      })
       const finish = () => {
         if (cover.isConnected) setPhase('guide')
       }
@@ -163,6 +139,8 @@ export function HomePage({
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.target instanceof Element && !cover.contains(event.target)) return
+      if (event.target !== cover && ['Enter', ' '].includes(event.key)) return
       if (['ArrowDown', 'PageDown', ' ', 'Enter', 'End'].includes(event.key)) {
         event.preventDefault()
         if (event.key === 'ArrowDown') {
@@ -173,11 +151,26 @@ export function HomePage({
         event.preventDefault()
         distance = 0
       } else if (event.key === 'Tab') {
-        // The cover's accessible entry is the only focus target until it is removed.
-        event.preventDefault()
-        cover.querySelector<HTMLButtonElement>('button')?.focus()
+        const buttons = cover.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')
+        const first = buttons[0]
+        const last = buttons[buttons.length - 1]
+        if (event.target === cover || event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault()
+          ;(event.shiftKey ? last : first)?.focus({ preventScroll: true })
+        }
       }
     }
+    const hand = cover.querySelector<HTMLElement>('.poster-hand')
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const aim = (event: PointerEvent) => {
+      if (!hand || event.pointerType !== 'mouse' || motion.matches || leaving) return
+      const dx = event.clientX / window.innerWidth - 0.5
+      const dy = event.clientY / window.innerHeight - 0.5
+      hand.style.setProperty('--drift', `${dx * 18 + dy * 13}deg`)
+    }
+    const center = () => hand?.style.removeProperty('--drift')
+    cover.addEventListener('pointermove', aim)
+    cover.addEventListener('pointerleave', center)
     cover.addEventListener('wheel', onWheel, { passive: false })
     cover.addEventListener('touchstart', onTouchStart, { passive: true })
     cover.addEventListener('touchmove', onTouchMove, { passive: false })
@@ -186,18 +179,16 @@ export function HomePage({
     cover.addEventListener('keydown', onKeyDown)
     return () => {
       animation?.cancel()
-      mastheadAnimation?.cancel()
       enterCoverRef.current = () => {}
+      cover.removeEventListener('pointermove', aim)
+      cover.removeEventListener('pointerleave', center)
       cover.removeEventListener('wheel', onWheel)
       cover.removeEventListener('touchstart', onTouchStart)
       cover.removeEventListener('touchmove', onTouchMove)
       cover.removeEventListener('touchend', onTouchEnd)
       cover.removeEventListener('touchcancel', onTouchEnd)
       cover.removeEventListener('keydown', onKeyDown)
-      if (root) root.inert = previous.inert
-      html.style.overflow = previous.htmlOverflow
-      body.style.overflow = previous.bodyOverflow
-      body.style.overscrollBehavior = previous.overscroll
+      if (root) root.inert = wasInert
     }
   }, [coverOpen, entered, setEntered])
 
@@ -265,13 +256,11 @@ export function HomePage({
       chapter: 'main',
       title: '正篇',
       count: `${edition.visible.length - edition.continuation} 条`,
-      image: 'main-volume.webp',
     },
     {
       chapter: 'continuation',
       title: '续篇',
       count: edition.continuation ? `${edition.continuation} 条` : '待续',
-      image: 'next-volume.webp',
     },
   ]
   const openRandomRecord = () => {
@@ -289,36 +278,48 @@ export function HomePage({
             ref={coverRef}
             className="guide-cover"
             tabIndex={-1}
-            aria-label="编日史封面，向下滚动或按回车键进入正文"
+            aria-label="编日史封面，选择篇章或向下滚动进入导览"
           >
-            <div className="guide-cover-page">
+            <div className="poster-sheet">
               <div className="guide-masthead">
-                <img
-                  className="guide-print"
-                  src={`${import.meta.env.BASE_URL}images/campus.webp`}
-                  alt=""
-                  width={2061}
-                  height={763}
-                  fetchPriority="high"
-                  draggable={false}
-                />
-                <div className="guide-imprint">
-                  <h1 className="guide-brand" data-guide-logo>
-                    <ChronicleWordmark />
-                  </h1>
-                  <p>班级共同记忆档案</p>
+                <div className="poster-dial" aria-hidden="true" />
+                <h1 className="guide-brand" data-guide-logo>
+                  <ChronicleWordmark />
+                </h1>
+                <div className="poster-hand" aria-hidden="true">
+                  <span />
                 </div>
               </div>
+              <div className="poster-dots" aria-hidden="true" />
+              <div className="poster-steps" aria-hidden="true" />
+              {volumes.map(({ chapter, title }) => (
+                <Link
+                  key={chapter}
+                  className="poster-gate"
+                  data-chapter={chapter}
+                  to={`/records?chapter=${chapter}`}
+                  onPointerEnter={() => void preloadRoute('/records')}
+                  onFocus={() => void preloadRoute('/records')}
+                >
+                  <span className="poster-caption">
+                    {title}
+                    <span className="poster-arrowbox" aria-hidden="true">
+                      <span className="ink-arrow" />
+                    </span>
+                  </span>
+                </Link>
+              ))}
               <Button
                 type="button"
                 variant="ghost"
                 className="guide-scroll-hint"
+                aria-label="向下滚动查看内容"
                 onClick={() => enterCoverRef.current()}
               >
-                <span>向下滚动查看内容</span>
-                <ChevronDown className="size-4" aria-hidden="true" />
+                <ChevronDown aria-hidden="true" />
               </Button>
             </div>
+            <CoverNavigation />
           </section>,
           document.body,
         )}
@@ -337,7 +338,7 @@ export function HomePage({
             )}
             {archiveData && !resource.error && (
               <nav aria-label="篇章入口" className="guide-chapters">
-                {volumes.map(({ chapter, title, count, image }) => (
+                {volumes.map(({ chapter, title, count }) => (
                   <Link
                     key={chapter}
                     className={`guide-volume ${interactiveSurfaceVariants({ kind: 'item' })}`}
@@ -345,13 +346,6 @@ export function HomePage({
                     data-volume={chapter}
                     aria-label={`${title} · ${count}`}
                   >
-                    <img
-                      src={`${import.meta.env.BASE_URL}images/${image}`}
-                      alt=""
-                      width={880}
-                      height={440}
-                      draggable={false}
-                    />
                     <span className="guide-volume-title font-heading">{title}</span>
                     <span className="guide-volume-count tabular-nums">
                       {count}

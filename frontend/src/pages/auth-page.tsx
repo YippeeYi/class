@@ -2,7 +2,6 @@ import { ArrowRight, KeyRound } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router'
 
-import { ChronicleLogo } from '@/components/archive/chronicle-logo'
 import { EntryPage } from '@/components/archive/entry-page'
 import { Button } from '@/components/ui/button'
 import { CardContent, CardDescription, CardHeader } from '@/components/ui/card'
@@ -58,15 +57,14 @@ export function AuthPage() {
   return (
     <EntryPage>
       <CardHeader className="gap-3 px-0">
-        <ChronicleLogo className="mb-2 size-11" />
-        <h1 className="font-heading text-3xl font-bold tracking-wider">进入编日史</h1>
-        <CardDescription className="leading-relaxed">
+        <h1>进入编日史</h1>
+        <CardDescription className="text-balance leading-relaxed">
           验证成功后，本浏览器获得 90 天滑动访问权限。
         </CardDescription>
       </CardHeader>
       <CardContent className="px-0">
         <form onSubmit={submit}>
-          <FieldGroup>
+          <FieldGroup className="gap-3">
             <Field data-invalid={Boolean(displayedError)}>
               <FieldLabel htmlFor="invite-code" className="gap-2 font-semibold">
                 <KeyRound className="size-4 text-primary" aria-hidden="true" />
@@ -88,12 +86,14 @@ export function AuthPage() {
                 }
               />
               <FieldDescription id="invite-code-help">请找管理员获取邀请码。</FieldDescription>
-              <FieldError id="invite-code-error">{displayedError}</FieldError>
+              <div className="min-h-5">
+                <FieldError id="invite-code-error">{displayedError}</FieldError>
+              </div>
             </Field>
             <Button
               type="submit"
               size="lg"
-              className="h-12 w-full gap-2 text-base tracking-widest"
+              className="h-12 w-full justify-between gap-2 px-5 text-base font-bold tracking-widest"
               disabled={pending}
               aria-busy={pending || undefined}
             >

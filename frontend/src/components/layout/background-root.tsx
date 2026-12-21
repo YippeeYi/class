@@ -76,7 +76,7 @@ export const themePresets: Array<{
     category: '自动',
     description: '从当前背景提取强调色，保持图片与界面自然呼应。',
     mode: 'auto',
-    themeColor: '#f7f6ef',
+    themeColor: '#fff0d3',
   },
   {
     id: 'paper',
@@ -84,7 +84,7 @@ export const themePresets: Array<{
     category: '明亮',
     description: '中性纸色、清晰深字与低对比暖灰边界。',
     mode: 'light',
-    themeColor: '#f8f5ef',
+    themeColor: '#fbf9f5',
   },
   {
     id: 'mist',
@@ -92,7 +92,7 @@ export const themePresets: Array<{
     category: '冷色',
     description: '克制的雾蓝强调与安静的冷灰阅读表面。',
     mode: 'light',
-    themeColor: '#eef5f7',
+    themeColor: '#eef7fd',
   },
   {
     id: 'apricot',
@@ -100,7 +100,7 @@ export const themePresets: Array<{
     category: '暖色',
     description: '柔和杏橙强调与温暖、通透的浅色表面。',
     mode: 'light',
-    themeColor: '#faf1e7',
+    themeColor: '#fff4ea',
   },
   {
     id: 'sage',
@@ -108,7 +108,7 @@ export const themePresets: Array<{
     category: '柔和',
     description: '低饱和灰绿强调，长时间查看也保持平静。',
     mode: 'light',
-    themeColor: '#f0f5ed',
+    themeColor: '#f1f6ee',
   },
   {
     id: 'rose',
@@ -116,7 +116,7 @@ export const themePresets: Array<{
     category: '柔和',
     description: '带灰度的莓红强调与微暖浅灰表面，清晰但不甜腻。',
     mode: 'light',
-    themeColor: '#f8f0f2',
+    themeColor: '#fef2f7',
   },
   {
     id: 'ink',
@@ -124,7 +124,7 @@ export const themePresets: Array<{
     category: '中性',
     description: '低亮墨蓝表面与柔亮文字，适合暗处浏览。',
     mode: 'dark',
-    themeColor: '#1d232d',
+    themeColor: '#0c1219',
   },
   {
     id: 'midnight',
@@ -132,7 +132,7 @@ export const themePresets: Array<{
     category: '冷色',
     description: '深靛蓝表面配清亮蓝紫强调，层级清晰但不过亮。',
     mode: 'dark',
-    themeColor: '#171e31',
+    themeColor: '#080f1c',
   },
   {
     id: 'pine',
@@ -140,7 +140,7 @@ export const themePresets: Array<{
     category: '柔和',
     description: '深松绿色表面与低饱和薄荷强调，夜间更平静。',
     mode: 'dark',
-    themeColor: '#19271f',
+    themeColor: '#0b170e',
   },
   {
     id: 'aurora',
@@ -148,7 +148,7 @@ export const themePresets: Array<{
     category: '彩色',
     description: '深紫蓝底色配克制青绿强调，适合图片背景与夜间阅读。',
     mode: 'dark',
-    themeColor: '#1d1b2e',
+    themeColor: '#110e1d',
   },
 ]
 
@@ -167,7 +167,7 @@ export const backgrounds: Array<{
     label: '纸本',
     category: '基础',
     description: '温暖纸色与细线纹理，适合长时间阅读。',
-    swatch: 'linear-gradient(90deg, #10534b, #a7c3b1)',
+    swatch: 'linear-gradient(104deg, #161310 0 34%, #e83619 34% 66%, #1727be 66%)',
     credit: { label: '编日史内置渐变' },
   },
   {
@@ -356,7 +356,7 @@ function backgroundLayerStyle(id: BackgroundId, originalReady: boolean): CSSProp
   return {
     backgroundImage: image
       ? `radial-gradient(circle at 50% 20%, transparent 0 32%, ${photoShade} 100%), linear-gradient(to bottom, rgb(24 20 16 / .16), rgb(24 20 16 / .34)), url(${image})`
-      : 'repeating-linear-gradient(0deg, transparent 0 31px, color-mix(in oklch, var(--primary) 4%, transparent) 32px), linear-gradient(155deg, var(--background), color-mix(in oklch, var(--secondary) 32%, var(--background)))',
+      : 'var(--paper-texture)',
   }
 }
 
@@ -453,7 +453,7 @@ export function BackgroundRoot({ children }: { children: ReactNode }) {
     [],
   )
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyThemePreset(appearance.theme)
   }, [appearance.theme])
 
@@ -473,7 +473,7 @@ export function BackgroundRoot({ children }: { children: ReactNode }) {
     delete root.dataset.backgroundBootstrap
   }, [visible, visibleOriginalReady])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true
     if (appearance.theme !== 'auto') {
       applyPalette(null)

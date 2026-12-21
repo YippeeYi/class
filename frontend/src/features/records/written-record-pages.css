@@ -1,5 +1,6 @@
 .written-record-frame {
-  border-block: 1px solid var(--rule);
+  border-top: 2px solid var(--foreground);
+  border-bottom: 1px solid var(--rule);
 }
 
 .written-record-content {
@@ -39,7 +40,7 @@
   padding: 0.75rem var(--card-spacing);
   pointer-events: auto;
   background-color: var(--card);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--rule);
 }
 
 .written-page-choice {
@@ -50,9 +51,15 @@
   width: min(100%, 19rem);
   height: auto;
   min-height: 2.625rem;
-  color: var(--primary);
-  background: var(--background);
+  color: var(--foreground);
+  background: transparent;
+  border-radius: 0;
+  border-width: 0 0 2px;
+  border-color: var(--seal);
   white-space: normal;
+}
+.written-record-content:has(.written-imprint) .written-page-choice {
+  border-color: var(--poster-accent);
 }
 .written-page-caption {
   display: flex;
@@ -64,6 +71,8 @@
 .written-page-turn {
   min-width: 2.625rem;
   min-height: 2.625rem;
+  border-radius: 0;
+  font-weight: 650;
 }
 @media (max-width: 39.999rem) {
   .written-record-frame {
@@ -86,14 +95,13 @@
   padding-inline: clamp(0.5rem, 2cqi, 1.25rem);
 }
 .written-crossing {
-  border-block: 1px solid var(--border);
+  border-left: 0.25rem solid var(--seal);
   padding: 0.25rem 0.5rem;
   color: var(--muted-foreground);
   background: var(--background);
 }
 .written-imprint {
   padding: 1.5rem 2% 1rem;
-  border-bottom: 1px solid var(--border);
 }
 .written-record-image {
   pointer-events: auto;

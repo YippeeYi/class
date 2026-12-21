@@ -61,19 +61,17 @@ function ThemePresetOption({ preset, selected }: { preset: ThemePreset; selected
     >
       <span
         data-theme-preview={preset.id}
-        className="appearance-preset-preview flex h-full min-h-18 items-center justify-center rounded-md border p-1.5 @sm:h-20 @sm:px-4"
+        className="appearance-preset-preview relative flex h-full min-h-18 items-center justify-center @sm:h-20"
         aria-hidden="true"
       >
-        <span className="appearance-preset-preview-card relative grid h-14 w-full max-w-32 place-items-center gap-1 rounded-sm border px-1 py-2">
-          <span className="appearance-preset-preview-accent absolute inset-y-0 left-0 w-0.75 rounded-l-sm" />
-          <ChronicleWordmark className="appearance-preset-preview-heading w-16 max-w-[82%]" />
-          <span className="appearance-preset-preview-copy h-px w-2/3" />
-        </span>
+        <span className="appearance-preset-preview-accent" />
+        <ChronicleWordmark className="appearance-preset-preview-heading w-16 max-w-[62%]" />
+        <span className="appearance-preset-preview-copy" />
       </span>
       <span className="grid min-w-0 gap-1.5 px-0.5">
         <span className="flex items-center gap-2">
           <RadioGroupItem id={`theme-preset-${preset.id}`} value={preset.id} />
-          <span className="font-medium">{preset.label}</span>
+          <span className="font-semibold">{preset.label}</span>
           <span className="ml-auto text-meta text-muted-foreground">{preset.category}</span>
         </span>
         <span className="text-meta leading-5 text-muted-foreground">{preset.description}</span>
@@ -94,7 +92,7 @@ function AutomaticThemeOption({ selected }: { selected: boolean }) {
     >
       <RadioGroupItem id="theme-preset-auto" value="auto" />
       <Sparkles className="size-4 text-primary" aria-hidden="true" />
-      <span className="font-medium">随背景</span>
+      <span className="font-semibold">随背景</span>
       {selected && <Check className="ml-auto size-4 text-primary" aria-hidden="true" />}
     </Label>
   )
@@ -164,15 +162,15 @@ function BackgroundOption({
                 />
               )
             ) : (
-              <div className="absolute inset-0 grid place-items-center bg-[repeating-linear-gradient(0deg,transparent_0_23px,color-mix(in_oklch,var(--primary)_9%,transparent)_24px),linear-gradient(155deg,var(--background),color-mix(in_oklch,var(--secondary)_32%,var(--background)))]">
-                <ChronicleWordmark className="mb-10 w-1/3 text-primary" />
+              <div className="appearance-paper-preview" aria-hidden="true">
+                <ChronicleWordmark className="mb-10 w-2/5 -rotate-6 -skew-x-6 text-foreground" />
               </div>
             )}
-            <div className="absolute inset-x-3 bottom-3 flex min-h-11 items-center gap-2 rounded-md border border-border/75 bg-background/90 px-3 backdrop-blur-md">
+            <div className="absolute inset-x-3 bottom-3 flex min-h-11 items-center gap-2 border-l-4 border-foreground bg-background/90 px-3 backdrop-blur-md">
               <strong className="font-heading text-lg">{item.label}</strong>
               <span
                 data-background-swatch
-                className="h-2 w-8 shrink-0 rounded-full ring-1 ring-border"
+                className="h-2 w-8 shrink-0 -skew-x-12"
                 style={{ background: item.swatch }}
                 aria-hidden="true"
               />
@@ -251,7 +249,7 @@ export function BackgroundsPage() {
         />
 
         <TabsContent value="palette" className="app-tabs-content">
-          <Card className="rounded-md bg-(--paper) p-3 sm:p-5">
+          <Card className="rounded-none bg-(--paper) p-3 ring-0 sm:p-5">
             <RadioGroup
               aria-label="选择全站配色方案"
               value={appearance.theme}
@@ -272,10 +270,10 @@ export function BackgroundsPage() {
                   <section
                     key={group.mode}
                     data-theme-mode-group={group.mode}
-                    className="grid gap-3 border-t pt-4"
+                    className="grid gap-3 border-t border-(--rule) pt-4"
                   >
-                    <h2 className="flex items-center gap-2 font-heading text-lg font-semibold text-primary">
-                      <Icon className="size-4" aria-hidden="true" />
+                    <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
+                      <Icon className="size-4 text-primary" aria-hidden="true" />
                       {group.label}
                     </h2>
                     <div
@@ -301,7 +299,7 @@ export function BackgroundsPage() {
         </TabsContent>
 
         <TabsContent value="background" className="app-tabs-content">
-          <Card className="@container rounded-md bg-(--paper) p-3 sm:p-5">
+          <Card className="@container rounded-none bg-(--paper) p-3 ring-0 sm:p-5">
             <RadioGroup
               aria-label="选择全站背景"
               value={current}

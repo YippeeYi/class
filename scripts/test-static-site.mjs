@@ -122,7 +122,8 @@ assert.doesNotMatch(home, /GitHubStarPanel|guide-total|guide-people|guide-quote|
 assert.match(home, /edition\.matches\.length > 0 &&/, 'history has no empty or loading placeholder')
 assert.match(home, /onCheckedChange=\{setHideProfanity\}/, 'the homepage must expose the shared profanity preference')
 assert.match(home, /data-guide-logo>[\s\S]*<ChronicleWordmark/, 'the cover must show the project wordmark')
-assert.match(home, /BASE_URL\}images\/campus\.webp`\}[\s\S]*alt=""/, 'cover art must remain decorative and subpath-safe')
+assert.match(home, /className="poster-dial" aria-hidden="true"[\s\S]*className="poster-hand" aria-hidden="true"/, 'the cover clock is decorative')
+assert.match(home, /className="poster-gate"[\s\S]*to=\{`\/records\?chapter=\$\{chapter\}/, 'the poster has direct links to both volumes')
 assert.match(chronicleLogo, /<svg[\s\S]*viewBox="0 0 332 100"[\s\S]*fill="currentColor"[\s\S]*<path/, 'the wordmark must scale and inherit the correct ink')
 assert.match(chronicleLogo, /编日史项目标识[\s\S]*aria-label="编日史"/, 'standalone mark and wordmark need accessible names')
 assert.match(chronicleLogo, /BASE_URL\}favicon\.svg/, 'the in-app mark must use the same scalable icon')
@@ -329,7 +330,7 @@ assert.equal(await existsFrontend('public/images/backgrounds/mountain.webp'), tr
 assert.equal(await existsFrontend('public/images/backgrounds/cloud.webp'), true)
 assert.equal(await existsFrontend('public/images/backgrounds/mountain-preview.jpg'), true)
 assert.equal(await existsFrontend('public/images/backgrounds/cloud-preview.jpg'), true)
-assert.equal(await existsFrontend('public/images/campus.webp'), true)
+assert.doesNotMatch(home, /(?:campus|main-volume|next-volume)\.webp/, 'the geometric cover needs no photographic assets')
 for (const asset of ['favicon.svg', 'favicon.ico', 'chronicle.webmanifest', 'apple-touch-icon.png']) {
   assert.ok(index.includes(`href="%BASE_URL%${asset}"`), asset)
   assert.ok(await existsFrontend(`public/${asset}`), asset)

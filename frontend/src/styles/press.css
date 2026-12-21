@@ -1,0 +1,208 @@
+/* Both the moving leader and the resting rule use the same zero-height axis. */
+.ink-arrow {
+  display: block;
+  height: 0;
+  position: absolute;
+  pointer-events: none;
+  transform-origin: left center;
+}
+.ink-arrow::before,
+.ink-arrow::after {
+  position: absolute;
+  content: "";
+  background: currentColor;
+}
+.ink-arrow::before {
+  left: 0;
+  right: 0.38em;
+  height: 0.2em;
+  top: -0.1em;
+}
+.ink-arrow::after {
+  right: 0;
+  top: -0.56em;
+  width: 0.94em;
+  height: 1.12em;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 17% 50%);
+}
+.poster-rule {
+  bottom: 0;
+  left: clamp(0.875rem, 2vw, 2rem);
+  right: clamp(0.875rem, 2vw, 2rem);
+  font-size: 10px;
+  color: var(--foreground);
+}
+.poster-rule[data-chapter="continuation"],
+.app-main-surface:has(.record-filter-bar [data-chapter="continuation"]) .poster-rule {
+  color: var(--poster-accent);
+  transform-origin: center;
+  transform: scaleX(-1);
+}
+.poster-flight,
+.poster-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  overflow: hidden;
+  pointer-events: none;
+}
+.poster-curtain {
+  background: var(--poster-ink);
+}
+.poster-flight > .ink-arrow,
+.poster-flight .poster-sheet > .ink-arrow {
+  left: 0;
+  top: 0;
+  z-index: 4;
+}
+.poster-flight > .ink-arrow {
+  z-index: 0;
+}
+.poster-flight .poster-sheet {
+  z-index: 1;
+}
+.poster-flight .poster-gate[data-opening] {
+  z-index: 3;
+}
+.poster-flight [data-opening] .poster-arrowbox {
+  visibility: hidden;
+}
+.poster-flight [data-opening] .poster-caption,
+.poster-flight .guide-scroll-hint {
+  animation: press-ink-out 100ms linear both;
+}
+@keyframes press-ink-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.app-topbar .poster-home-link {
+  position: relative;
+  display: inline-flex;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  align-items: center;
+  isolation: isolate;
+  color: var(--foreground);
+}
+.app-sidebar-imprint svg {
+  transform: skewX(-10deg) rotate(-5deg);
+}
+.poster-home-link svg:first-child {
+  width: 1.125rem;
+  stroke-width: 2.5;
+  transition: translate var(--interaction-duration-standard) var(--interaction-ease-standard);
+}
+.poster-home-link svg:last-child {
+  width: clamp(3.75rem, 6vw, 5.25rem);
+  transform: skewX(-9deg) rotate(-5deg);
+}
+.poster-home-link::before {
+  content: "";
+  width: 0.88rem;
+  height: 0.88rem;
+  position: absolute;
+  top: 0.35rem;
+  right: -0.3rem;
+  border-radius: 50%;
+  background: var(--poster-red);
+  z-index: -1;
+}
+[data-slot="sidebar"] ~ .app-main-surface .poster-home-link {
+  width: 2.75rem;
+  justify-content: center;
+  color: var(--poster-ink);
+}
+[data-slot="sidebar"] ~ .app-main-surface .poster-home-link::before {
+  width: 2rem;
+  height: 2rem;
+  inset: 0.375rem;
+}
+[data-slot="sidebar"] ~ .app-main-surface .poster-home-link svg:last-child {
+  display: none;
+}
+.poster-home-link:is(:hover, :focus-visible) svg:first-child {
+  translate: -3px 0;
+}
+.app-topbar [data-slot="breadcrumb-page"] {
+  font-weight: 800;
+  font-size: clamp(0.9375rem, 1.4vw, 1.125rem);
+}
+.app-topbar [data-slot="breadcrumb-separator"] {
+  width: 0.32rem;
+  height: 0.9rem;
+  transform: skewX(-16deg);
+  background: var(--poster-accent);
+}
+.app-topbar [data-slot="breadcrumb-separator"] svg {
+  display: none;
+}
+.app-sidebar[data-slot="sidebar-container"],
+[data-sidebar="sidebar"][data-mobile] {
+  --sidebar-foreground: var(--poster-paper);
+  --sidebar-primary: var(--poster-paper);
+  --sidebar-accent-foreground: var(--poster-paper);
+  --sidebar-accent: var(--poster-blue);
+  --sidebar-border: color-mix(in oklab, var(--poster-paper) 28%, transparent);
+  --sidebar-ring: var(--poster-paper);
+  --sidebar: var(--poster-ink);
+  color: var(--sidebar-foreground);
+  background: var(--sidebar);
+}
+.app-sidebar-navigation-item[data-slot="sidebar-menu-button"] {
+  color: var(--sidebar-foreground);
+}
+body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicator {
+  clip-path: polygon(0.55rem 0, 100% 0, calc(100% - 0.55rem) 100%, 0 100%);
+}
+[data-collapsible="icon"]
+  .app-sidebar-navigation[data-slot="sidebar-menu"]
+  > .app-selection-indicator {
+  clip-path: none;
+  border-radius: 50%;
+}
+.app-sidebar-navigation-item[data-active] > span::after {
+  content: "";
+  display: inline-block;
+  margin-left: 0.65rem;
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 50%;
+  vertical-align: 0.15em;
+  background: currentColor;
+}
+.app-sidebar [data-slot="sidebar-header"]::after {
+  content: "";
+  height: 4px;
+  margin-top: 0.625rem;
+  background: repeating-linear-gradient(105deg, currentColor 0 2px, transparent 2px 5px);
+}
+.app-main-surface::after {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: auto 0 6svh auto;
+  width: clamp(6px, 1.05vw, 16px);
+  height: min(20svh, 10rem);
+  background:
+    radial-gradient(circle at 100% 50%, var(--seal) 0 43%, transparent 44%) 0 100% / 100% 20%
+    no-repeat,
+    repeating-linear-gradient(0deg, var(--foreground) 0 1px, transparent 1px 6px) 0 0 / 100% 75%
+    no-repeat;
+}
+@media (max-width: 64rem) {
+  .app-main-surface::after {
+    display: none;
+  }
+}
+@media (max-width: 40rem) {
+  .app-topbar .poster-home-link {
+    gap: 0.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .poster-home-link svg:first-child {
+    transition: none;
+  }
+}

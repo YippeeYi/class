@@ -1,5 +1,6 @@
-import { BookMarked, BookOpen, Send } from 'lucide-react'
+import { BookMarked } from 'lucide-react'
 import { type ReactNode, useRef } from 'react'
+import { ContinuationChapterIcon, MainChapterIcon } from '@/components/archive/record-chapter-tabs'
 import {
   Select,
   SelectContent,
@@ -34,7 +35,7 @@ export function RecordSectionHeading({
     continuation && (start || (previous && recordYear(previous) !== recordYear(record)))
   const volume = start && (mixed || continuation)
   if (!newYear && !volume) return start ? <h2 className="sr-only">正篇</h2> : null
-  const Icon = continuation ? Send : BookOpen
+  const Icon = continuation ? ContinuationChapterIcon : MainChapterIcon
   return (
     <header className="record-section-heading">
       {volume && (
