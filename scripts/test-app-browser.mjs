@@ -197,7 +197,7 @@ async function contextFor({ admin = false, mobile = false, authenticated = true,
 // A mounted shell can still contain a skeleton while the route fetches data.
 // Verify the actual fixture before measuring its layout or leaving the page.
 const routes = {
-  '': '.guide-cover', records: '#record-r1', people: '[data-people-role]', person: '.record-surface',
+  '': '.guide-cover', guide: '.guide-history', records: '#record-r1', people: '[data-people-role]', person: '.record-surface',
   quotes: '[data-quote-source]', timeline: '#timeline-year', backgrounds: '.guide-cover',
   quiz: '.quiz-question-card', materials: '[aria-label="资料阅读区"]', map: '.map-print:enabled',
   credits: 'main [data-slot="card"]', search: '#search-record', '404': '[data-slot="empty"]', missing: '[data-slot="empty"]',
@@ -216,6 +216,7 @@ async function visitRoute(page, route) {
   assert.equal(await page.getByText('页面发生意外错误', { exact: true }).count(), 0, route)
 }
 async function assertCoverPull(page) {
+  assert.equal(await page.locator('.poster-home-link .lucide-house').count(), 1)
   await page.locator('.poster-home-link').click()
   const positions = await page.locator('.poster-return').evaluate(async el => {
     const pull = el.getAnimations().find(animation => animation.id === 'poster-return')
@@ -239,6 +240,35 @@ async function assertCoverPull(page) {
   assert.equal(positions.at(-1).y, 0)
   await page.locator('.guide-cover').waitFor()
   assert.equal(await page.locator('.poster-return, .poster-flight').count(), 0, 'the interactive cover takes over without a second transition')
+}
+
+async function assertChapterRules(page) {
+  for (const [label, directions] of [['续篇', [-1]], ['全部篇章', [1, -1]], ['正篇', [1]]]) {
+    await page.getByRole('tab', { name: label, exact: true }).click()
+    const tracks = await page.locator('.poster-rule').evaluate(rule => {
+      const bounds = rule.getBoundingClientRect()
+      return Array.from(rule.querySelectorAll('.ink-arrow')).filter(el => el.getClientRects().length).map(el => {
+        const track = el.parentElement.getBoundingClientRect()
+        const motion = el.getAnimations().find(anim => anim.id === 'record-chapter-rule')
+        motion.pause()
+        const points = [0, 0.5, 1].map(fraction => {
+          motion.currentTime = motion.effect.getTiming().duration * fraction
+          const rect = el.getBoundingClientRect()
+          return [rect.left - track.left, rect.right - track.right, getComputedStyle(el, '::after').width]
+        })
+        motion.finish()
+        return { points, portion: track.width / bounds.width }
+      })
+    })
+    assert.equal(tracks.length, directions.length, label)
+    tracks.forEach(({points, portion}, i) => {
+      assert.ok(Math.abs(portion - 1 / directions.length) < 0.001, 'the two halves meet at the center')
+      const delta = points.map(([left]) => left * directions[i])
+      assert.ok(delta[0] < delta[1] && delta[1] < delta[2], label + ' draws in its own direction')
+      assert.ok(points.every(([, , width]) => width === points[0][2]), 'the arrowhead never stretches')
+      assert.ok(points.at(-1).slice(0, 2).every(offset => Math.abs(offset) < 1), 'each line ends at its track edges')
+    })
+  }
 }
 
 const waitCards = async (page, count) => {
@@ -640,7 +670,7 @@ try {
   await waitCards(page, 4)
   await page.screenshot({ path: '/tmp/class-release-records.png', fullPage: true })
 
-  for (const route of ['', 'records/', 'qb', 'qb/', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', '404', 'missing']) {
+  for (const route of ['', 'guide/', 'records/', 'qb', 'qb/', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', '404', 'missing']) {
     console.log('Route', route || '/')
     await visitRoute(page, route)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, route)
@@ -896,7 +926,7 @@ try {
   await touch.locator('#record-r1').focus()
   await touch.keyboard.type('qibaishihuaxia')
   assert.equal(await touch.locator('#record-r3').count(), 0, 'normal session cannot unlock hidden records')
-  for (const route of ['', 'qb', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', 'missing']) {
+  for (const route of ['', 'guide', 'qb', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', 'missing']) {
     await visitRoute(touch, route)
     assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `mobile ${route}`)
   }
@@ -1048,6 +1078,13 @@ try {
     await reader.locator('.app-sidebar-navigation a[href$="/timeline"]').click()
     await reader.waitForURL(url => url.searchParams.has('year') && url.searchParams.has('month'))
     assert.equal(await reader.evaluate(() => window.__timelineEntry), 'finished', 'normalizing the timeline period must not cancel its entry animation')
+    await reader.locator('.app-sidebar-navigation a[href$="/guide"]').click()
+    await reader.locator('.guide-history').waitFor()
+    assert.equal(await reader.locator('.guide-cover, .poster-flight, #root[inert]').count(), 0)
+    assert.equal(await reader.locator('.app-sidebar-navigation a[data-active]').innerText(), '导览')
+    await reader.reload()
+    await reader.locator('.guide-history').waitFor()
+    assert.equal(await reader.locator('.guide-cover').count(), 0)
     await direct.close()
   }
   {
@@ -1153,6 +1190,14 @@ try {
       await home.waitForTimeout(300)
       const excerpt = home.locator('.guide-history-excerpt')
       await excerpt.waitFor()
+      assert.equal(await home.locator('.app-sidebar-navigation [aria-current="page"]').innerText(), '导览')
+      for (const volume of await home.locator('.guide-volume').all()) {
+        const colors = () => volume.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])
+        const initial = await colors()
+        await volume.hover()
+        await volume.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+        assert.deepEqual(await colors(), initial, 'hover preserves the dark field and paper lettering')
+      }
       if (hasHistory) {
         assert.equal(await excerpt.innerText(), '历史摘录 标记文字 *** 摘录名言')
       } else {
@@ -1277,12 +1322,14 @@ try {
       await home.locator('.guide-cover').waitFor()
       await home.keyboard.press('Control+b')
       await home.locator('.poster-directory').waitFor()
+      assert.equal(await home.locator('.poster-directory a[href$="/guide"]').innerText(), '导览')
       await home.keyboard.press('Escape')
       await home.locator('.poster-directory').waitFor({ state: 'detached' })
       assert.equal(await home.locator('[data-slot="sidebar"]').getAttribute('data-state'), 'expanded', 'the directory shortcut leaves the underlying sidebar unchanged')
       for (const chapter of ['main', 'continuation']) {
         const gate = home.locator(`.guide-cover .poster-gate[data-chapter="${chapter}"]`)
         await gate.hover()
+        assert.equal(await gate.locator('.poster-caption').evaluate(el => getComputedStyle(el).textDecorationLine), 'underline')
         const direction = chapter === 'main' ? 1 : -1
         const tip = chapter === 'main' ? 'right' : 'left'
         const heading = await gate.locator('.ink-arrow').evaluate(el => {
@@ -1320,6 +1367,7 @@ try {
         assert.ok(Math.abs(frames.at(-1)[tip] - line[tip]) < 12 && frames.at(-1).width > line.width * 0.97)
         assert.equal(await home.locator('.poster-rule').evaluate(el => Math.sign(new DOMMatrix(getComputedStyle(el).transform).a)), direction)
         assert.equal(await home.locator('.guide-cover, #root[inert]').count(), 0)
+        if (chapter === 'main' && hasHistory) await assertChapterRules(home)
         await assertCoverPull(home)
       }
       await home.mouse.move(960, 500)

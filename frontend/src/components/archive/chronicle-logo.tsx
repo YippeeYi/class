@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 export function ChronicleLogo({ className }: { className?: string }) {
   return (
     <img
-      src={`${import.meta.env.BASE_URL}favicon.svg`}
+      src={`${import.meta.env.BASE_URL}favicon.svg?v=ri`}
       alt="编日史项目标识"
       width="64"
       height="64"

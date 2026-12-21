@@ -116,7 +116,7 @@ assert.match(home, /className="poster-dial" aria-hidden="true"[\s\S]*className="
 assert.match(home, /className="poster-gate"[\s\S]*to=\{`\/records\?chapter=\$\{chapter\}/, 'the poster has direct links to both volumes')
 assert.match(chronicleLogo, /<svg[\s\S]*viewBox="0 0 332 100"[\s\S]*fill="currentColor"[\s\S]*<path/, 'the wordmark must scale and inherit the correct ink')
 assert.match(chronicleLogo, /编日史项目标识[\s\S]*aria-label="编日史"/, 'standalone mark and wordmark need accessible names')
-assert.match(chronicleLogo, /BASE_URL\}favicon\.svg/, 'the in-app mark must use the same scalable icon')
+assert.match(chronicleLogo, /BASE_URL\}favicon\.svg\?v=ri/, 'the in-app mark must use the same versioned day icon')
 assert.doesNotMatch(chronicleLogo, /https?:\/\//, 'the logo cannot load an external asset')
 assert.match(await readFrontend('src/components/archive/guide-panel.tsx'), /<Switch[\s\S]*onCheckedChange=\{toggle.onCheckedChange\}/, 'guide panels must use the shared shadcn switch')
 assert.match(contentPreferences, /classRecord:contentPreferences:v1/, 'content preferences must persist separately')
@@ -134,8 +134,8 @@ assert.match(shell, /<SidebarMenuButton[\s\S]*isActive=\{isActive\}/, 'active na
 assert.match(shell, /app-main-surface/, 'archive pages must share one reading surface')
 assert.match(shell, /recordJumpOwnsScroll[\s\S]*isRecordJumpActive\(\)/, 'route resets must yield scroll ownership to measured record jumps')
 assert.match(shell, /<Breadcrumb/, 'brand and current-page title must share the application top bar')
-assert.match(shell, /const isHomePage = normalizeAppPathname\(location\.pathname\) === '\/'/, 'the root breadcrumb must use its homepage form')
-assert.match(shell, /!isHomePage &&[\s\S]*<BreadcrumbSeparator/, 'the homepage breadcrumb must contain only the site name')
+assert.match(shell, /data-cover-return[\s\S]*<House aria-hidden="true"/, 'the house returns to the poster')
+assert.match(shell, /to: '\/guide', label: NAVIGATION_PAGE_NAMES\['\/guide'\]/, 'the guide has a direct navigation item')
 assert.doesNotMatch(
   shell.slice(shell.indexOf('const navigation = ['), shell.indexOf('const FULLSCREEN_STORAGE_KEY')),
   /to: '\/'/,
@@ -208,7 +208,7 @@ assert.match(routePreload, /preloadRoute/, 'route chunks need an intent-preload 
 assert.match(shell, /onPointerEnter=\{\(\) => preloadNavigationTarget\(to\)\}/, 'sidebar route intent must preload its chunk and illustration dimensions')
 assert.match(
   shell,
-  /normalizeAppPathname\(location\.pathname\) === to[\s\S]*search: location\.search,[\s\S]*hash: location\.hash,[\s\S]*render=\{<NavLink to=\{destination\} \/>\}/,
+  /normalizeAppPathname\(location\.pathname\) === to[\s\S]*search: location\.search,[\s\S]*hash: location\.hash,[\s\S]*render=\{<Link to=\{destination\} aria-current=\{isActive \? 'page' : undefined\} \/>\}/,
   'clicking the active record navigation item must preserve its written-view URL state',
 )
 assert.match(app, /<Spinner/, 'route-level loading must use the shadcn spinner')
@@ -254,7 +254,7 @@ assert.equal(
 )
 assert.doesNotMatch(home, /(?:campus|main-volume|next-volume)\.webp/, 'the geometric cover needs no photographic assets')
 for (const asset of ['favicon.svg', 'favicon.ico', 'chronicle.webmanifest', 'apple-touch-icon.png']) {
-  assert.ok(index.includes(`href="%BASE_URL%${asset}"`), asset)
+  assert.ok(index.includes(`href="%BASE_URL%${asset}?v=ri"`), asset)
   assert.ok(await existsFrontend(`public/${asset}`), asset)
 }
 assert.match(records, /criteriaFromSearch\(params\)/, 'record filters must restore from URL changes')

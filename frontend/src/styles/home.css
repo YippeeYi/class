@@ -40,7 +40,7 @@ body:has(.guide-home)::-webkit-scrollbar {
   --gate: min(38vw, 60svh);
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--poster-red);
   color: var(--poster-paper);
   isolation: isolate;
@@ -296,6 +296,12 @@ body:has(.guide-home)::-webkit-scrollbar {
   outline: 0.047em solid;
   outline-offset: 0.08em;
 }
+.poster-gate:is(:hover, :focus-visible) .poster-caption {
+  text-decoration: underline;
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.15em;
+  text-decoration-skip-ink: none;
+}
 .poster-gate:is(:hover, :focus-visible) .poster-arrowbox {
   translate: calc(0.09em * var(--arrow-direction, 1)) -0.09em;
 }
@@ -421,6 +427,9 @@ body:has(.guide-home)::-webkit-scrollbar {
   gap: inherit;
 }
 .guide-chapters .guide-volume {
+  --volume-surface: var(--poster-ink);
+  --interaction-surface-hover: var(--volume-surface);
+  --interaction-surface-pressed: var(--volume-surface);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -430,11 +439,11 @@ body:has(.guide-home)::-webkit-scrollbar {
   min-height: clamp(6.5rem, min(35cqi, 14.5svh), 9rem);
   padding: 1rem 9%;
   overflow: hidden;
-  background: var(--poster-ink);
+  background: var(--volume-surface);
   color: var(--poster-paper);
 }
 .guide-volume[data-volume="continuation"] {
-  background: var(--poster-blue);
+  --volume-surface: var(--poster-blue);
 }
 .guide-volume::before {
   content: "";

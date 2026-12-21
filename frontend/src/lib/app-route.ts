@@ -5,6 +5,7 @@ export function normalizeAppPathname(pathname: string) {
 
 export const protectedPaths = new Set([
   '/',
+  '/guide',
   '/records',
   '/people',
   '/person',

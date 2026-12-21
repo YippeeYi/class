@@ -1,11 +1,12 @@
 import {
-  ArrowDown,
   ArrowUpRight,
   BookOpenText,
   ChartColumn,
+  Compass,
   ContactRound,
   Files,
   Heart,
+  House,
   ListChecks,
   LogOut,
   Map as MapIcon,
@@ -26,7 +27,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
+import { Link, Outlet, useLocation, useNavigationType } from 'react-router'
 import { ChronicleLogo, ChronicleWordmark } from '@/components/archive/chronicle-logo'
 import { SelectionMotionLayer, useSelectionMotion } from '@/components/archive/selection-motion'
 import { PAGE_HEADER_ACTIONS_ID, PageHeaderProvider } from '@/components/layout/page-header'
@@ -82,7 +83,8 @@ import { revealSelectedItem } from '@/lib/viewport-scroll'
 import '@/styles/press.css'
 
 const navigation = [
-  { to: '/records', label: NAVIGATION_PAGE_NAMES['/records'], icon: BookOpenText, section: '纪事' },
+  { to: '/guide', label: NAVIGATION_PAGE_NAMES['/guide'], icon: Compass, section: '纪事' },
+  { to: '/records', label: NAVIGATION_PAGE_NAMES['/records'], icon: BookOpenText },
   { to: '/people', label: NAVIGATION_PAGE_NAMES['/people'], icon: ContactRound },
   { to: '/quotes', label: NAVIGATION_PAGE_NAMES['/quotes'], icon: Quote },
   {
@@ -104,6 +106,8 @@ const wideContentPaths = new Set(['/timeline'])
 
 function navigationPath(pathname: string) {
   const normalized = normalizeAppPathname(pathname)
+  // The sidebar under the cover becomes interactive only after entering the guide.
+  if (normalized === '/') return '/guide'
   return normalized === '/person' ? '/people' : normalized
 }
 
@@ -263,7 +267,7 @@ function ArchiveNavigation() {
               onPointerDown={() => preloadNavigationTarget(to)}
               onPointerEnter={() => preloadNavigationTarget(to)}
               onFocus={() => preloadNavigationTarget(to)}
-              render={<NavLink to={destination} />}
+              render={<Link to={destination} aria-current={isActive ? 'page' : undefined} />}
             >
               <Icon />
               <span>{label}</span>
@@ -404,7 +408,6 @@ export function AppShell({ cover }: { cover: ReactElement }) {
   const pageTitle = isPersonPage
     ? personName || NAVIGATION_PAGE_NAMES['/people']
     : sectionTitle?.label || pageNameForPath(location.pathname)
-  const isHomePage = normalizeAppPathname(location.pathname) === '/'
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -509,14 +512,23 @@ export function AppShell({ cover }: { cover: ReactElement }) {
           >
             <header className="app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 px-4 lg:gap-3 lg:px-6">
               <span
-                className="ink-arrow poster-rule"
+                className="poster-rule"
                 aria-hidden="true"
                 data-chapter={
                   pathname === '/records'
-                    ? new URLSearchParams(location.search).get('chapter')
+                    ? new URLSearchParams(location.search).get('chapter') || 'all'
                     : undefined
                 }
-              />
+              >
+                <span className="poster-track">
+                  <span className="ink-arrow" />
+                </span>
+                {pathname === '/records' && (
+                  <span className="poster-track">
+                    <span className="ink-arrow" />
+                  </span>
+                )}
+              </span>
               <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
@@ -527,29 +539,25 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                       title="返回封面"
                       className="poster-home-link"
                     >
-                      <ArrowDown aria-hidden="true" />
+                      <House aria-hidden="true" />
                       <ChronicleWordmark />
                     </BreadcrumbLink>
                   </BreadcrumbItem>
-                  {!isHomePage && (
-                    <>
-                      <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70" />
-                      <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
-                        {isPersonPage && personName ? (
-                          <BreadcrumbLink
-                            render={<Link to="/people" />}
-                            className="truncate text-sm font-medium sm:text-base"
-                          >
-                            {NAVIGATION_PAGE_NAMES['/people']}
-                          </BreadcrumbLink>
-                        ) : (
-                          <BreadcrumbPage className="truncate text-sm font-medium sm:text-base">
-                            {pageTitle}
-                          </BreadcrumbPage>
-                        )}
-                      </BreadcrumbItem>
-                    </>
-                  )}
+                  <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70" />
+                  <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
+                    {isPersonPage && personName ? (
+                      <BreadcrumbLink
+                        render={<Link to="/people" />}
+                        className="truncate text-sm font-medium sm:text-base"
+                      >
+                        {NAVIGATION_PAGE_NAMES['/people']}
+                      </BreadcrumbLink>
+                    ) : (
+                      <BreadcrumbPage className="truncate text-sm font-medium sm:text-base">
+                        {pageTitle}
+                      </BreadcrumbPage>
+                    )}
+                  </BreadcrumbItem>
                   {isPersonPage && personName && (
                     <>
                       <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70" />

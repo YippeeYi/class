@@ -228,14 +228,23 @@ export function RecordsPage() {
     const from = chapterFrom.current
     chapterFrom.current = null
     if (from === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // The track clips the shaft as it moves, keeping the tip at its full size.
+    const arrows = Array.from(document.querySelectorAll<HTMLElement>('.poster-track .ink-arrow'))
+      .filter((arrow) => arrow.getClientRects().length)
+      .map((arrow) =>
+        arrow.animate([{ translate: 'calc(-100% + 0.94em)' }, { translate: '0' }], {
+          id: 'record-chapter-rule',
+          duration: 420,
+          easing: 'cubic-bezier(.65,0,.22,1)',
+        }),
+      )
     const target = readingRoot.current?.querySelector<HTMLElement>(
       view === 'list' ? '.record-register' : '.written-record-text, [data-slot="empty"]',
     )
-    if (!target) return
     const order = ['', 'main', 'continuation']
     const forward = order.indexOf(criteria.chapter || '') > order.indexOf(from)
-    const style = getComputedStyle(target)
-    const slide = target.animate(
+    const style = getComputedStyle(target ?? document.documentElement)
+    const slide = target?.animate(
       [{ translate: forward ? 'min(4vw, 2rem)' : 'max(-4vw, -2rem)' }, { translate: '0' }],
       {
         id: 'record-chapter-move',
@@ -243,7 +252,10 @@ export function RecordsPage() {
         easing: style.getPropertyValue('--interaction-ease-standard').trim() || 'ease-out',
       },
     )
-    return () => slide.cancel()
+    return () => {
+      slide?.cancel()
+      for (const arrow of arrows) arrow.cancel()
+    }
   }, [criteria.chapter, view])
   const [pageKey, setPageKey] = useState('')
   const suppressNextLocationJump = useRef(false)

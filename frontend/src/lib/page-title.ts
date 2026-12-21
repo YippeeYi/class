@@ -3,6 +3,7 @@ import { normalizeAppPathname } from '@/lib/app-route'
 export const SITE_TITLE = '编日史'
 export const NAVIGATION_PAGE_NAMES = {
   '/': '编日史',
+  '/guide': '导览',
   '/records': '记录',
   '/people': '人物',
   '/quotes': '名言',

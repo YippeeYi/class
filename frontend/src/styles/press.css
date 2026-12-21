@@ -26,13 +26,41 @@
   clip-path: polygon(0 0, 100% 50%, 0 100%, 17% 50%);
 }
 .poster-rule {
+  position: absolute;
+  pointer-events: none;
   bottom: 0;
   left: clamp(0.875rem, 2vw, 2rem);
   right: clamp(0.875rem, 2vw, 2rem);
   font-size: 10px;
   color: var(--foreground);
 }
-.poster-rule[data-chapter="continuation"],
+.poster-track {
+  position: absolute;
+  inset: -0.7em 0 auto;
+  height: 1.4em;
+  overflow: clip;
+}
+.poster-track .ink-arrow {
+  top: 50%;
+  width: 100%;
+}
+.poster-track + .poster-track {
+  display: none;
+  transform: scaleX(-1);
+  color: var(--poster-accent);
+}
+/* Use the URL only before the filters mount. Private filters never enter the URL. */
+.app-main-surface:not(:has(.record-filter-bar)) .poster-rule[data-chapter="all"],
+.app-main-surface:has(.record-filter-bar [data-chapter="all"]) .poster-rule[data-chapter] {
+  .poster-track:first-child {
+    left: 50%;
+  }
+  .poster-track:last-child {
+    display: block;
+    right: 50%;
+  }
+}
+.app-main-surface:not(:has(.record-filter-bar)) .poster-rule[data-chapter="continuation"],
 .app-main-surface:has(.record-filter-bar [data-chapter="continuation"]) .poster-rule {
   color: var(--poster-accent);
   transform-origin: center;
@@ -105,8 +133,9 @@
   transform: skewX(-10deg) rotate(-5deg);
 }
 .poster-home-link svg:first-child {
-  width: 1.125rem;
-  stroke-width: 2.5;
+  width: 1.1875rem;
+  height: 1.1875rem;
+  stroke-width: 2.35;
   transition: translate var(--interaction-duration-standard) var(--interaction-ease-standard);
 }
 .poster-home-link svg:last-child {
@@ -138,7 +167,7 @@
   display: none;
 }
 .poster-home-link:is(:hover, :focus-visible) svg:first-child {
-  translate: 0 2px;
+  translate: 0 -1px;
 }
 .app-topbar [data-slot="breadcrumb-page"] {
   font-weight: 800;
@@ -171,21 +200,21 @@
 body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicator {
   clip-path: polygon(0.55rem 0, 100% 0, calc(100% - 0.55rem) 100%, 0 100%);
 }
+.app-sidebar-navigation > .app-selection-indicator::after {
+  content: "";
+  position: absolute;
+  inset: 0 0.65rem 0 auto;
+  width: 3px;
+  transform: skewX(-11deg);
+  background: var(--poster-ink);
+}
 [data-collapsible="icon"]
   .app-sidebar-navigation[data-slot="sidebar-menu"]
   > .app-selection-indicator {
-  clip-path: none;
-  border-radius: 50%;
+  clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
 }
-.app-sidebar-navigation-item[data-active] > span::after {
-  content: "";
-  display: inline-block;
-  margin-left: 0.65rem;
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 50%;
-  vertical-align: 0.15em;
-  background: currentColor;
+[data-collapsible="icon"] .app-sidebar-navigation > .app-selection-indicator::after {
+  display: none;
 }
 .app-sidebar [data-slot="sidebar-header"]::after {
   content: "";

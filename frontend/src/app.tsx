@@ -128,6 +128,7 @@ function ArchiveRoutes() {
               />
             }
           />
+          <Route path="guide" element={<HomeInitializationGate entered />} />
           <Route path="records" element={<RecordsPage />} />
           <Route path="people" element={<PeoplePage />} />
           <Route path="person" element={<PersonPage />} />
@@ -150,7 +151,7 @@ function HomeInitializationGate({
   setEntered,
 }: {
   entered: boolean
-  setEntered: (entered: boolean) => void
+  setEntered?: (entered: boolean) => void
 }): ReactElement {
   const archive = useArchive()
   const loading = !archive.data && !archive.error

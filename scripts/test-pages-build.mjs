@@ -45,15 +45,18 @@ try {
   const redirect = await fetch(`${origin}/class/qb?test=1`, { redirect: 'manual' })
   assert.equal(redirect.status, 301)
   assert.equal(redirect.headers.get('location'), '/class/qb/?test=1')
-  for (const match of index.matchAll(/(?:src|href)="(\/class\/[^"?#]+)"/g)) {
+  for (const match of index.matchAll(/(?:src|href)="(\/class\/[^"#]+)"/g)) {
     assert.equal((await fetch(origin + match[1])).status, 200, match[1])
   }
-  const manifest = await (await fetch(origin + '/class/chronicle.webmanifest')).json()
+  const manifestPath = index.match(/<link rel="manifest" href="([^"]+)"/)?.[1]
+  assert.equal(manifestPath, '/class/chronicle.webmanifest?v=ri')
+  const manifest = await (await fetch(origin + manifestPath)).json()
   assert.equal(manifest.start_url, './')
   assert.equal(manifest.scope, './')
   for (const icon of manifest.icons) {
-    const full = new URL(icon.src, origin + '/class/chronicle.webmanifest')
+    const full = new URL(icon.src, origin + manifestPath)
     assert.ok(full.href.startsWith(origin + '/class/'))
+    assert.equal(full.search, '?v=ri', 'installed icons must use the same fresh URLs as the tab')
     const response = await fetch(full)
     assert.equal(response.status, 200, icon.src)
     const bytes = Buffer.from(await response.arrayBuffer())
