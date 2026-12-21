@@ -241,6 +241,39 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   overflow: clip;
   pointer-events: none;
 }
+.poster-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--poster-blue) 10%, var(--poster-paper));
+}
+.poster-mark[data-shape="dot"] {
+  background: color-mix(in srgb, var(--poster-ink) 9%, var(--poster-paper));
+  border: 0;
+}
+.poster-mark[data-shape="diamond"] {
+  border-radius: 0;
+  border-color: color-mix(in srgb, var(--poster-red) 13%, var(--poster-paper));
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.poster-mark[data-behind] {
+  z-index: 0;
+  opacity: 0.38;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .poster-mark {
+    transition: opacity var(--interaction-duration-standard) var(--interaction-ease-standard);
+  }
+}
+@media (width < 48rem) {
+  .poster-mark:nth-child(n + 5) {
+    display: none;
+  }
+}
 .poster-skew {
   /* The ends always stay offscreen, including on tall mobile viewports. */
   position: absolute;
@@ -248,33 +281,57 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   transform: skewX(-23deg);
 }
 .poster-stream {
+  --rule-ink: rgb(23 39 190 / 4.5%);
   position: absolute;
   inset: 0 0 calc(-1 * var(--dot-pitch)) calc(-1 * var(--stripe-pitch));
+  /* Fine rules with graduated spacing. All line work spans the full sheet. */
   background:
     linear-gradient(
       to right,
-      transparent 0 384px,
-      rgb(232 54 25 / 2.6%) 384px 608px,
-      transparent 608px 1088px,
-      rgb(23 39 190 / 1.1%) 1088px 1280px,
-      transparent 1280px
+      var(--rule-ink) 0 2px,
+      transparent 2px 12px,
+      var(--rule-ink) 12px 14px,
+      transparent 14px 32px,
+      var(--rule-ink) 32px 34px,
+      transparent 34px 62px,
+      var(--rule-ink) 62px 64px,
+      transparent 64px 104px,
+      var(--rule-ink) 104px 106px,
+      transparent 106px 156px,
+      var(--rule-ink) 156px 158px,
+      transparent 158px 218px,
+      var(--rule-ink) 218px 220px,
+      transparent 220px 286px,
+      var(--rule-ink) 286px 288px,
+      transparent 288px
     )
-    0 0 / var(--stripe-pitch) 100% repeat-x;
+    2240px 0 / var(--stripe-pitch) 100% repeat-x;
 }
+.poster-stream::before,
 .poster-stream::after {
   content: "";
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(circle, rgb(23 39 190 / 5%) 1.25px, transparent 1.75px) 0 0 / var(--dot-pitch)
-    var(--dot-pitch);
-  mask-image: linear-gradient(
-    to right,
-    transparent 1088px,
-    black 1088px 1280px,
-    transparent 1280px
-  );
+  mask-image: linear-gradient(to right, black 288px, transparent 288px);
   mask-size: var(--stripe-pitch) 100%;
+  mask-repeat: repeat-x;
+}
+.poster-stream::before {
+  background:
+    radial-gradient(circle, rgb(23 39 190 / 5.5%) 1px, transparent 1.5px) 0 0 / var(--dot-pitch)
+    var(--dot-pitch);
+  mask-position: 448px 0;
+}
+.poster-stream::after {
+  --rail-ink: rgb(232 54 25 / 5.5%);
+  background: repeating-linear-gradient(
+    to right,
+    var(--rail-ink) 0 3px,
+    transparent 3px 61px,
+    var(--rail-ink) 61px 64px,
+    transparent 64px 96px
+  );
+  mask-position: 1344px 0;
 }
 .poster-emblem {
   position: fixed;

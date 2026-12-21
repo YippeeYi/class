@@ -69,8 +69,19 @@ const emblems: Record<string, Emblem> = {
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
-const stripePitch = 1408
-const dotPitch = 16
+// A full trip spans all three motifs and an integral number of dot and line repeats.
+const bandSpacing = 896
+const stripePitch = 3 * bandSpacing
+const dotPitch = 8
+const markPaths = [
+  { shape: 'ring', size: 17, x: 0.32, y: 0.23, vx: -7, vy: 5 },
+  { shape: 'dot', size: 8, x: 0.86, y: 0.64, vx: 4, vy: -9 },
+  { shape: 'diamond', size: 12, x: 0.57, y: 0.83, vx: -11, vy: -3 },
+  { shape: 'dot', size: 5, x: 0.72, y: 0.12, vx: 8, vy: 6 },
+  { shape: 'ring', size: 11, x: 0.94, y: 0.35, vx: -4, vy: 12 },
+  { shape: 'diamond', size: 9, x: 0.24, y: 0.72, vx: 6, vy: 3 },
+  { shape: 'dot', size: 7, x: 0.48, y: 0.46, vx: 2, vy: -6 },
+]
 
 function travelRate(start: number, elapsed: number) {
   const peak = 2.6
@@ -121,10 +132,14 @@ export function PosterMotion({
   const scene = pathname === '/' ? '/guide' : pathname
   const pieces = emblems[scene] ?? emblems['/guide']
   useLayoutEffect(() => {
-    const roll = paper.current
+    const sheet = paper.current
+    const roll = sheet?.querySelector<HTMLElement>('.poster-stream')
+    const skew = roll?.parentElement
     const art = emblem.current
-    if (!roll || !art) return
+    if (!sheet || !roll || !skew || !art) return
     const layers = Array.from(art.querySelectorAll('g'))
+    const nodes = sheet.querySelectorAll<HTMLElement>('.poster-mark')
+    const marks = markPaths.map((path, i) => ({ ...path, node: nodes.item(i), crossing: false }))
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     let frame = 0
     let previous = 0
@@ -136,6 +151,37 @@ export function PosterMotion({
     let v = 0
     let impulse = 0
     let current = art.dataset.scene
+    let width = 0
+    let height = 0
+    let left = 0
+    let slope = 0
+    const placeMarks = (dt: number) => {
+      if (!width || !height) return
+      for (const mark of marks) {
+        // Wrap only after the entire shape has left the paper.
+        mark.x = (1 + mark.x + (mark.vx * dt) / (width + 32)) % 1
+        mark.y = (1 + mark.y + (mark.vy * dt) / (height + 32)) % 1
+        const x = mark.x * (width + 32) - 16
+        const y = mark.y * (height + 32) - 16
+        mark.node.style.translate = `${x}px ${y}px`
+
+        // Project onto the unskewed sheet. Draw depth once per crossing, never per frame.
+        const local = x - left - (y - height / 2) * slope - u - bandSpacing / 2
+        const crossing = ((local % bandSpacing) + bandSpacing) % bandSpacing < 288
+        if (crossing !== mark.crossing) {
+          mark.crossing = crossing
+          mark.node.toggleAttribute('data-behind', crossing && Math.random() < 0.5)
+        }
+      }
+    }
+    const resize = new ResizeObserver(() => {
+      width = sheet.clientWidth
+      height = sheet.clientHeight
+      left = skew.offsetLeft
+      slope = new DOMMatrix(getComputedStyle(skew).transform).c
+      placeMarks(0)
+    })
+    resize.observe(sheet)
     const drift = (now: number) => {
       const dt = previous ? Math.min(0.05, (now - previous) / 1000) : 0
       previous = now
@@ -153,6 +199,7 @@ export function PosterMotion({
       u = (u + step * Math.cos(direction)) % stripePitch
       v = (v + step * Math.sin(direction)) % dotPitch
       roll.style.transform = `translate3d(${u}px,${-v}px,0)`
+      placeMarks(dt)
       const point = pointer.current
       const age = point ? Math.max(0, now - point.at) : Infinity
       const active = point && (!point.touch || age < 700)
@@ -183,6 +230,7 @@ export function PosterMotion({
     sync()
     return () => {
       cancelAnimationFrame(frame)
+      resize.disconnect()
       document.removeEventListener('scroll', scroll, true)
       document.removeEventListener('visibilitychange', sync)
       reduced.removeEventListener('change', sync)
@@ -191,11 +239,13 @@ export function PosterMotion({
 
   return (
     <>
-      <div className="poster-paper" aria-hidden="true">
+      <div className="poster-paper" ref={paper} aria-hidden="true">
+        {markPaths.map(({ shape, size }) => (
+          <span key={size} className="poster-mark" data-shape={shape} style={{ width: size }} />
+        ))}
         <div className="poster-skew">
           <div
             className="poster-stream"
-            ref={paper}
             style={
               {
                 '--stripe-pitch': `${stripePitch}px`,

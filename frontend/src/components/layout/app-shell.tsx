@@ -148,11 +148,11 @@ export function CoverNavigation({ active }: { active: boolean }) {
         onPointerEnter={() => preloadNavigationTarget('/search')}
         onFocus={() => preloadNavigationTarget('/search')}
       >
-        <Search />
+        <Search className="size-[60%] stroke-[2.75]" />
       </Link>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger render={<Button variant="ghost" size="icon" aria-label="目录" />}>
-          <Menu className="size-[60%]" />
+          <Menu className="size-[65%] stroke-[2.85]" />
         </SheetTrigger>
         <SheetContent className="poster-directory">
           <SheetTitle>目录</SheetTitle>

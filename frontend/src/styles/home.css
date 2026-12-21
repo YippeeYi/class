@@ -192,14 +192,10 @@ body:has(.guide-cover) {
   width: clamp(2.875rem, 5.5vw, 5rem);
   height: clamp(2.875rem, 5.5vw, 5rem);
   display: grid;
+  grid-template-columns: 1fr;
   place-items: center;
   color: inherit;
   transition: transform var(--interaction-duration-standard) var(--interaction-ease-standard);
-}
-.poster-tools :is(a, button) svg {
-  width: 60%;
-  height: 60%;
-  stroke-width: 2.75px;
 }
 .poster-tools :is(a, button):is(:hover, :focus-visible) {
   color: var(--poster-paper);

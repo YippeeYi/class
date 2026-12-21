@@ -1103,6 +1103,13 @@ try {
       const m = new DOMMatrix(strip.style.transform)
       return m.e > 0 && m.f < 0
     }, paper)
+    assert.ok(await reader.locator('.poster-mark:visible').evaluateAll(async marks => {
+      const positions = () => marks.map(mark => parseFloat(mark.style.translate))
+      const before = positions()
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const movement = positions().map((x, i) => x - before[i])
+      return movement.some(dx => dx < 0) && movement.some(dx => dx > 0)
+    }), 'small shapes move independently in both directions')
     await reader.locator('.poster-rule').evaluate(rule => {
       window.__chapterEntries = []
       new MutationObserver(() => {
@@ -1126,11 +1133,13 @@ try {
     assert.ok(await paper.evaluate(async strip => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
       await frame()
-      const position = strip.style.transform
+      const positions = () => [strip.style.transform,
+        ...Array.from(document.querySelectorAll('.poster-mark'), mark => mark.style.translate)]
+      const before = positions()
       await frame()
       await frame()
-      return strip.isConnected && strip.style.transform === position
-    }), 'the same paper stays mounted and stops with reduced motion')
+      return strip.isConnected && positions().every((value, i) => value === before[i])
+    }), 'the same paper and its shapes stay still with reduced motion')
     await direct.close()
   }
   {
@@ -1285,6 +1294,10 @@ try {
               return width >= 44 && height >= 44 && item.contains(document.elementFromPoint(x + width / 2, y + height / 2))
             }))
           assert.deepEqual(controls, [true,true,true,true], 'each poster entry has a reachable touch target')
+          const [searchWidth, menuWidth] = await home.locator('.poster-tools svg').evaluateAll(icons =>
+            icons.map(icon => icon.getBoundingClientRect().width))
+          assert.ok(menuWidth >= searchWidth && menuWidth <= searchWidth * 1.15,
+            'the directory icon stays optically balanced with search at each cover size')
           assert.equal(await home.locator('#root').evaluate(e => e.inert), true, 'covered content cannot receive focus')
           assert.equal(await home.locator('.guide-masthead').evaluate(e => getComputedStyle(e).animationName), 'none')
           if (width === 390 || width === 1920) await home.screenshot({ path: `/tmp/class-curtain-${hasHistory}-${preset}-${width}.png` })
