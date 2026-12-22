@@ -240,6 +240,11 @@ body:has(.guide-cover) {
   width: 44px;
   height: 44px;
 }
+.poster-directory > button[data-slot="sheet-close"] > svg {
+  width: clamp(2rem, 3vw, 2.25rem);
+  height: clamp(2rem, 3vw, 2.25rem);
+  stroke-width: 2.85;
+}
 .poster-directory > button[data-slot="sheet-close"]:hover {
   background: var(--poster-blue);
 }

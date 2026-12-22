@@ -145,42 +145,9 @@
 .app-sidebar-imprint svg {
   transform: skewX(-10deg) rotate(-5deg);
 }
-.poster-home-link svg:first-child {
-  width: 1.1875rem;
-  height: 1.1875rem;
-  stroke-width: 2.35;
-  transition: translate var(--interaction-duration-standard) var(--interaction-ease-standard);
-}
-.poster-home-link svg:last-child {
-  width: clamp(3.75rem, 6vw, 5.25rem);
+.poster-home-link svg {
+  width: 3.75rem;
   transform: skewX(-9deg) rotate(-5deg);
-}
-.poster-home-link::before {
-  content: "";
-  width: 0.88rem;
-  height: 0.88rem;
-  position: absolute;
-  top: 0.35rem;
-  right: -0.3rem;
-  border-radius: 50%;
-  background: var(--poster-red);
-  z-index: -1;
-}
-[data-slot="sidebar"] ~ .app-main-surface .poster-home-link {
-  width: 2.75rem;
-  justify-content: center;
-  color: var(--poster-ink);
-}
-[data-slot="sidebar"] ~ .app-main-surface .poster-home-link::before {
-  width: 2rem;
-  height: 2rem;
-  inset: 0.375rem;
-}
-[data-slot="sidebar"] ~ .app-main-surface .poster-home-link svg:last-child {
-  display: none;
-}
-.poster-home-link:is(:hover, :focus-visible) svg:first-child {
-  translate: 0 -1px;
 }
 .app-topbar [data-slot="breadcrumb-page"] {
   font-weight: 800;
@@ -208,7 +175,33 @@
   background: var(--sidebar);
 }
 .app-sidebar-navigation-item[data-slot="sidebar-menu-button"] {
+  position: relative;
+  isolation: isolate;
   color: var(--sidebar-foreground);
+}
+.app-sidebar-navigation-item::before {
+  content: "";
+  position: absolute;
+  inset: 1px 4px;
+  z-index: -1;
+  background: #e73516;
+  border-right: 3px solid var(--poster-ink);
+  transform: skewX(-12deg) scaleX(0);
+  transform-origin: left;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .app-sidebar-navigation-item:not([data-active]):hover::before {
+    transform: skewX(-12deg) scaleX(0.08);
+  }
+}
+.app-sidebar-navigation-item:not([data-active]):focus-visible::before {
+  transform: skewX(-12deg) scaleX(0.08);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-sidebar-navigation-item::before {
+    transition: transform 0.23s cubic-bezier(0.2, 0.76, 0.25, 1);
+  }
 }
 body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicator {
   clip-path: polygon(0.55rem 0, 100% 0, calc(100% - 0.55rem) 100%, 0 100%);
@@ -266,6 +259,7 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
 }
 @media (prefers-reduced-motion: no-preference) {
   .poster-mark {
+    will-change: translate;
     transition: opacity var(--interaction-duration-standard) var(--interaction-ease-standard);
   }
 }
@@ -275,70 +269,60 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   }
 }
 .poster-skew {
-  /* The ends always stay offscreen, including on tall mobile viewports. */
   position: absolute;
-  inset: -2px -24lvh;
-  transform: skewX(-23deg);
+  left: 50%;
+  top: 50%;
+  transform: rotate(-35deg);
 }
 .poster-stream {
-  --rule-ink: rgb(23 39 190 / 4.5%);
   position: absolute;
-  inset: 0 0 calc(-1 * var(--dot-pitch)) calc(-1 * var(--stripe-pitch));
-  /* Fine rules with graduated spacing. All line work spans the full sheet. */
-  background:
-    linear-gradient(
-      to right,
-      var(--rule-ink) 0 2px,
-      transparent 2px 12px,
-      var(--rule-ink) 12px 14px,
-      transparent 14px 32px,
-      var(--rule-ink) 32px 34px,
-      transparent 34px 62px,
-      var(--rule-ink) 62px 64px,
-      transparent 64px 104px,
-      var(--rule-ink) 104px 106px,
-      transparent 106px 156px,
-      var(--rule-ink) 156px 158px,
-      transparent 158px 218px,
-      var(--rule-ink) 218px 220px,
-      transparent 220px 286px,
-      var(--rule-ink) 286px 288px,
-      transparent 288px
-    )
-    2240px 0 / var(--stripe-pitch) 100% repeat-x;
 }
-.poster-stream::before,
-.poster-stream::after {
-  content: "";
+.poster-stream > * {
   position: absolute;
-  inset: 0;
-  mask-image: linear-gradient(to right, black 288px, transparent 288px);
-  mask-size: var(--stripe-pitch) 100%;
-  mask-repeat: repeat-x;
+  width: 100%;
+  height: 288px;
 }
-.poster-stream::before {
-  background:
-    radial-gradient(circle, rgb(23 39 190 / 5.5%) 1px, transparent 1.5px) 0 0 / var(--dot-pitch)
-    var(--dot-pitch);
-  mask-position: 448px 0;
+.poster-dotted {
+  background: radial-gradient(circle, rgb(23 39 190 / 5.5%) 1px, transparent 1.5px) 0 0 / 8px 8px;
 }
-.poster-stream::after {
+.poster-rails {
   --rail-ink: rgb(232 54 25 / 5.5%);
   background: repeating-linear-gradient(
-    to right,
+    to bottom,
     var(--rail-ink) 0 3px,
-    transparent 3px 61px,
-    var(--rail-ink) 61px 64px,
-    transparent 64px 96px
+    transparent 3px 29px,
+    var(--rail-ink) 29px 32px,
+    transparent 32px 64px
   );
-  mask-position: 1344px 0;
+}
+.poster-rules {
+  --rule-ink: rgb(23 39 190 / 4.5%);
+  background: linear-gradient(
+    to bottom,
+    var(--rule-ink) 0 2px,
+    transparent 2px 12px,
+    var(--rule-ink) 12px 14px,
+    transparent 14px 32px,
+    var(--rule-ink) 32px 34px,
+    transparent 34px 62px,
+    var(--rule-ink) 62px 64px,
+    transparent 64px 104px,
+    var(--rule-ink) 104px 106px,
+    transparent 106px 156px,
+    var(--rule-ink) 156px 158px,
+    transparent 158px 218px,
+    var(--rule-ink) 218px 220px,
+    transparent 220px 286px,
+    var(--rule-ink) 286px 288px
+  );
 }
 .poster-emblem {
   position: fixed;
   z-index: 11;
   pointer-events: none;
   overflow: visible;
-  left: 7rem;
+  left: calc(var(--sidebar-width) / 2 + 2.875rem);
+  translate: -50% 0;
   bottom: 5.25rem;
   width: calc(var(--sidebar-width) - 8.25rem);
   color: var(--poster-paper);
@@ -361,23 +345,32 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   .poster-emblem {
     width: min(128svh - 64rem, var(--sidebar-width) * 0.78);
     left: calc(var(--sidebar-width) / 2);
-    translate: -50% 0;
   }
 }
 [data-collapsible="icon"] ~ .app-main-surface .poster-emblem {
-  left: 0.25rem;
+  left: calc(var(--sidebar-width-icon) / 2);
   bottom: 5rem;
   width: calc(var(--sidebar-width-icon) - 0.5rem);
-  translate: none;
 }
 @media (max-height: 41rem) {
   [data-collapsible="icon"] ~ .app-main-surface .poster-emblem {
-    display: none;
+    opacity: 0;
+  }
+}
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  .poster-emblem {
+    /* Follow the sidebar's 200ms linear width transition, including reversals. */
+    transition:
+      left 200ms linear,
+      width 200ms linear,
+      bottom 200ms linear,
+      opacity 160ms linear;
   }
 }
 @media (width < 48rem) {
   .poster-emblem {
     z-index: auto;
+    translate: none;
     left: 0;
     bottom: 0;
     width: clamp(3rem, 15vw, 5rem);
@@ -434,41 +427,21 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   clip-path: polygon(0 50%, 100% 0, 100% 100%);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .poster-margin::before {
-    scale: calc(0.95 + var(--aim-x, 0) * 0.44) 1;
-    transition: scale 0.4s var(--interaction-ease-standard);
-  }
   .poster-marker {
-    translate: 0 calc(var(--aim-y, 0) * 66%);
-    transition: translate 0.4s var(--interaction-ease-standard);
     animation: margin-drift 12s ease-in-out infinite alternate;
-  }
-  .poster-marker::after {
-    rotate: calc(var(--aim-x, 0) * 64deg - 8deg);
-    transition: rotate 0.4s var(--interaction-ease-standard);
   }
 }
 @keyframes margin-drift {
   from {
-    transform: translateY(-6%);
+    transform: translateY(-31%);
   }
   to {
-    transform: translateY(6%);
+    transform: translateY(31%);
   }
 }
 @media (width < 40rem) {
   .poster-margin {
     width: 0.5625rem;
     height: min(16svh, 7rem);
-  }
-}
-@media (max-width: 40rem) {
-  .app-topbar .poster-home-link {
-    gap: 0.25rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .poster-home-link svg:first-child {
-    transition: none;
   }
 }

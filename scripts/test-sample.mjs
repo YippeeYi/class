@@ -146,7 +146,7 @@ async function assertReaderStability() {
   assert.ok(offsets[0]>2000 && offsets.every(y => Math.abs(y-offsets[0])<=2),'recheck scroll offsets: ' + offsets.join(','))
   assert.ok(await header.evaluate(el => el.isConnected && el.getBoundingClientRect().left <= 50),
     'the collapsed shell must survive an access recheck')
-  await reader.locator('.app-topbar a').first().click()
+  await reader.locator('[data-cover-return]:visible').click()
   await reader.locator('.guide-cover').waitFor()
   await reader.keyboard.press('Enter')
   await reader.locator('.guide-cover').waitFor({state:'detached'})

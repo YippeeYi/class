@@ -1,4 +1,4 @@
-import { type CSSProperties, type RefObject, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useLayoutEffect, useRef } from 'react'
 import type { PosterPoint } from '@/hooks/use-poster-pointer'
 
 // The same three pieces and registration dots persist across routes. Matching
@@ -69,9 +69,10 @@ const emblems: Record<string, Emblem> = {
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
-// A full trip spans all three motifs and an integral number of dot and line repeats.
+const patterns = ['poster-dotted', 'poster-rails', 'poster-rules']
 const bandSpacing = 896
-const stripePitch = 3 * bandSpacing
+const bandWidth = 288
+const stripePitch = patterns.length * bandSpacing
 const dotPitch = 8
 const markPaths = [
   { shape: 'ring', size: 17, x: 0.32, y: 0.23, vx: -7, vy: 5 },
@@ -79,8 +80,6 @@ const markPaths = [
   { shape: 'diamond', size: 12, x: 0.57, y: 0.83, vx: -11, vy: -3 },
   { shape: 'dot', size: 5, x: 0.72, y: 0.12, vx: 8, vy: 6 },
   { shape: 'ring', size: 11, x: 0.94, y: 0.35, vx: -4, vy: 12 },
-  { shape: 'diamond', size: 9, x: 0.24, y: 0.72, vx: 6, vy: 3 },
-  { shape: 'dot', size: 7, x: 0.48, y: 0.46, vx: 2, vy: -6 },
 ]
 
 function travelRate(start: number, elapsed: number) {
@@ -141,8 +140,10 @@ export function PosterMotion({
     const nodes = sheet.querySelectorAll<HTMLElement>('.poster-mark')
     const marks = markPaths.map((path, i) => ({ ...path, node: nodes.item(i), crossing: false }))
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const root = document.getElementById('root')
     let frame = 0
     let previous = 0
+    let detailTime = 0
     let elapsed = 2
     let start = 1
     let rate = 1
@@ -153,8 +154,11 @@ export function PosterMotion({
     let current = art.dataset.scene
     let width = 0
     let height = 0
-    let left = 0
-    let slope = 0
+    let viewportHeight = 0
+    let cosine = 0
+    let sine = 0
+    let resting = false
+    let lastPoint: PosterPoint | null = null
     const placeMarks = (dt: number) => {
       if (!width || !height) return
       for (const mark of marks) {
@@ -166,8 +170,9 @@ export function PosterMotion({
         mark.node.style.translate = `${x}px ${y}px`
 
         // Project onto the unskewed sheet. Draw depth once per crossing, never per frame.
-        const local = x - left - (y - height / 2) * slope - u - bandSpacing / 2
-        const crossing = ((local % bandSpacing) + bandSpacing) % bandSpacing < 288
+        const local = (x - width / 2) * sine + (y - height / 2) * cosine + v
+        const crossing =
+          Math.abs(local - Math.round(local / bandSpacing) * bandSpacing) < bandWidth / 2
         if (crossing !== mark.crossing) {
           mark.crossing = crossing
           mark.node.toggleAttribute('data-behind', crossing && Math.random() < 0.5)
@@ -177,8 +182,27 @@ export function PosterMotion({
     const resize = new ResizeObserver(() => {
       width = sheet.clientWidth
       height = sheet.clientHeight
-      left = skew.offsetLeft
-      slope = new DOMMatrix(getComputedStyle(skew).transform).c
+      viewportHeight = window.innerHeight
+      const rotation = new DOMMatrix(getComputedStyle(skew).transform)
+      cosine = rotation.a
+      sine = -rotation.b
+      // Project the viewport onto the two axes of the paper. Only the narrow bands need paint.
+      const half = Math.ceil((width * cosine + height * sine) / 2) + dotPitch + 2
+      const count = Math.floor((width * sine + height * cosine + bandWidth) / (2 * bandSpacing))
+      roll.style.width = `${half * 2}px`
+      roll.style.left = `${-half}px`
+      if (roll.childElementCount !== 2 * count + patterns.length + 1) {
+        const bands = []
+        for (let i = -count; i <= count + patterns.length; i++) {
+          const band = document.createElement('span')
+          band.className =
+            patterns[((i % patterns.length) + patterns.length) % patterns.length] ?? ''
+          band.style.top = `${i * bandSpacing - bandWidth / 2}px`
+          bands.push(band)
+        }
+        roll.replaceChildren(...bands)
+      }
+      resting = false
       placeMarks(0)
     })
     resize.observe(sheet)
@@ -187,6 +211,7 @@ export function PosterMotion({
       previous = now
       if (current !== art.dataset.scene) {
         current = art.dataset.scene
+        resting = false
         start = rate
         elapsed = 0
       }
@@ -195,24 +220,31 @@ export function PosterMotion({
       const target = current === '/records' ? 0.62 : current === '/people' ? 0.4 : 0.5
       direction += (target + 0.05 * Math.sin(now / 7000) - direction) * (1 - Math.exp(-dt / 1.3))
       const step = 11 * rate * dt
-      // The paper is skewed as one surface. Only the dots repeat vertically.
-      u = (u + step * Math.cos(direction)) % stripePitch
-      v = (v + step * Math.sin(direction)) % dotPitch
+      u = (u + step * Math.cos(direction)) % dotPitch
+      v = (v + step * Math.sin(direction)) % stripePitch
       roll.style.transform = `translate3d(${u}px,${-v}px,0)`
-      placeMarks(dt)
+      frame = requestAnimationFrame(drift)
+      // The small marks move at most half a pixel between updates. Keep the main sweep at full rate.
+      detailTime += dt
+      if (detailTime < 0.032) return
+      placeMarks(detailTime)
       const point = pointer.current
+      const delta = detailTime
+      detailTime = 0
+      if (resting && point === lastPoint && !impulse) return
+      lastPoint = point
       const age = point ? Math.max(0, now - point.at) : Infinity
       const active = point && (!point.touch || age < 700)
-      const x = point ? point.x / window.innerWidth : 0
-      const y = point ? point.y / window.innerHeight : 0
+      const x = point && width ? point.x / width : 0
+      const y = point && viewportHeight ? point.y / viewportHeight : 0
       const speed = point ? (point.touch ? 0.75 : point.speed) * Math.exp(-age / 220) : 0
-      impulse *= Math.exp(-dt / 0.23)
+      impulse = impulse > 0.05 ? impulse * Math.exp(-delta / 0.23) : 0
+      resting = speed < 0.001 && !impulse
       layers.forEach((layer, i) => {
         const [dx = 0, dy = 0, a = 0] = active ? response(current || '', i, x, y, speed) : []
-        const shift = dy + (i - 1) * (Math.sin(now / 1400) * 1.4 + impulse)
+        const shift = dy + (i - 1) * impulse
         layer.style.transform = `translate(${dx.toFixed(1)}px,${shift.toFixed(1)}px) rotate(${a.toFixed(1)}deg)`
       })
-      frame = requestAnimationFrame(drift)
     }
     const scroll = () => {
       impulse = 4
@@ -220,16 +252,20 @@ export function PosterMotion({
     const sync = () => {
       cancelAnimationFrame(frame)
       previous = 0
+      resting = false
       if (reduced.matches) {
         for (const layer of layers) layer.style.removeProperty('transform')
-      } else if (!document.hidden) frame = requestAnimationFrame(drift)
+      } else if (!document.hidden && !root?.inert) frame = requestAnimationFrame(drift)
     }
+    const cover = new MutationObserver(sync)
+    if (root) cover.observe(root, { attributes: true, attributeFilter: ['inert'] })
     document.addEventListener('scroll', scroll, { capture: true, passive: true })
     document.addEventListener('visibilitychange', sync)
     reduced.addEventListener('change', sync)
     sync()
     return () => {
       cancelAnimationFrame(frame)
+      cover.disconnect()
       resize.disconnect()
       document.removeEventListener('scroll', scroll, true)
       document.removeEventListener('visibilitychange', sync)
@@ -244,15 +280,7 @@ export function PosterMotion({
           <span key={size} className="poster-mark" data-shape={shape} style={{ width: size }} />
         ))}
         <div className="poster-skew">
-          <div
-            className="poster-stream"
-            style={
-              {
-                '--stripe-pitch': `${stripePitch}px`,
-                '--dot-pitch': `${dotPitch}px`,
-              } as CSSProperties
-            }
-          />
+          <div className="poster-stream" />
         </div>
       </div>
       <svg

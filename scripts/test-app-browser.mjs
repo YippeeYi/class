@@ -216,8 +216,8 @@ async function visitRoute(page, route) {
   assert.equal(await page.getByText('页面发生意外错误', { exact: true }).count(), 0, route)
 }
 async function assertCoverPull(page) {
-  assert.equal(await page.locator('.poster-home-link .lucide-house').count(), 1)
-  await page.locator('.poster-home-link').click()
+  assert.equal(await page.locator('.app-topbar .lucide-house').count(), 0)
+  await page.locator('[data-cover-return]:visible').click()
   const positions = await page.locator('.poster-return').evaluate(async el => {
     const pull = el.getAnimations().find(animation => animation.id === 'poster-return')
     pull.pause()
@@ -225,7 +225,7 @@ async function assertCoverPull(page) {
       pull.currentTime = pull.effect.getTiming().duration * t
       const { x, y } = el.getBoundingClientRect()
       if (t === 0.5) {
-        const link = document.querySelector('.poster-home-link').getBoundingClientRect()
+        const link = document.querySelector('.app-sidebar-imprint').getBoundingClientRect()
         const hit = document.elementFromPoint(link.x + link.width / 2, link.y + link.height / 2)
         if (!el.contains(hit)) throw new Error('The descending cover must intercept taps over the underlying navigation')
       }
@@ -1085,31 +1085,52 @@ try {
     await reader.reload()
     await reader.locator('.guide-history').waitFor()
     assert.equal(await reader.locator('.guide-cover').count(), 0)
-    const aim = () => reader.locator('.poster-margin').evaluate(el => el.style.getPropertyValue('--aim-y'))
+    await reader.locator('.app-topbar [data-slot="breadcrumb-separator"]').waitFor()
+    const preview = reader.locator('.app-sidebar-navigation a[href$="/records"]')
+    await preview.hover()
+    await reader.waitForFunction(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a === 0.08,
+      await preview.elementHandle())
+    assert.equal(await preview.evaluate(el => getComputedStyle(el, '::before').backgroundColor), 'rgb(231, 53, 22)')
+    const active = reader.locator('.app-sidebar-navigation a[data-active]')
+    await active.hover()
+    assert.equal(await active.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a), 0)
+    const marker = reader.locator('.poster-marker')
+    await marker.evaluate(el => {
+      const motion = el.getAnimations().find(a => a.animationName === 'margin-drift')
+      motion.pause()
+      motion.currentTime = 0
+    })
+    const needle = () => marker.evaluate(el => [el.getBoundingClientRect().y, getComputedStyle(el, '::after').rotate])
     await reader.mouse.move(500, 100)
-    const top = await aim()
+    const start = await needle()
     await reader.mouse.move(650, 550)
-    assert.ok(top && Number(await aim()) > Number(top), 'the margin follows pointer movement')
+    assert.deepEqual(await needle(), start, 'pointer movement cannot steer the margin')
+    await marker.evaluate(el => {
+      const motion = el.getAnimations().find(a => a.animationName === 'margin-drift')
+      motion.currentTime = motion.effect.getTiming().duration
+      motion.play()
+    })
+    assert.ok((await needle())[0] > start[0], 'the margin follows its own animation')
     const paper = await reader.locator('.poster-stream').elementHandle()
     const emblem = await reader.locator('.poster-emblem').elementHandle()
     assert.ok(await paper.evaluate(strip => {
-      const bounds = strip.getBoundingClientRect()
+      const matrix = new DOMMatrix(getComputedStyle(strip.parentElement).transform)
       const paper = strip.closest('.poster-paper').getBoundingClientRect()
-      return bounds.top < paper.top && bounds.bottom > paper.bottom &&
-        getComputedStyle(strip).backgroundRepeat.endsWith('repeat-x')
-    }), 'the bands extend past the top and bottom and never splice vertically')
+      const angle = Math.atan2(-matrix.b, matrix.a) * 180 / Math.PI
+      return angle >= 30 && angle <= 40 && strip.querySelector('.poster-rails') &&
+        strip.clientWidth > paper.width * matrix.a - paper.height * matrix.b
+    }), 'the bands extend past the projected viewport at the requested angle')
     const initialShape = await emblem.evaluate(svg => svg.querySelector('rect').style.clipPath)
     await reader.waitForFunction(strip => {
       const m = new DOMMatrix(strip.style.transform)
       return m.e > 0 && m.f < 0
     }, paper)
-    assert.ok(await reader.locator('.poster-mark:visible').evaluateAll(async marks => {
-      const positions = () => marks.map(mark => parseFloat(mark.style.translate))
-      const before = positions()
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      const movement = positions().map((x, i) => x - before[i])
+    const before = await reader.locator('.poster-mark').evaluateAll(marks => marks.map(mark => parseFloat(mark.style.translate)))
+    await reader.waitForFunction(before => {
+      const movement = Array.from(document.querySelectorAll('.poster-mark'), (mark, i) =>
+        mark.getClientRects().length ? parseFloat(mark.style.translate) - before[i] : 0)
       return movement.some(dx => dx < 0) && movement.some(dx => dx > 0)
-    }), 'small shapes move independently in both directions')
+    }, before)
     await reader.locator('.poster-rule').evaluate(rule => {
       window.__chapterEntries = []
       new MutationObserver(() => {

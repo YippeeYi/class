@@ -6,7 +6,6 @@ import {
   ContactRound,
   Files,
   Heart,
-  House,
   ListChecks,
   LogOut,
   Map as MapIcon,
@@ -380,7 +379,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
   const location = useLocation()
   const pathname = normalizeAppPathname(location.pathname)
   const { onNavigate, returning, returnRef } = usePosterTravel(pathname)
-  const { ornament, events, pointer } = usePosterPointer()
+  const { events, pointer } = usePosterPointer()
   const isViewportLocked = viewportLockedPaths.has(pathname)
   const isWideContent = wideContentPaths.has(pathname)
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
@@ -390,9 +389,13 @@ export function AppShell({ cover }: { cover: ReactElement }) {
     token: symbol
     title: string
   } | null>(null)
-  const titleLocationKey = `${location.pathname}${location.search}`
+  // Only a person breadcrumb depends on a page-provided title. Static titles
+  // should not force a second shell render just before the first paint.
+  const isPersonPage = pathname === '/person'
+  const titleLocationKey = isPersonPage ? `${location.pathname}${location.search}` : ''
   const registerTitle = useCallback(
     (title: string) => {
+      if (!titleLocationKey) return () => {}
       const token = Symbol(title)
       setRegisteredTitle({ locationKey: titleLocationKey, token, title })
       return () => setRegisteredTitle((current) => (current?.token === token ? null : current))
@@ -402,7 +405,6 @@ export function AppShell({ cover }: { cover: ReactElement }) {
   const currentRegisteredTitle =
     registeredTitle?.locationKey === titleLocationKey ? registeredTitle.title : ''
   const sectionTitle = navigation.find((item) => item.to === navigationPath(location.pathname))
-  const isPersonPage = normalizeAppPathname(location.pathname) === '/person'
   const personName =
     isPersonPage && currentRegisteredTitle !== NAVIGATION_PAGE_NAMES['/people']
       ? currentRegisteredTitle
@@ -536,14 +538,13 @@ export function AppShell({ cover }: { cover: ReactElement }) {
               <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
                 <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
-                  <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
+                  <BreadcrumbItem className="shrink-0 md:hidden">
                     <BreadcrumbLink
                       render={<Link to="/" data-cover-return />}
                       aria-label="返回编日史封面"
                       title="返回封面"
                       className="poster-home-link"
                     >
-                      <House aria-hidden="true" />
                       <ChronicleWordmark />
                     </BreadcrumbLink>
                   </BreadcrumbItem>
@@ -595,7 +596,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                 </Button>
               )}
             </header>
-            <span className="poster-margin" ref={ornament} aria-hidden="true">
+            <span className="poster-margin" aria-hidden="true">
               <span className="poster-marker" />
             </span>
             <div

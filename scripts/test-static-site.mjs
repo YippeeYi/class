@@ -134,7 +134,8 @@ assert.match(shell, /<SidebarMenuButton[\s\S]*isActive=\{isActive\}/, 'active na
 assert.match(shell, /app-main-surface/, 'archive pages must share one reading surface')
 assert.match(shell, /recordJumpOwnsScroll[\s\S]*isRecordJumpActive\(\)/, 'route resets must yield scroll ownership to measured record jumps')
 assert.match(shell, /<Breadcrumb/, 'brand and current-page title must share the application top bar')
-assert.match(shell, /data-cover-return[\s\S]*<House aria-hidden="true"/, 'the house returns to the poster')
+assert.match(shell, /data-cover-return[\s\S]*<ChronicleLogo/, 'the sidebar logo returns to the poster')
+assert.doesNotMatch(shell, /<House\b/, 'the top bar should not duplicate the logo return action')
 assert.match(shell, /to: '\/guide', label: NAVIGATION_PAGE_NAMES\['\/guide'\]/, 'the guide has a direct navigation item')
 assert.doesNotMatch(
   shell.slice(shell.indexOf('const navigation = ['), shell.indexOf('const FULLSCREEN_STORAGE_KEY')),

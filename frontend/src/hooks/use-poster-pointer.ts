@@ -11,7 +11,12 @@ export function usePosterPointer<T extends HTMLElement = HTMLSpanElement>() {
   const aim = (x: number, y: number, touch = false) => {
     const node = ornament.current
     reduced.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (!node || reduced.current.matches) return
+    if (reduced.current.matches) return
+    if (node) {
+      node.style.setProperty('--aim-x', String(x / window.innerWidth - 0.5))
+      node.style.setProperty('--aim-y', String(y / window.innerHeight - 0.5))
+      return
+    }
     const prev = pointer.current
     const at = performance.now()
     const speed =
@@ -19,8 +24,6 @@ export function usePosterPointer<T extends HTMLElement = HTMLSpanElement>() {
         ? Math.min(1, Math.hypot(x - prev.x, y - prev.y) / Math.max(5, at - prev.at))
         : 0
     pointer.current = { x, y, at, speed, touch }
-    node.style.setProperty('--aim-x', String(x / window.innerWidth - 0.5))
-    node.style.setProperty('--aim-y', String(y / window.innerHeight - 0.5))
   }
   const point = (event: PointerEvent) => {
     if (event.currentTarget.contains(event.target as Node))
