@@ -69,7 +69,7 @@ const emblems: Record<string, Emblem> = {
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
-const patterns = ['poster-dotted', 'poster-rails', 'poster-rules']
+const patterns = ['poster-dotted', 'poster-rails']
 const bandSpacing = 896
 const bandWidth = 288
 const stripePitch = patterns.length * bandSpacing
@@ -175,7 +175,13 @@ export function PosterMotion({
     if (!sheet || !roll || !skew || !art) return
     const layers = Array.from(art.querySelectorAll('g'))
     const nodes = sheet.querySelectorAll<HTMLElement>('.poster-mark')
-    const marks = markPaths.map((path, i) => ({ ...path, node: nodes.item(i), crossing: false }))
+    const marks = markPaths.map((path, i) => ({
+      ...path,
+      node: nodes.item(i),
+      crossing: false,
+      horizontal: undefined as Animation | undefined,
+      vertical: undefined as Animation | undefined,
+    }))
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     const root = document.getElementById('root')
     let frame = 0
@@ -205,17 +211,43 @@ export function PosterMotion({
     let sine = 0
     let resting = false
     let lastPoint: PosterPoint | null = null
-    const placeMarks = (dt: number) => {
-      if (!width || !height) return
+    // Each axis wraps outside the viewport. Preserve the phase across resizes.
+    const moveAxis = (
+      node: HTMLElement,
+      previous: Animation | undefined,
+      horizontal: boolean,
+      span: number,
+      speed: number,
+      initial: number,
+    ) => {
+      const progress =
+        previous?.effect?.getComputedTiming().progress ?? (speed > 0 ? initial : 1 - initial)
+      previous?.cancel()
+      const ends = [-16, span + 16]
+      if (speed < 0) ends.reverse()
+      const duration = ((span + 32) * 1000) / (Math.abs(speed) * 1.65)
+      const angle = node.dataset.shape === 'diamond' ? 45 : 0
+      const motion = node.animate(
+        horizontal
+          ? { translate: ends.map((x) => `${x}px`) }
+          : {
+              transform: ends.map((y) => `translate(-50%, calc(${y}px - 50%)) rotate(${angle}deg)`),
+            },
+        { duration, iterations: Infinity },
+      )
+      motion.currentTime = progress * duration
+      if (reduced.matches || document.hidden || root?.inert) motion.pause()
+      return motion
+    }
+    let lastDepth = 0
+    const updateDepth = () => {
       const v = (Number(across.currentTime) / 1000) % stripePitch
       for (const mark of marks) {
-        // Wrap only after the entire shape has left the paper.
-        mark.x = (1 + mark.x + (mark.vx * dt * 1.65) / (width + 32)) % 1
-        mark.y = (1 + mark.y + (mark.vy * dt * 1.65) / (height + 32)) % 1
-        const x = mark.x * (width + 32) - 16
-        const y = mark.y * (height + 32) - 16
-        mark.node.style.translate = `${x}px ${y}px`
-
+        const u = mark.horizontal?.effect?.getComputedTiming().progress
+        const w = mark.vertical?.effect?.getComputedTiming().progress
+        if (u == null || w == null) continue
+        const x = (mark.vx > 0 ? u : 1 - u) * (width + 32) - 16
+        const y = (mark.vy > 0 ? w : 1 - w) * (height + 32) - 16
         // Project onto the unskewed sheet. Draw depth once per crossing, never per frame.
         const local = (x - width / 2) * sine + (y - height / 2) * cosine + v
         const crossing =
@@ -252,7 +284,11 @@ export function PosterMotion({
         roll.replaceChildren(...bands)
       }
       resting = false
-      placeMarks(0)
+      for (const mark of marks) {
+        mark.horizontal = moveAxis(mark.node, mark.horizontal, true, width, mark.vx, mark.x)
+        mark.vertical = moveAxis(mark.node, mark.vertical, false, height, mark.vy, mark.y)
+      }
+      updateDepth()
     })
     resize.observe(sheet)
     const drift = (now: number) => {
@@ -271,7 +307,11 @@ export function PosterMotion({
       setSpeed(along, 11 * rate * Math.cos(direction))
       setSpeed(across, 11 * rate * Math.sin(direction))
       frame = requestAnimationFrame(drift)
-      placeMarks(dt)
+      // Only overlap decisions need sampling. Motion itself runs at display refresh.
+      if (now - lastDepth >= 80) {
+        updateDepth()
+        lastDepth = now
+      }
       const point = pointer.current
       if (resting && point === lastPoint && !impulse) return
       lastPoint = point
@@ -296,7 +336,12 @@ export function PosterMotion({
       previous = 0
       resting = false
       const running = !reduced.matches && !document.hidden && !root?.inert
-      for (const motion of [along, across]) {
+      for (const motion of [
+        along,
+        across,
+        ...marks.flatMap((mark) => [mark.horizontal, mark.vertical]),
+      ]) {
+        if (!motion) continue
         if (running) motion.play()
         else motion.pause()
       }
@@ -314,6 +359,10 @@ export function PosterMotion({
       cancelAnimationFrame(frame)
       along.cancel()
       across.cancel()
+      for (const mark of marks) {
+        mark.horizontal?.cancel()
+        mark.vertical?.cancel()
+      }
       cover.disconnect()
       resize.disconnect()
       document.removeEventListener('scroll', scroll, true)

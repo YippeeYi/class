@@ -50,8 +50,8 @@
   color: var(--poster-accent);
 }
 /* Use the URL only before the filters mount. Private filters never enter the URL. */
-.app-main-surface:not(:has(.record-filter-bar)) .poster-rule[data-chapter="all"],
-.app-main-surface:has(.record-filter-bar [data-chapter="all"]) .poster-rule[data-chapter] {
+.poster-rule[data-chapter="all"]:not([data-filter]),
+.poster-rule[data-filter="all"] {
   .poster-track:first-child {
     left: 50%;
   }
@@ -72,8 +72,8 @@
     box-shadow: 0 0 0 0.25em var(--poster-paper);
   }
 }
-.app-main-surface:not(:has(.record-filter-bar)) .poster-rule[data-chapter="continuation"],
-.app-main-surface:has(.record-filter-bar [data-chapter="continuation"]) .poster-rule[data-chapter] {
+.poster-rule[data-chapter="continuation"]:not([data-filter]),
+.poster-rule[data-filter="continuation"] {
   color: var(--poster-accent);
   transform-origin: center;
   transform: scaleX(-1);
@@ -278,27 +278,6 @@
   --rail-ink: rgb(232 54 25 / 3.5%);
   background: repeating-linear-gradient(to bottom, var(--rail-ink) 0 32px, transparent 32px 64px);
 }
-.poster-rules {
-  --rule-ink: rgb(23 39 190 / 4.5%);
-  background: linear-gradient(
-    to bottom,
-    var(--rule-ink) 0 2px,
-    transparent 2px 12px,
-    var(--rule-ink) 12px 14px,
-    transparent 14px 32px,
-    var(--rule-ink) 32px 34px,
-    transparent 34px 62px,
-    var(--rule-ink) 62px 64px,
-    transparent 64px 104px,
-    var(--rule-ink) 104px 106px,
-    transparent 106px 156px,
-    var(--rule-ink) 156px 158px,
-    transparent 158px 218px,
-    var(--rule-ink) 218px 220px,
-    transparent 220px 286px,
-    var(--rule-ink) 286px 288px
-  );
-}
 .poster-emblem {
   position: fixed;
   z-index: 11;
@@ -359,69 +338,5 @@
   }
   .poster-paper {
     opacity: 0.72;
-  }
-}
-.poster-margin {
-  pointer-events: none;
-  position: fixed;
-  inset: auto 0 8svh auto;
-  width: clamp(1rem, 2.25vw, 1.875rem);
-  height: clamp(6rem, 25svh, 14rem);
-  overflow: clip;
-}
-.poster-margin::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  transform-origin: right;
-  background:
-    repeating-linear-gradient(var(--poster-ink) 0 1px, transparent 1px 7px) right / 44% 100%
-    no-repeat,
-    repeating-linear-gradient(var(--poster-blue) 0 2px, transparent 2px 35px) right / 82% 100%
-    no-repeat;
-}
-.poster-marker {
-  position: absolute;
-  inset: 0;
-}
-.poster-marker::before,
-.poster-marker::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 0;
-  translate: 0 -50%;
-}
-.poster-marker::before {
-  width: 125%;
-  aspect-ratio: 1;
-  translate: 50% -50%;
-  border-radius: 50%;
-  background: var(--poster-red);
-}
-.poster-marker::after {
-  width: 100%;
-  height: 0.4rem;
-  transform-origin: right;
-  background: var(--poster-ink);
-  clip-path: polygon(0 50%, 100% 0, 100% 100%);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .poster-marker {
-    animation: margin-drift 12s ease-in-out infinite alternate;
-  }
-}
-@keyframes margin-drift {
-  from {
-    transform: translateY(-31%);
-  }
-  to {
-    transform: translateY(31%);
-  }
-}
-@media (width < 40rem) {
-  .poster-margin {
-    width: 0.5625rem;
-    height: min(16svh, 7rem);
   }
 }

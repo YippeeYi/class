@@ -139,6 +139,7 @@ export const RecordCard = memo(function RecordCard({
   showSourceAction?: boolean
   jumpActions?: ReactNode
 }) {
+  const Entry = record.attachments.length ? Collapsible : 'div'
   const typeLabel = record.recordType ? recordTypeLabel(record) : ''
   const anchor = recordAnchor(record)
   const authorHref = recordAuthorHref(record.author)
@@ -157,7 +158,7 @@ export const RecordCard = memo(function RecordCard({
   }
 
   return (
-    <Collapsible className="record-entry relative min-w-0" data-chapter={record.chapter || 'main'}>
+    <Entry className="record-entry relative min-w-0" data-chapter={record.chapter || 'main'}>
       <Card
         id={anchor}
         tabIndex={-1}
@@ -304,13 +305,15 @@ export const RecordCard = memo(function RecordCard({
               {record.sourceNote && <p>{record.sourceNote}</p>}
             </div>
           )}
-          <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden opacity-100 transition-[height,opacity] duration-(--interaction-duration-slow) ease-(--interaction-ease-standard) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0">
-            <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
-              {record.attachments.map((attachment) => (
-                <AttachmentLink key={attachment.file} attachment={attachment} />
-              ))}
-            </div>
-          </CollapsibleContent>
+          {record.attachments.length > 0 && (
+            <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden opacity-100 transition-[height,opacity] duration-(--interaction-duration-slow) ease-(--interaction-ease-standard) data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0">
+              <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
+                {record.attachments.map((attachment) => (
+                  <AttachmentLink key={attachment.file} attachment={attachment} />
+                ))}
+              </div>
+            </CollapsibleContent>
+          )}
         </CardContent>
       </Card>
       {jumpActions && (
@@ -318,6 +321,6 @@ export const RecordCard = memo(function RecordCard({
           {jumpActions}
         </div>
       )}
-    </Collapsible>
+    </Entry>
   )
 })

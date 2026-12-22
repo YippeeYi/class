@@ -1,5 +1,14 @@
 import { FileImage, List } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -35,6 +44,7 @@ import {
   consumeRecordJump,
   consumeRecordPeriod,
   decodeRecordHash,
+  isRecordJumpActive,
   type PendingRecordJump,
   replaceRecordJumpHash,
 } from '@/lib/record-navigation'
@@ -207,6 +217,40 @@ function recordsSearch(view: 'list' | 'written', criteria: RecordCriteria) {
   return next.toString() ? `?${next}` : ''
 }
 
+// Keep the filter controls and the first screen responsive when hundreds of
+// cards return at once. Anchor jumps and restored scroll offsets need all rows.
+const rowBatch = 24
+function RecordRegister({
+  children,
+  immediate,
+  jumpOpen,
+}: {
+  children: ReactNode
+  immediate: boolean
+  jumpOpen: boolean
+}) {
+  const count = Array.isArray(children) ? children.length : 0
+  const [limit, setLimit] = useState(rowBatch)
+  useLayoutEffect(() => {
+    if (immediate || count <= limit) {
+      setLimit(Math.max(rowBatch, count))
+      return
+    }
+    const frame = requestAnimationFrame(() => setLimit(Math.min(count, limit + rowBatch)))
+    return () => cancelAnimationFrame(frame)
+  }, [count, limit, immediate])
+  const building = !immediate && count > limit
+  return (
+    <div
+      className="record-register"
+      data-jump-open={jumpOpen || undefined}
+      aria-busy={building || undefined}
+    >
+      {building && Array.isArray(children) ? children.slice(0, limit) : children}
+    </div>
+  )
+}
+
 export function RecordsPage() {
   const { hideProfanity } = useContentPreferences()
   const { full: hidden, fullRequested, recordOrder, setRecordOrder } = useArchiveSnapshot()
@@ -221,9 +265,14 @@ export function RecordsPage() {
     // Switching to all chapters can keep the same first record. Only move the rule.
     const selected = pendingChapter.current
     pendingChapter.current = null
-    if (selected !== criteria.chapter) return
     const rule = document.querySelector<HTMLElement>('.poster-rule')
-    if (rule) return drawChapterRule(rule)
+    if (!rule) return
+    rule.dataset.filter = criteria.chapter || 'all'
+    const cancel = selected === criteria.chapter ? drawChapterRule(rule) : undefined
+    return () => {
+      cancel?.()
+      delete rule.dataset.filter
+    }
   }, [criteria.chapter])
   const [pageKey, setPageKey] = useState('')
   const suppressNextLocationJump = useRef(false)
@@ -735,7 +784,10 @@ export function RecordsPage() {
       {loading && <PageSkeleton rows={5} />}
       {recordsResource.error && <ErrorState title="记录加载失败" onRetry={recordsResource.retry} />}
       {!loading && !recordsResource.error && view === 'list' && (
-        <div className="record-register">
+        <RecordRegister
+          immediate={returning || !!location.hash || isRecordJumpActive() || jumpRevision > 0}
+          jumpOpen={!!jumpPanel}
+        >
           {filtered.length ? (
             filtered.map((record, index) => (
               <Fragment key={recordStableKey(record)}>
@@ -766,7 +818,7 @@ export function RecordsPage() {
           ) : (
             <EmptyState title="没有匹配的记录" description="请调整日期、关键词或其他筛选条件。" />
           )}
-        </div>
+        </RecordRegister>
       )}
       {!loading &&
         !recordsResource.error &&

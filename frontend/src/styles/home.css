@@ -180,17 +180,23 @@ body:has(.guide-cover) {
   background: currentColor;
   border-radius: 50%;
 }
+.poster-tools,
+.poster-directory[data-slot="sheet-content"] {
+  --tool-size: clamp(2.875rem, 5.5vw, 5rem);
+  --tool-top: max(3svh, env(safe-area-inset-top));
+  --tool-right: max(3vw, env(safe-area-inset-right));
+}
 .poster-tools {
   position: absolute;
-  top: max(3svh, env(safe-area-inset-top));
-  right: max(3vw, env(safe-area-inset-right));
+  top: var(--tool-top);
+  right: var(--tool-right);
   display: flex;
   gap: clamp(0.375rem, 1vw, 1rem);
   color: var(--poster-ink);
 }
 .poster-tools :is(a, button) {
-  width: clamp(2.875rem, 5.5vw, 5rem);
-  height: clamp(2.875rem, 5.5vw, 5rem);
+  width: var(--tool-size);
+  height: var(--tool-size);
   display: grid;
   grid-template-columns: 1fr;
   place-items: center;
@@ -208,16 +214,21 @@ body:has(.guide-cover) {
 .poster-directory[data-slot="sheet-content"] {
   width: min(27rem, 100%);
   max-width: 100%;
-  overflow: auto;
-  padding: clamp(1rem, 4vw, 2.5rem);
+  overflow: hidden;
+  padding: var(--tool-top) 0 0;
   background: var(--poster-ink);
   color: var(--poster-paper);
   border: 0;
   border-left: clamp(0.375rem, 1vw, 1rem) solid var(--poster-blue);
   gap: 1.5rem;
 }
+.poster-directory nav {
+  overflow-y: auto;
+  padding: 0 clamp(1rem, 4vw, 2.5rem) max(1rem, env(safe-area-inset-bottom));
+}
 .poster-directory [data-slot="sheet-title"] {
-  font: 900 1.875rem / 1.25 var(--font-sans);
+  margin-left: clamp(1rem, 4vw, 2.5rem);
+  font: 900 1.875rem / var(--tool-size) var(--font-sans);
   color: inherit;
   transform: skewX(-10deg);
 }
@@ -236,9 +247,11 @@ body:has(.guide-cover) {
   outline: 2px solid currentColor;
 }
 .poster-directory > button[data-slot="sheet-close"] {
+  top: var(--tool-top);
+  right: var(--tool-right);
   color: inherit;
-  width: 44px;
-  height: 44px;
+  width: var(--tool-size);
+  height: var(--tool-size);
 }
 .poster-directory > button[data-slot="sheet-close"] > svg {
   width: clamp(2rem, 3vw, 2.25rem);
@@ -381,8 +394,9 @@ body:has(.guide-cover) {
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .poster-tools {
-    top: 1svh;
+  .poster-tools,
+  .poster-directory[data-slot="sheet-content"] {
+    --tool-top: max(1svh, env(safe-area-inset-top));
   }
   .poster-sheet {
     --gate: min(37vw, 59svh);
@@ -468,7 +482,7 @@ body:has(.guide-cover) {
 .guide-volume[data-volume="continuation"]::before {
   border-radius: 0;
   right: 6%;
-  background: var(--poster-paper);
+  background: var(--poster-red);
   transform: skewX(-14deg) rotate(-9deg);
 }
 .guide-volume::after {

@@ -151,6 +151,10 @@
   container: register / inline-size;
   min-width: 0;
 }
+/* Let the last row's floating return controls extend the document scroll range. */
+.record-register:not([data-jump-open]) {
+  contain: layout style;
+}
 .record-surface {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

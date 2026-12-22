@@ -90,14 +90,16 @@ function SessionArchive({ children }: { children: ReactNode }) {
       window.dispatchEvent(new Event('classrecordcacheclearing'))
       clearDataCache()
     }
-    const verify = async () => {
-      if (request || !requestedScope.current) return
+    let verifiedVersion = ''
+    const verify = async (renew = false) => {
+      if (!requestedScope.current) return
+      if (!renew) suspend()
+      if (request) return
       const token = getStoredAccessToken()
       if (!token) {
         changeScope(false)
         return
       }
-      suspend()
       const controller = new AbortController()
       request = controller
       const expires = window.setTimeout(() => {
@@ -113,6 +115,11 @@ function SessionArchive({ children }: { children: ReactNode }) {
           changeScope(false)
           return
         }
+        if (renew && verifiedVersion !== data) {
+          window.dispatchEvent(new Event('classrecordcacheclearing'))
+          clearDataCache()
+        }
+        verifiedVersion = data
         setFullVersion(data)
         if (document.visibilityState !== 'hidden') setPermission('verified')
       } catch {
@@ -126,15 +133,20 @@ function SessionArchive({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'hidden') suspend()
       else void verify()
     }
-    void verify()
-    const timer = window.setInterval(verify, 60_000)
-    window.addEventListener('focus', verify)
+    const focus = () => void verify()
+    focus()
+    // Renew five seconds early. The existing request timeout still closes access
+    // within a minute, without remounting an unchanged reader on every tick.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') return verify(true)
+    }, 55_000)
+    window.addEventListener('focus', focus)
     document.addEventListener('visibilitychange', visibility)
     return () => {
       active = false
       request?.abort()
       window.clearInterval(timer)
-      window.removeEventListener('focus', verify)
+      window.removeEventListener('focus', focus)
       document.removeEventListener('visibilitychange', visibility)
     }
   }, [fullRequested, changeScope])

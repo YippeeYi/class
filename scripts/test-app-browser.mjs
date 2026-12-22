@@ -1110,23 +1110,7 @@ try {
     const active = reader.locator('.app-sidebar-navigation a[data-active]')
     await active.hover()
     assert.equal(await active.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a), 1)
-    const marker = reader.locator('.poster-marker')
-    await marker.evaluate(el => {
-      const motion = el.getAnimations().find(a => a.animationName === 'margin-drift')
-      motion.pause()
-      motion.currentTime = 0
-    })
-    const needle = () => marker.evaluate(el => [el.getBoundingClientRect().y, getComputedStyle(el, '::after').rotate])
-    await reader.mouse.move(500, 100)
-    const start = await needle()
-    await reader.mouse.move(650, 550)
-    assert.deepEqual(await needle(), start, 'pointer movement cannot steer the margin')
-    await marker.evaluate(el => {
-      const motion = el.getAnimations().find(a => a.animationName === 'margin-drift')
-      motion.currentTime = motion.effect.getTiming().duration
-      motion.play()
-    })
-    assert.ok((await needle())[0] > start[0], 'the margin follows its own animation')
+    assert.equal(await reader.locator('.poster-margin, .poster-marker, .poster-rules').count(), 0)
     const paper = await reader.locator('.poster-stream').elementHandle()
     const emblem = await reader.locator('.poster-emblem').elementHandle()
     assert.ok(await paper.evaluate(strip => {
@@ -1141,10 +1125,10 @@ try {
       const style = getComputedStyle(strip)
       return parseFloat(style.translate) > 0 && new DOMMatrix(style.transform).f < 0
     }, paper)
-    const before = await reader.locator('.poster-mark').evaluateAll(marks => marks.map(mark => parseFloat(mark.style.translate)))
+    const before = await reader.locator('.poster-mark').evaluateAll(marks => marks.map(mark => parseFloat(getComputedStyle(mark).translate)))
     await reader.waitForFunction(before => {
       const movement = Array.from(document.querySelectorAll('.poster-mark'), (mark, i) =>
-        mark.getClientRects().length ? parseFloat(mark.style.translate) - before[i] : 0)
+        mark.getClientRects().length ? parseFloat(getComputedStyle(mark).translate) - before[i] : 0)
       return movement.some(dx => dx < 0) && movement.some(dx => dx > 0)
     }, before)
     await reader.locator('.poster-rule').evaluate(rule => {
@@ -1167,11 +1151,16 @@ try {
     assert.ok(await emblem.evaluate((svg, before) => svg.isConnected &&
       svg.querySelector('polygon').dataset.shape !== before, initialShape), 'change the existing emblem in place')
     await reader.emulateMedia({ reducedMotion: 'reduce' })
+    await reader.waitForFunction(() => {
+      const motions = document.querySelector('.poster-paper').getAnimations({subtree:true})
+        .filter(animation => animation.effect.getTiming().iterations === Infinity)
+      return motions.length > 2 && motions.every(animation => !animation.pending && animation.playState === 'paused')
+    })
     assert.ok(await paper.evaluate(async strip => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
       await frame()
       const positions = () => [getComputedStyle(strip).transform, getComputedStyle(strip).translate,
-        ...Array.from(document.querySelectorAll('.poster-mark'), mark => mark.style.translate)]
+        ...Array.from(document.querySelectorAll('.poster-mark'), mark => getComputedStyle(mark).translate + getComputedStyle(mark).transform)]
       const before = positions()
       await frame()
       await frame()
@@ -1421,8 +1410,15 @@ try {
       await home.emulateMedia({ reducedMotion: 'no-preference' })
       await home.reload()
       await home.locator('.guide-cover').waitFor()
+      const triggerBox = await home.locator('.poster-tools button').boundingBox()
       await home.keyboard.press('Control+b')
-      await home.locator('.poster-directory').waitFor()
+      await home.waitForFunction(() => {
+        const panel = document.querySelector('.poster-directory:not([data-starting-style])')
+        return panel && Math.abs(panel.getBoundingClientRect().right-innerWidth)<1
+      })
+      const closeBox = await home.locator('.poster-directory [data-slot="sheet-close"]').boundingBox()
+      for (const key of ['x','y','width','height']) assert.ok(Math.abs(triggerBox[key]-closeBox[key]) < 1,
+        'the cover menu and close buttons must share a target: ' + JSON.stringify({triggerBox, closeBox}))
       assert.equal(await home.locator('.poster-directory a[href$="/guide"]').innerText(), '导览')
       await home.keyboard.press('Escape')
       await home.locator('.poster-directory').waitFor({ state: 'detached' })

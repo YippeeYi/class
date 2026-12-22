@@ -82,6 +82,11 @@ async function assertReaderStability() {
   reader.setDefaultTimeout(12000)
   reader.on('pageerror', error => errors.push(error.message))
   await reader.addInitScript(() => {
+    const interval = window.setInterval
+    window.setInterval = (callback, delay, ...args) => {
+      if (delay === 55_000) window.renewArchive = callback
+      return interval(callback, delay, ...args)
+    }
     window.translucentSections = []
     document.addEventListener('animationstart', event => {
       if (event.target.matches('.record-register, .quiz-body, .written-record-text') || event.target.querySelector('.record-surface, .quiz-body'))
@@ -133,6 +138,17 @@ async function assertReaderStability() {
   await reader.getByRole('button',{name:'切换侧栏',exact:true}).click()
   await reader.waitForFunction(() => document.querySelector('.app-topbar').getBoundingClientRect().left <= 50)
   const header = await reader.locator('.app-topbar').elementHandle()
+  const entry = await fullEntry.elementHandle()
+  const input = reader.getByLabel('搜索记录正文')
+  await input.focus()
+  await reader.evaluate(async () => {
+    window.renewalClears = 0
+    window.addEventListener('classrecordcacheclearing', () => window.renewalClears++)
+    await window.renewArchive()
+    await window.renewArchive()
+  })
+  assert.ok(await entry.evaluate(el=>el.isConnected && window.renewalClears===0))
+  assert.ok(await input.evaluate(el=>el===document.activeElement), 'renewal preserves keyboard focus')
   const verify = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
   try {
     await reader.evaluate(() => {

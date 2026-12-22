@@ -584,9 +584,6 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                 </Button>
               )}
             </header>
-            <span className="poster-margin" aria-hidden="true">
-              <span className="poster-marker" />
-            </span>
             <div
               id="page-content"
               tabIndex={-1}
