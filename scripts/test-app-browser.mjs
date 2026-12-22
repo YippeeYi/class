@@ -1410,13 +1410,13 @@ try {
       await home.emulateMedia({ reducedMotion: 'no-preference' })
       await home.reload()
       await home.locator('.guide-cover').waitFor()
-      const triggerBox = await home.locator('.poster-tools button').boundingBox()
+      const triggerBox = await home.locator('.poster-tools button').evaluate(el => el.getBoundingClientRect().toJSON())
       await home.keyboard.press('Control+b')
       await home.waitForFunction(() => {
         const panel = document.querySelector('.poster-directory:not([data-starting-style])')
-        return panel && Math.abs(panel.getBoundingClientRect().right-innerWidth)<1
+        return panel && !panel.getAnimations().length && Math.abs(panel.getBoundingClientRect().right-innerWidth)<1
       })
-      const closeBox = await home.locator('.poster-directory [data-slot="sheet-close"]').boundingBox()
+      const closeBox = await home.locator('.poster-directory [data-slot="sheet-close"]').evaluate(el => el.getBoundingClientRect().toJSON())
       for (const key of ['x','y','width','height']) assert.ok(Math.abs(triggerBox[key]-closeBox[key]) < 1,
         'the cover menu and close buttons must share a target: ' + JSON.stringify({triggerBox, closeBox}))
       assert.equal(await home.locator('.poster-directory a[href$="/guide"]').innerText(), '导览')
