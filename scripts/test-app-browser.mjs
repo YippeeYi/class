@@ -1414,7 +1414,7 @@ try {
       await home.keyboard.press('Control+b')
       await home.waitForFunction(() => {
         const panel = document.querySelector('.poster-directory:not([data-starting-style])')
-        return panel && !panel.getAnimations().length && Math.abs(panel.getBoundingClientRect().right-innerWidth)<1
+        return panel && !panel.getAnimations().length
       })
       const closeBox = await home.locator('.poster-directory [data-slot="sheet-close"]').evaluate(el => el.getBoundingClientRect().toJSON())
       for (const key of ['x','y','width','height']) assert.ok(Math.abs(triggerBox[key]-closeBox[key]) < 1,

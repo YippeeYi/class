@@ -212,8 +212,10 @@ body:has(.guide-cover) {
   outline-offset: 2px;
 }
 .poster-directory[data-slot="sheet-content"] {
-  width: min(27rem, 100%);
-  max-width: 100%;
+  /* Match the 100vw cover even when fixed positioning reserves a scrollbar gutter. */
+  right: calc(100% - 100vw);
+  width: min(27rem, 100vw);
+  max-width: 100vw;
   overflow: hidden;
   padding: var(--tool-top) 0 0;
   background: var(--poster-ink);
