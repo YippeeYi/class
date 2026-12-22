@@ -145,7 +145,7 @@ try {
       const count=n=>page.waitForFunction(n=>document.querySelectorAll('main .record-surface').length===n,n).catch(async error=>{
         throw new Error(JSON.stringify({admin,width,checks,hiddenReads, state:await page.evaluate(() => ({
           keys:window.fixtureKeys, route:location.href, count:document.querySelectorAll('main .record-surface').length,
-          full:document.body.innerText.includes('隐藏记录模式'), focused:document.activeElement?.tagName, input:document.querySelector('[aria-label^="搜索记录正文"]')?.value,
+          full:!!document.querySelector('.record-view-controls'), focused:document.activeElement?.tagName, input:document.querySelector('[aria-label^="搜索记录正文"]')?.value,
         }))}), {cause:error})
       })
       await count(2)
@@ -155,7 +155,27 @@ try {
       await search.fill('')
       await count(2)
       await search.blur()
-      await page.keyboard.type('qibax'+seq.toUpperCase())
+      const before=checks
+      await page.keyboard.type(seq)
+      assert.equal(checks,before,'the records page must ignore the guide shortcut')
+      const go=async section=>{
+        if(width<768) await button('切换侧栏').click()
+        await page.locator('.app-sidebar-navigation a[href$="/'+section+'"]').click()
+      }
+      const enter=async()=>{
+        await go('guide')
+        await page.locator('.guide-body').waitFor()
+        const verified=page.waitForResponse(r=>r.url().endsWith('/rpc/has_class_record_admin_access'))
+        await page.keyboard.type('qibax'+seq.toUpperCase())
+        await verified
+        if(admin) {
+          await page.getByText('已进入隐藏模式',{exact:true}).waitFor()
+          await fits()
+          assert.ok(await page.locator('.guide-scope').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+        } else assert.equal(await page.locator('.guide-scope').count(),0)
+        await go('records')
+      }
+      await enter()
       if(admin) {
         await count(4)
         if (fixtureVideo && width===1280) {
@@ -184,9 +204,12 @@ try {
           assert.ok(position.target>0 && Math.abs(position.target-position.actual)<0.2)
           assert.ok(videoRanges>0)
         }
-        await page.keyboard.type(seq)
+        await go('guide')
+        await button('退出').click()
+        await page.locator('.guide-tip-text').waitFor()
+        await go('records')
         await count(2)
-        await page.keyboard.type(seq)
+        await enter()
         await count(4)
         await record(3).getByRole('button',{name:/附件 1/}).click()
         const attachment=record(3).getByRole('button',{name:/续篇附件/})
@@ -263,7 +286,7 @@ try {
         if(width < 768) await page.getByRole('button',{name:'切换侧栏',exact:true}).click()
         await page.locator('a[href$="/search"]').last().click()
         // Search controls mount before the full-scope index is ready.
-        await page.getByText('已索引 5 个条目，输入关键词开始搜索',{exact:true}).waitFor()
+        await page.getByText('已索引 6 个条目，输入关键词开始搜索',{exact:true}).waitFor()
         assert.equal(fullChecks,checksBeforeSearch,'navigating to search must not restart permission verification')
         await page.getByLabel('搜索档案').fill('受限续篇夹具')
         await page.getByText('受限续篇夹具',{exact:true}).first().waitFor()
@@ -282,13 +305,12 @@ try {
         await page.locator('a[href$="/quotes"]').last().click()
         await page.getByLabel('排序方式',{exact:true}).waitFor()
         await page.evaluate(() => { location.hash='quote-fixture-hidden' })
-        await page.getByText('该内容不可用或无法定位。',{exact:true}).waitFor()
-        assert.equal(await page.getByText('隐藏名言夹具',{exact:true}).count(),0)
+        await page.locator('#quote-fixture-hidden').getByText('隐藏名言夹具',{exact:true}).waitFor()
         await page.goto(origin+'records')
         await count(2)
         assert.equal(await page.evaluate(async url => (await fetch(url)).ok,protectedPath),false)
         assert.equal(await page.evaluate(()=>[...Object.values(sessionStorage),...Object.values(localStorage)].some(v=>v.includes('受限续篇夹具'))),false)
-        await page.keyboard.type(seq)
+        await enter()
         await count(4)
         pendingVerification = Promise.withResolvers()
         const verification = page.waitForRequest(r=>r.url().endsWith('/rpc/get_class_full_version'))
@@ -301,7 +323,7 @@ try {
         pendingVerification=undefined
         await count(2)
         adminRole=true
-        await page.keyboard.type(seq)
+        await enter()
         await count(4)
         if(width===1280) {
           // Let the recheck deny full access while the ordinary reader is still loading.

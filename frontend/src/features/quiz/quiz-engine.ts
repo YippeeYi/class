@@ -368,12 +368,16 @@ function randomizeQuestion(question: PlayQuestion) {
   return randomizeTokenJudge(question, template)
 }
 
-export function buildQuestions(records: RecordItem[], people: Person[], quotes: Quote[]) {
+export function buildQuestions(
+  records: RecordItem[],
+  people: Person[],
+  quotes: Quote[],
+  full = false,
+) {
   const eligible = records.filter(
     (record) =>
       record.content &&
-      !record.hidden &&
-      record.chapter !== 'continuation' &&
+      (full || (!record.hidden && record.chapter !== 'continuation')) &&
       !(record.recordKind
         ? record.recordKind === 'date_entry'
         : /-00(?:\.json)?$/.test(record.fileName || record.id)),

@@ -646,6 +646,15 @@ body:has(.guide-cover) {
   column-gap: 0.75rem;
   font-size: 0.8125rem;
 }
+.guide-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 0.375rem solid var(--poster-red);
+  background: var(--poster-paper);
+}
 .guide-tip-text {
   transition:
     opacity var(--interaction-duration-fast) var(--interaction-ease-standard),

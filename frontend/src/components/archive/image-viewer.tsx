@@ -44,7 +44,7 @@ function loadedOriginalUrl(path: string) {
 }
 
 function rememberLoadedOriginal(path: string, src: string) {
-  if (!path || !src) return
+  if (!path || !src || src.startsWith('blob:')) return
   loadedOriginalUrls.delete(path)
   loadedOriginalUrls.set(path, src)
   while (loadedOriginalUrls.size > MAX_SESSION_ORIGINAL_URLS) {

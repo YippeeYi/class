@@ -14,6 +14,15 @@ const requests = []
 const controls = ['DEMO-MAIN','DEMO','DEMO-ADMIN']
 
 // WebKit may hand requests to the service worker before Playwright's routes see them.
+function interceptRequest(matches, respond) {
+  const [serve] = sample.server.listeners('request')
+  const intercept = (request, response) => matches(new URL(request.url, origin))
+    ? respond(request, response)
+    : serve(request, response)
+  sample.server.off('request', serve).on('request', intercept)
+  return () => sample.server.off('request', intercept).on('request', serve)
+}
+
 function pauseRequest(matches) {
   const [serve] = sample.server.listeners('request')
   const started = Promise.withResolvers()
@@ -114,7 +123,11 @@ async function assertReaderStability() {
   await reader.goBack()
   await reader.waitForFunction(hash => location.hash === hash && !document.documentElement.dataset.recordJumpActive, fragment)
   assert.equal(await reader.evaluate(() => scrollY),readingY,'history restoration must win over the stale record fragment')
+  await openSection('guide')
+  await reader.locator('.guide-body').waitFor()
   await reader.keyboard.type(['qi','baishi','huaxia'].join(''))
+  await reader.getByText('已进入隐藏模式',{exact:true}).waitFor()
+  await openSection('records')
   const fullEntry = reader.getByText('留在相册里',{exact:true})
   await fullEntry.waitFor()
   await reader.getByRole('button',{name:'切换侧栏',exact:true}).click()
@@ -523,8 +536,12 @@ try {
         await jump(rows.first())
         assert.equal(await unavailable.count(),0)
       }
-      await page.keyboard.type(['qi','baishi','huaxia'].join(''))
       if (admin) {
+        await page.locator('.app-sidebar-navigation a[href$="/guide"]').click()
+        await page.locator('.guide-body').waitFor()
+        await page.keyboard.type(['qi','baishi','huaxia'].join(''))
+        await page.getByText('已进入隐藏模式',{exact:true}).waitFor()
+        await page.locator('.app-sidebar-navigation a[href$="/records"]').click()
         await count(19)
         await tab('书面记录').click()
         await page.locator('.written-record-image img').waitFor()
@@ -559,6 +576,36 @@ try {
       await context.close()
     }
   }
+  // A browser can prohibit worker registration while ordinary authenticated fetch still works.
+  const isolated = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce'})
+  await isolated.addInitScript(() => Object.defineProperty(navigator, 'serviceWorker', {value:undefined}))
+  const raster = await (await isolated.request.get(sample.url+'images/campus.webp')).body()
+  let denied = true
+  const restoreMedia = interceptRequest(url => url.searchParams.get('asset')==='images/private/meal-map.png',
+    (request, response) => {
+      assert.equal(request.headers['x-class-record-access'],'DEMO')
+      if (denied) return response.writeHead(404).end()
+      response.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, no-store'}).end(raster)
+    })
+  try {
+    await isolated.goto(sample.url+'map')
+    await isolated.fill('#invite-code','DEMO')
+    await isolated.keyboard.press('Enter')
+    await isolated.getByText(/地图加载失败/).waitFor()
+    assert.equal(await isolated.locator('.map-page img').count(),0)
+    denied = false
+    await isolated.getByRole('button',{name:/重试/}).click()
+    await isolated.waitForFunction(() => document.querySelector('.map-page img')?.naturalWidth > 0)
+    const released = await isolated.evaluate(async () => {
+      const src = document.querySelector('.map-page img').src
+      dispatchEvent(new Event('classrecordcacheclearing'))
+      return src.startsWith('blob:') && await fetch(src).then(() => false, () => true)
+    })
+    assert.ok(released, 'clearing access must release fallback images')
+  } finally {
+    restoreMedia()
+    await isolated.close()
+  }
   const outage = await browser.newPage({ viewport:{width:390,height:844}, reducedMotion:'reduce' })
   outage.setDefaultTimeout(12000)
   outage.on('pageerror', error => errors.push(error.message))
@@ -566,14 +613,14 @@ try {
   await outage.fill('#invite-code','DEMO')
   await outage.keyboard.press('Enter')
   await outage.locator('.guide-cover').waitFor()
-  const validation = '**/rpc/refresh_invite_access'
-  await outage.route(validation, route => route.fulfill({status:503, json:{message:'verification offline'}}))
+  const restoreValidation = interceptRequest(url => url.pathname.endsWith('/rpc/refresh_invite_access'),
+    (_, response) => response.writeHead(503,{'Content-Type':'application/json'}).end('{"message":"verification offline"}'))
   const destination = sample.url + 'records?chapter=continuation'
   await outage.goto(destination)
   await outage.getByText(/无法确认本机已有的访问凭证/).waitFor()
   assert.equal(outage.url(), sample.url + 'auth')
   assert.equal(await outage.locator('#page-content').count(), 0)
-  await outage.unroute(validation)
+  restoreValidation()
   await outage.fill('#invite-code','DEMO')
   await outage.keyboard.press('Enter')
   await outage.locator('.record-surface').first().waitFor()

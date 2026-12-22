@@ -2,6 +2,7 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronDown,
+  Eye,
   EyeOff,
   Lightbulb,
   ShieldAlert,
@@ -28,6 +29,7 @@ import { filterProfanity } from '@/lib/profanity'
 import { recordAnchorId } from '@/lib/record-identity'
 import { prepareRecordJump } from '@/lib/record-navigation'
 import { preloadRoute } from '@/lib/route-preload'
+import { hasAdminAccess } from '@/services/data'
 import '@/styles/home.css'
 
 const tips = ['图片均可点击查看大图。', '人名可点击跳转至个人界面。', '看看注释吧！']
@@ -96,6 +98,7 @@ export function HomePage({
   setEntered?: (entered: boolean) => void
 }) {
   const resource = useArchive()
+  const { full, fullRequested, changeScope } = resource
   const navigate = useNavigate()
   const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * tips.length))
   const [tipSwitching, setTipSwitching] = useState(false)
@@ -230,6 +233,58 @@ export function HomePage({
   }, [coverOpen, entered, setEntered])
 
   useEffect(() => {
+    if (coverOpen || fullRequested) return
+    let buffer = ''
+    let active = true
+    let unlocking = false
+    const reset = () => {
+      buffer = ''
+    }
+    const listener = async (event: KeyboardEvent) => {
+      if (event.key === 'Shift') return
+      if (
+        event.isComposing ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        !/^[a-z]$/i.test(event.key) ||
+        event
+          .composedPath()
+          .some(
+            (node) =>
+              node instanceof HTMLElement &&
+              (node.isContentEditable || node.matches('input,textarea,select,[role="textbox"]')),
+          )
+      ) {
+        reset()
+        return
+      }
+      const sequence = 'qibaishihuaxia'
+      buffer = (buffer + event.key.toLowerCase()).slice(-sequence.length)
+      if (buffer !== sequence) return
+      reset()
+      if (unlocking) return
+      unlocking = true
+      try {
+        if ((await hasAdminAccess().catch(() => false)) && active) changeScope(true)
+      } finally {
+        unlocking = false
+      }
+    }
+    window.addEventListener('keydown', listener)
+    window.addEventListener('blur', reset)
+    window.addEventListener('compositionstart', reset)
+    return () => {
+      active = false
+      window.removeEventListener('keydown', listener)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('compositionstart', reset)
+    }
+  }, [coverOpen, fullRequested, changeScope])
+
+  useEffect(() => {
+    if (full) return
     let switchTimer: number | undefined
     const timer = window.setInterval(() => {
       if (switchTimer !== undefined) return
@@ -252,7 +307,7 @@ export function HomePage({
       window.clearInterval(timer)
       window.clearTimeout(switchTimer)
     }
-  }, [])
+  }, [full])
 
   const archiveData = resource.data
   const edition = useMemo(() => {
@@ -318,6 +373,22 @@ export function HomePage({
         <div className="guide-body" ref={contentRef} tabIndex={-1}>
           <h1 className="sr-only">编日史</h1>
           <div className="guide-content">
+            {full && (
+              <aside className="guide-tip guide-scope">
+                <div role="status">
+                  <GuideInfo icon={Eye} title="已进入隐藏模式">
+                    刷新页面或点击退出即可恢复普通模式。
+                  </GuideInfo>
+                </div>
+                <Button
+                  variant="outline"
+                  className="min-h-10 shrink-0"
+                  onClick={() => changeScope(false)}
+                >
+                  退出
+                </Button>
+              </aside>
+            )}
             {resource.error && (
               <div className="col-span-full">
                 <ErrorState
@@ -426,17 +497,19 @@ export function HomePage({
                 </span>
               </Item>
             </div>
-            <aside className="guide-tip">
-              <GuideInfo icon={Lightbulb} title="小提示">
-                <span
-                  className="guide-tip-text block"
-                  data-switching={tipSwitching || undefined}
-                  aria-live="off"
-                >
-                  {tips[tipIndex]}
-                </span>
-              </GuideInfo>
-            </aside>
+            {!full && (
+              <aside className="guide-tip">
+                <GuideInfo icon={Lightbulb} title="小提示">
+                  <span
+                    className="guide-tip-text block"
+                    data-switching={tipSwitching || undefined}
+                    aria-live="off"
+                  >
+                    {tips[tipIndex]}
+                  </span>
+                </GuideInfo>
+              </aside>
+            )}
           </div>
           <footer className="guide-privacy" data-guide-info>
             <h2 id="guide-privacy-title">

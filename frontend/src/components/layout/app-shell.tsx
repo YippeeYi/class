@@ -28,7 +28,6 @@ import {
 import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation, useNavigationType } from 'react-router'
 import { ChronicleLogo, ChronicleWordmark } from '@/components/archive/chronicle-logo'
-import { SelectionMotionLayer, useSelectionMotion } from '@/components/archive/selection-motion'
 import { PAGE_HEADER_ACTIONS_ID, PageHeaderProvider } from '@/components/layout/page-header'
 import { usePosterTravel } from '@/components/layout/poster-travel'
 import {
@@ -224,19 +223,8 @@ function CloseMobileSidebar() {
 function ArchiveNavigation() {
   const location = useLocation()
   const activePath = navigationPath(location.pathname)
-  const activeIndex = navigation.findIndex(({ to }) => isNavigationActive(activePath, to))
-  const navigationMotion = useSelectionMotion<HTMLUListElement>(activeIndex, navigation.length, {
-    targetSelector: ':scope > [data-slot="sidebar-menu-item"] > [data-slot="sidebar-menu-button"]',
-  })
-
   return (
-    <SidebarMenu
-      ref={navigationMotion.ref}
-      className="app-sidebar-navigation gap-1"
-      aria-label="主要导航"
-      data-no-active={activeIndex < 0 ? 'true' : undefined}
-    >
-      <SelectionMotionLayer listItem />
+    <SidebarMenu className="app-sidebar-navigation gap-1" aria-label="主要导航">
       {navigation.map(({ to, label, icon: Icon, section }, index) => {
         const isActive = isNavigationActive(activePath, to)
         const destination =

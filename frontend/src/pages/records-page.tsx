@@ -1,4 +1,4 @@
-import { Eye, FileImage, List } from 'lucide-react'
+import { FileImage, List } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
@@ -14,7 +14,7 @@ import {
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import { drawChapterRule } from '@/components/layout/poster-travel'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
@@ -50,7 +50,7 @@ import {
   scrollTargetIntoView,
   waitForWindowScrollEnd,
 } from '@/lib/viewport-scroll'
-import { hasAdminAccess, loadRecordStreamData, resolveHistoricalRecordFile } from '@/services/data'
+import { loadRecordStreamData, resolveHistoricalRecordFile } from '@/services/data'
 import type { RecordItem } from '@/types/domain'
 
 const recordViewItems = [
@@ -209,13 +209,7 @@ function recordsSearch(view: 'list' | 'written', criteria: RecordCriteria) {
 
 export function RecordsPage() {
   const { hideProfanity } = useContentPreferences()
-  const {
-    full: hidden,
-    fullRequested,
-    changeScope,
-    recordOrder,
-    setRecordOrder,
-  } = useArchiveSnapshot()
+  const { full: hidden, fullRequested, recordOrder, setRecordOrder } = useArchiveSnapshot()
   const recordsResource = useAsyncData(() => loadRecordStreamData(hidden), [hidden])
   const location = useLocation()
   const navigate = useNavigate()
@@ -369,64 +363,6 @@ export function RecordsPage() {
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [queueLocationJump])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: route changes reset a partially typed sequence.
-  useEffect(() => {
-    let buffer = ''
-    let active = true
-    let unlocking = false
-    let wantsFull = false
-    const reset = () => {
-      buffer = ''
-    }
-    const listener = async (event: KeyboardEvent) => {
-      if (event.key === 'Shift') return
-      if (
-        event.isComposing ||
-        event.repeat ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        !/^[a-z]$/i.test(event.key) ||
-        event
-          .composedPath()
-          .some(
-            (node) =>
-              node instanceof HTMLElement &&
-              (node.isContentEditable || node.matches('input,textarea,select,[role="textbox"]')),
-          )
-      ) {
-        reset()
-        return
-      }
-      const sequence = 'qibaishihuaxia'
-      buffer = (buffer + event.key.toLowerCase()).slice(-sequence.length)
-      if (buffer !== sequence) return
-      reset()
-      if (fullRequested) {
-        changeScope(false)
-        return
-      }
-      wantsFull = !wantsFull
-      if (unlocking) return
-      unlocking = true
-      try {
-        if ((await hasAdminAccess().catch(() => false)) && active && wantsFull) changeScope(true)
-      } finally {
-        unlocking = false
-        wantsFull = false
-      }
-    }
-    window.addEventListener('keydown', listener)
-    window.addEventListener('blur', reset)
-    window.addEventListener('compositionstart', reset)
-    return () => {
-      active = false
-      window.removeEventListener('keydown', listener)
-      window.removeEventListener('blur', reset)
-      window.removeEventListener('compositionstart', reset)
-    }
-  }, [fullRequested, changeScope, location.pathname])
-
   const streamData = recordsResource.data
   const stream = useMemo(
     () => buildRecordStream(streamData?.records || [], streamData?.positions || [], hidden),
@@ -773,29 +709,6 @@ export function RecordsPage() {
           )
         }
       />
-      {hidden && (
-        <Alert className="record-scope mb-4">
-          <Eye />
-          <AlertTitle>隐藏记录模式</AlertTitle>
-          <AlertDescription>
-            显示全部记录（含隐藏内容）；退出或刷新后恢复未隐藏记录。
-          </AlertDescription>
-          <AlertAction className="top-1/2 -translate-y-1/2">
-            <Button
-              size="sm"
-              className="min-h-9 shrink-0"
-              variant="outline"
-              onClick={() => {
-                changeScope(false)
-                replaceRouteState('list', criteria)
-                setPageKey('')
-              }}
-            >
-              退出
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
       {jumpError && (
         <Alert ref={jumpAlert} variant="destructive" className="mb-5 scroll-mt-24" role="alert">
           <AlertDescription className="flex items-center justify-between gap-3">

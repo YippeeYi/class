@@ -1818,31 +1818,6 @@ body .app-interactive-media:not(:disabled):active {
   }
 }
 
-body .app-sidebar-navigation[data-no-active="true"] > .app-selection-indicator {
-  opacity: 0;
-}
-
-body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicator {
-  position: absolute;
-  z-index: 0;
-  top: 0;
-  left: 0;
-  width: var(--selection-width, 0px);
-  height: var(--selection-height, 0px);
-  margin: 0;
-  padding: 0;
-  border-radius: var(--radius-lg);
-  background: var(--sidebar-accent);
-  list-style: none;
-  transform: translate3d(var(--selection-x, 0px), var(--selection-y, 0px), 0);
-  transform-origin: top left;
-  pointer-events: none;
-}
-
-.app-sidebar-navigation > [data-slot="sidebar-menu-item"] {
-  z-index: 1;
-}
-
 body
   .app-sidebar-navigation
   .app-sidebar-navigation-item[data-slot="sidebar-menu-button"][data-active] {
@@ -1890,12 +1865,6 @@ body
     > span:last-child {
     font-weight: var(--font-weight-medium);
   }
-}
-
-body
-  .app-sidebar-navigation[data-slot="sidebar-menu"][data-selection-switching]
-  > .app-selection-indicator {
-  will-change: transform;
 }
 
 /* Keep the motion cadence of shadcn/Base UI overlays, popups and stateful

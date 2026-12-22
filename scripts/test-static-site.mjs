@@ -549,7 +549,8 @@ for (const component of [
   assert.match(shell, new RegExp(`<${component}`), `the application shell must compose shadcn ${component}`)
 }
 assert.doesNotMatch(styles, /\.app-navigation-item::before|\.app-selection-item::before/, 'selection must not return to a leading vertical marker')
-assert.match(shell, /useSelectionMotion<HTMLUListElement>[\s\S]*<SidebarMenu[\s\S]{0,200}ref=\{navigationMotion\.ref\}[\s\S]*<SelectionMotionLayer listItem \/>/, 'sidebar navigation must reuse one measured moving selection layer behind shadcn buttons')
+assert.doesNotMatch(shell, /useSelectionMotion<HTMLUListElement>/, 'sidebar rows must animate independently')
+assert.match(await readFrontend('src/styles/press.css'), /app-sidebar-navigation-item\[data-active\]::before/, 'each sidebar row needs its own selected surface')
 assert.doesNotMatch(shell, /app-sidebar-rail|function AppSidebarRail|<button[^>]+data-sidebar="rail"/, 'the business shell must not duplicate or replace the shadcn rail')
 assert.match(segmentedTabs, /<TabsList[\s\S]*<SelectionMotionLayer \/>[\s\S]*<TabsTrigger/, 'mode switches must compose the moving layer from shadcn Tabs primitives')
 assert.match(selectionMotion, /visibleSelectionRect[\s\S]*indicator\.animate[\s\S]*app-selection-move/, 'rapid mode switching must continue from the visible shared selection position')

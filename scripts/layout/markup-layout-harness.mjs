@@ -10,7 +10,6 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       import { MarkupContent, QuizMarkupContent } from '/src/components/archive/markup-content.tsx'
       import { ImageViewer } from '/src/components/archive/image-viewer.tsx'
       import { SegmentedTabsList } from '/src/components/archive/segmented-tabs.tsx'
-      import { SelectionMotionLayer, useSelectionMotion } from '/src/components/archive/selection-motion.tsx'
       import { TooltipProvider } from '/src/components/ui/tooltip.tsx'
       import { DailyDistributionCell } from '/src/features/timeline/daily-distribution.tsx'
       import { HomePage } from '/src/pages/home-page.tsx'
@@ -24,12 +23,13 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       import { ScrollArea } from '/src/components/ui/scroll-area.tsx'
       import { Sidebar, SidebarContent, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail, SidebarTrigger } from '/src/components/ui/sidebar.tsx'
       import { Tabs } from '/src/components/ui/tabs.tsx'
-      import { ArchiveProvider as ProtectedArchiveProvider } from '/src/features/archive/archive-context.tsx'
+      import { ArchiveProvider as ProtectedArchiveProvider, useArchiveSnapshot } from '/src/features/archive/archive-context.tsx'
       import { ContentPreferenceProvider } from '/src/features/preferences/content-preferences.tsx'
       import { DocumentTitleProvider } from '/src/hooks/use-document-title.ts'
       import { rememberImageDimensions } from '/src/services/image-metadata.ts'
       import { installRecordJumpGuard } from '/src/lib/record-navigation.ts'
       import '/src/styles/tailwind.css'
+      import '/src/styles/press.css'
 
       const e = React.createElement
       window.__rememberLoadingDimensions = rememberImageDimensions
@@ -276,11 +276,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       function SidebarFixtureNavigation() {
         const [active, setActive] = React.useState(0)
         const labels = ['侧栏项目一', '侧栏项目二', '侧栏项目三']
-        const motion = useSelectionMotion(active, labels.length, {
-          targetSelector: ':scope > [data-slot="sidebar-menu-item"] > [data-slot="sidebar-menu-button"]',
-        })
-        return e(SidebarMenu, { ref: motion.ref, className: 'app-sidebar-navigation' },
-          e(SelectionMotionLayer, { listItem: true }),
+        return e(SidebarMenu, { className: 'app-sidebar-navigation' },
           labels.map((label, index) => e(SidebarMenuItem, { key: label },
             e(SidebarMenuButton, {
               isActive: active === index,
@@ -342,9 +338,12 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       }
 
       function RecordsRouteFixture() {
+        const { changeScope, full } = useArchiveSnapshot()
         const location = useLocation()
         if (location.pathname !== '/' && location.pathname !== '/records') return null
-        return e('section', { 'data-case': 'records', style: { width: '68rem', maxWidth: '100%', margin: '24px auto' } }, e(RecordsPage))
+        return e('section', { 'data-case': 'records', style: { width: '68rem', maxWidth: '100%', margin: '24px auto' } },
+          !full && e('button', { type: 'button', 'data-fixture-full': '', onClick: () => changeScope(true) }, '载入完整记录样例'),
+          e(RecordsPage))
       }
 
       function PersonRouteFixture() {

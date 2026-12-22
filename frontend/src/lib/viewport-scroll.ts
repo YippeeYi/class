@@ -40,7 +40,8 @@ export function targetScrollTop(metrics: TargetScrollMetrics) {
 
 export function revealSelectedItem(item: HTMLElement | null) {
   if (!item) return
-  const observer = new ResizeObserver(() => {
+  const observer = new ResizeObserver((entries) => {
+    if (!entries.some(({ contentRect }) => contentRect.width && contentRect.height)) return
     if (item.offsetWidth) item.scrollIntoView({ block: 'nearest', behavior: 'instant' })
   })
   if (item.parentElement) observer.observe(item.parentElement)

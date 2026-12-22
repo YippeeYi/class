@@ -206,7 +206,7 @@ function ScopedArchive({
       let quotes: Quote[] = []
       if (recordsResult.status === 'fulfilled') {
         try {
-          quotes = await loadQuotes(records)
+          quotes = await loadQuotes(records, full)
         } catch {
           failures.push('名言')
         }

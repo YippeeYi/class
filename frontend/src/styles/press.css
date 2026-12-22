@@ -179,48 +179,37 @@
   isolation: isolate;
   color: var(--sidebar-foreground);
 }
+.app-sidebar-navigation-item[data-active]::before {
+  transform: skewX(-12deg) scaleX(1);
+}
 .app-sidebar-navigation-item::before {
   content: "";
   position: absolute;
   inset: 1px 4px;
   z-index: -1;
-  background: #e73516;
+  background: var(--poster-blue);
   border-right: 3px solid var(--poster-ink);
+  box-shadow: 4px 0 var(--poster-blue);
   transform: skewX(-12deg) scaleX(0);
   transform-origin: left;
   pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .app-sidebar-navigation-item:not([data-active]):hover::before {
+    background: #e73516;
+    box-shadow: none;
     transform: skewX(-12deg) scaleX(0.08);
   }
 }
 .app-sidebar-navigation-item:not([data-active]):focus-visible::before {
+  background: #e73516;
+  box-shadow: none;
   transform: skewX(-12deg) scaleX(0.08);
 }
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar-navigation-item::before {
     transition: transform 0.23s cubic-bezier(0.2, 0.76, 0.25, 1);
   }
-}
-body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicator {
-  clip-path: polygon(0.55rem 0, 100% 0, calc(100% - 0.55rem) 100%, 0 100%);
-}
-.app-sidebar-navigation > .app-selection-indicator::after {
-  content: "";
-  position: absolute;
-  inset: 0 0.65rem 0 auto;
-  width: 3px;
-  transform: skewX(-11deg);
-  background: var(--poster-ink);
-}
-[data-collapsible="icon"]
-  .app-sidebar-navigation[data-slot="sidebar-menu"]
-  > .app-selection-indicator {
-  clip-path: polygon(0.25rem 0, 100% 0, calc(100% - 0.25rem) 100%, 0 100%);
-}
-[data-collapsible="icon"] .app-sidebar-navigation > .app-selection-indicator::after {
-  display: none;
 }
 .app-sidebar [data-slot="sidebar-header"]::after {
   content: "";
@@ -286,14 +275,8 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   background: radial-gradient(circle, rgb(23 39 190 / 5.5%) 1px, transparent 1.5px) 0 0 / 8px 8px;
 }
 .poster-rails {
-  --rail-ink: rgb(232 54 25 / 5.5%);
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--rail-ink) 0 3px,
-    transparent 3px 29px,
-    var(--rail-ink) 29px 32px,
-    transparent 32px 64px
-  );
+  --rail-ink: rgb(232 54 25 / 3.5%);
+  background: repeating-linear-gradient(to bottom, var(--rail-ink) 0 32px, transparent 32px 64px);
 }
 .poster-rules {
   --rule-ink: rgb(23 39 190 / 4.5%);
@@ -331,9 +314,6 @@ body .app-sidebar-navigation[data-slot="sidebar-menu"] > .app-selection-indicato
   transform-origin: 90px 70px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .poster-emblem rect {
-    transition: clip-path 0.45s cubic-bezier(0.4, 0, 0.2, 1);
-  }
   .poster-emblem circle {
     transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
   }

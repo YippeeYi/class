@@ -41,6 +41,11 @@ async function waitForMarkupLayoutReady(
 const vite = await createServer({
   configFile: path.join(frontend, 'vite.config.ts'),
   root: frontend,
+  envDir: false,
+  define: {
+    'import.meta.env.VITE_SUPABASE_URL': 'window.location.origin',
+    'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify('layout-fixture'),
+  },
   server: { middlewareMode: true },
   appType: 'custom',
   logLevel: 'silent',
@@ -606,8 +611,8 @@ try {
     0,
     'ordinary sessions must ignore direct written URLs and not expose the list/written mode control',
   )
-  await page.keyboard.type('qibaishihuaxia')
-  await recordsFixture.getByText('隐藏记录模式').waitFor({ state: 'visible' })
+  await recordsFixture.locator('[data-fixture-full]').click()
+  await recordsFixture.getByRole('tab', { name: '书面记录' }).waitFor()
   const recordModeTabs = recordsFixture.getByRole('tablist', { name: '记录显示模式' })
   const recordControlRoot = recordsFixture.locator('.record-view-controls')
   const initialRecordControls = await recordControlRoot.evaluate((root) => {
@@ -1801,39 +1806,13 @@ try {
   await sidebarFixture.getByRole('button', { name: /侧栏项目一/ }).click()
   await sidebarFixture.getByRole('button', { name: /侧栏项目三/ }).click()
   await sidebarFixture.getByRole('button', { name: /侧栏项目二/ }).click()
-  const sidebarMenuState = await sidebarFixture.locator('[data-slot="sidebar-menu"]').evaluate((list) => ({
-    active: [...list.querySelectorAll('[data-slot="sidebar-menu-button"][data-active]')].map((button) => button.textContent?.trim()),
-    movingLayers: list.querySelectorAll('.app-selection-indicator').length,
-    switching: list.hasAttribute('data-selection-switching'),
-    animationIds: list.getAnimations({ subtree: true }).map((animation) => animation.id).filter(Boolean),
-  }))
-  assert.deepEqual(sidebarMenuState.active, ['2侧栏项目二'])
-  assert.equal(sidebarMenuState.movingLayers, 1)
-  assert.equal(sidebarMenuState.switching, true)
-  assert.ok(
-    sidebarMenuState.animationIds.length <= 1,
-    'rapid sidebar switching must retain one interruptible animation: ' + JSON.stringify(sidebarMenuState),
-  )
-  await page.waitForTimeout(260)
-  const settledSidebarSelection = await sidebarFixture.locator('[data-slot="sidebar-menu"]').evaluate((list) => {
-    const indicator = list.querySelector('.app-selection-indicator')?.getBoundingClientRect()
-    const active = list.querySelector('[data-slot="sidebar-menu-button"][data-active]')?.getBoundingClientRect()
-    return {
-      centerDelta: indicator && active
-        ? Math.max(
-            Math.abs(indicator.left + indicator.width / 2 - (active.left + active.width / 2)),
-            Math.abs(indicator.top + indicator.height / 2 - (active.top + active.height / 2)),
-          )
-        : Number.POSITIVE_INFINITY,
-      sizeDelta: indicator && active
-        ? Math.max(Math.abs(indicator.width - active.width), Math.abs(indicator.height - active.height))
-        : Number.POSITIVE_INFINITY,
-    }
-  })
-  assert.ok(
-    settledSidebarSelection.centerDelta <= 1 && settledSidebarSelection.sizeDelta <= 1,
-    'sidebar selection must settle exactly on its shadcn button: ' + JSON.stringify(settledSidebarSelection),
-  )
+  const sidebarButtons = sidebarFixture.locator('.app-sidebar-navigation-item')
+  await page.waitForFunction(buttons => buttons.every(button => {
+    const style = getComputedStyle(button, '::before')
+    const scale = new DOMMatrix(style.transform).a
+    return style.transformOrigin.startsWith('0px') && (button.hasAttribute('data-active') ? scale === 1 : scale <= 0.08)
+  }), await sidebarButtons.elementHandles())
+  assert.deepEqual(await sidebarFixture.locator('.app-sidebar-navigation-item[data-active]').allTextContents(), ['2侧栏项目二'])
   await sidebarFixture.evaluate((fixture) => {
     fixture.hidden = true
   })

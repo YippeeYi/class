@@ -116,8 +116,7 @@ export function timelineMonthStats(
   const authors = countTimelineBy(selectedRecords, (record) => [record.author], metric)
   const quotes = countTimelineBy(
     selectedRecords,
-    (record) =>
-      record.hidden ? [] : recordMentions(record).quoteIds.filter((id) => knownQuotes.has(id)),
+    (record) => recordMentions(record).quoteIds.filter((id) => knownQuotes.has(id)),
     metric,
   )
   const activeDays = new Set(

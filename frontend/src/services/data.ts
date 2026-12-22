@@ -223,11 +223,11 @@ export function loadPeople(force = false) {
 }
 
 // Quotes are derived from the supplied record snapshot, not an independent cache.
-export async function loadQuotes(records?: RecordItem[]) {
+export async function loadQuotes(records?: RecordItem[], includeHidden = false) {
   const source = records || (await loadRecords())
   const map = new Map<string, Quote>()
   for (const record of source) {
-    if (record.hidden) continue
+    if (record.hidden && !includeHidden) continue
     for (const marker of extractQuoteMarkers(record.content)) {
       if (!marker.id || map.has(marker.id)) continue
       map.set(marker.id, {

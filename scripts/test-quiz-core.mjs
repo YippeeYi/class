@@ -142,6 +142,10 @@ try {
   for (const question of ordinaryQuiz.filter(q => q.content === 'date')) {
     for (const date of [question.answer, ...question.choices]) assert.match(date, /^2021-10-0[1-4]$/)
   }
+  const fullQuiz = JSON.stringify(buildQuestions(sources, [], [], true))
+  assert.match(fullQuiz, /校内原话after/)
+  assert.match(fullQuiz, /校内原话private/)
+  assert.doesNotMatch(fullQuiz, /校内原话routine/)
   const runtimeQuestions = [
     { id: 'a-person-choice', sourceId: 'a', content: 'person', type: 'choice' },
     { id: 'a-person-fill', sourceId: 'a', content: 'person', type: 'fill' },

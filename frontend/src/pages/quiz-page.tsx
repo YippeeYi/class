@@ -309,7 +309,13 @@ export function QuizPage() {
   const resource = useArchive()
   const { hideProfanity } = useContentPreferences()
   const adminResource = useAsyncData(() => hasAdminAccess(), [], { business: false })
-  const supplementalResource = useAsyncData(() => loadSupplementalRecords())
+  const supplementalResource = useAsyncData(
+    async () => [
+      ...(await loadSupplementalRecords()),
+      ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
+    ],
+    [resource.full],
+  )
   const [enabledTypes, setEnabledTypes] = useState<Set<PlayQuestion['type']>>(
     new Set(['choice', 'fill', 'judge']),
   )
@@ -347,14 +353,13 @@ export function QuizPage() {
     () =>
       resource.data
         ? buildQuestions(
-            resource.data.records
-              .filter((record) => !record.hidden && record.chapter !== 'continuation')
-              .concat(supplementalResource.data || []),
+            resource.data.records.concat(supplementalResource.data || []),
             resource.data.people,
             resource.data.quotes,
+            resource.full,
           ).concat(secretResource.data || secret)
         : [],
-    [resource.data, secret, secretResource.data, supplementalResource.data],
+    [resource.data, resource.full, secret, secretResource.data, supplementalResource.data],
   )
   const questionPool = useMemo(
     () => filteredQuestions(questions, enabledTypes, enabledContent),

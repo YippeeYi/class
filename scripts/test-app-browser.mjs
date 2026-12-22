@@ -634,6 +634,20 @@ try {
   console.log('Annotation navigation passed')
   await page.locator('#record-r2').focus()
   await page.keyboard.type('qibaishihuaxia')
+  assert.equal(await page.locator('#record-r3').count(), 0)
+  async function switchArchiveScope(enter) {
+    await page.locator('.app-sidebar-navigation a[href$="/guide"]').click()
+    await page.locator('.guide-body').waitFor()
+    if (enter) {
+      await page.keyboard.type('qibaishihuaxia')
+      await page.getByText('已进入隐藏模式', { exact: true }).waitFor()
+    } else {
+      await page.getByRole('button', { name: '退出', exact: true }).click()
+      await page.locator('.guide-tip-text').waitFor()
+    }
+    await page.locator('.app-sidebar-navigation a[href$="/records"]').click()
+  }
+  await switchArchiveScope(true)
   await waitCards(page, 7)
   await page.getByRole('tab', { name: '正序', exact: true }).click()
   const allForward = await cardKeys(page)
@@ -647,16 +661,16 @@ try {
   await waitCards(page, 2)
   writtenForward.push(...await cardKeys(page))
   assert.deepEqual(writtenForward, [...forward, 'record-r3', 'record-message-02', 'record-supplement-02-1'], 'written mode follows page membership')
-  await page.getByRole('button', { name: '退出', exact: true }).click()
+  await switchArchiveScope(false)
   await waitCards(page, 4)
   assert.deepEqual(await cardKeys(page), forward)
   assert.equal(await page.locator('.written-record-sticky').count(), 0, 'exiting hidden written mode removes its sticky boundary')
   assert.equal(await page.evaluate(() => Object.values(sessionStorage).some((value) => /隐藏箴言|隐藏补充|正文 r3/.test(value))), false, 'hidden data must not persist')
   await page.locator('#record-r1').focus()
-  await page.keyboard.type('qibaishihuaxia')
+  await switchArchiveScope(true)
   await waitCards(page, 7)
   assert.deepEqual(await cardKeys(page), allForward, 'reentering hidden mode keeps the same unique order')
-  await page.getByRole('button', { name: '退出', exact: true }).click()
+  await switchArchiveScope(false)
   await waitCards(page, 4)
   await page.getByLabel('搜索记录正文').fill('箴言')
   await waitCards(page, 1)
@@ -912,12 +926,9 @@ try {
   await touch.locator('[data-slot="sidebar-trigger"]').click()
   const mobileMenu = touch.locator('[data-mobile="true"]:not([data-starting-style]) .app-sidebar-navigation')
   await mobileMenu.getByRole('link', { name: '记录', exact: true }).waitFor()
-  await mobileMenu.locator('.app-selection-indicator').waitFor({ state: 'visible' })
-  assert.ok(await mobileMenu.evaluate(menu => {
-    const active = menu.querySelector('[data-active]').getBoundingClientRect()
-    const selection = menu.querySelector('.app-selection-indicator').getBoundingClientRect()
-    return active.width > 0 && ['x','y','width','height'].every(key => Math.abs(active[key] - selection[key]) < 1)
-  }), 'the sheet must position the selected surface when it first mounts')
+  assert.ok(await mobileMenu.locator('a[data-active]').evaluate(el =>
+    el.getBoundingClientRect().width > 0 && new DOMMatrix(getComputedStyle(el, '::before').transform).a === 1
+  ), 'the selected sidebar row must open fully on first mount')
   await mobileMenu.getByRole('link', { name: '人物', exact: true }).click()
   await touch.waitForURL(/people$/)
   await touch.locator('[data-mobile="true"]').waitFor({ state: 'hidden' })
@@ -975,23 +986,28 @@ try {
   }
   {
     let holdValidation
-    const historyContext = await contextFor({ onValidate: () => holdValidation })
+    // WebKit can omit worker-controlled requests from the page's network events.
+    const pending = Promise.withResolvers()
+    const historyContext = await contextFor({ onValidate: () => {
+      if (holdValidation) pending.resolve()
+      return holdValidation
+    } })
     const history = await historyContext.newPage()
     await visitRoute(history, 'backgrounds')
     const redirects = []
     history.on('framenavigated', frame => {
       if (frame.url().startsWith(origin + 'auth')) redirects.push(frame.url())
     })
-    const pending = history.waitForRequest('**/rpc/refresh_invite_access')
     const release = Promise.withResolvers()
     holdValidation = release.promise
+    const deadline = setTimeout(() => pending.reject(Error('Expected access revalidation')), 30000)
     try {
-      await history.goto(origin + 'people')
-      await pending
+      await Promise.all([history.goto(origin + 'people'), pending.promise])
       await history.getByText('正在验证访问权限…').waitFor()
       assert.equal(await history.locator('#page-content').count(), 0)
       await history.goBack()
     } finally {
+      clearTimeout(deadline)
       holdValidation = undefined
       release.resolve()
     }
@@ -1093,7 +1109,7 @@ try {
     assert.equal(await preview.evaluate(el => getComputedStyle(el, '::before').backgroundColor), 'rgb(231, 53, 22)')
     const active = reader.locator('.app-sidebar-navigation a[data-active]')
     await active.hover()
-    assert.equal(await active.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a), 0)
+    assert.equal(await active.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a), 1)
     const marker = reader.locator('.poster-marker')
     await marker.evaluate(el => {
       const motion = el.getAnimations().find(a => a.animationName === 'margin-drift')
@@ -1120,10 +1136,10 @@ try {
       return angle >= 30 && angle <= 40 && strip.querySelector('.poster-rails') &&
         strip.clientWidth > paper.width * matrix.a - paper.height * matrix.b
     }), 'the bands extend past the projected viewport at the requested angle')
-    const initialShape = await emblem.evaluate(svg => svg.querySelector('rect').style.clipPath)
+    const initialShape = await emblem.evaluate(svg => svg.querySelector('polygon').dataset.shape)
     await reader.waitForFunction(strip => {
-      const m = new DOMMatrix(strip.style.transform)
-      return m.e > 0 && m.f < 0
+      const style = getComputedStyle(strip)
+      return parseFloat(style.translate) > 0 && new DOMMatrix(style.transform).f < 0
     }, paper)
     const before = await reader.locator('.poster-mark').evaluateAll(marks => marks.map(mark => parseFloat(mark.style.translate)))
     await reader.waitForFunction(before => {
@@ -1149,12 +1165,12 @@ try {
       ['main', 0, false], ['all', 2, true],
     ], 'only the default records entrance draws two arrows around the center mark')
     assert.ok(await emblem.evaluate((svg, before) => svg.isConnected &&
-      svg.querySelector('rect').style.clipPath !== before, initialShape), 'change the existing emblem in place')
+      svg.querySelector('polygon').dataset.shape !== before, initialShape), 'change the existing emblem in place')
     await reader.emulateMedia({ reducedMotion: 'reduce' })
     assert.ok(await paper.evaluate(async strip => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
       await frame()
-      const positions = () => [strip.style.transform,
+      const positions = () => [getComputedStyle(strip).transform, getComputedStyle(strip).translate,
         ...Array.from(document.querySelectorAll('.poster-mark'), mark => mark.style.translate)]
       const before = positions()
       await frame()

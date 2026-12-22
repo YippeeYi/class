@@ -2,7 +2,7 @@ import { type RefObject, useLayoutEffect, useRef } from 'react'
 import type { PosterPoint } from '@/hooks/use-poster-pointer'
 
 // The same three pieces and registration dots persist across routes. Matching
-// vertex counts let the browser interpolate from the current, even interrupted, shape.
+// vertex counts allow interpolation from the currently visible outline.
 type Piece = [string, number, number, number]
 type Emblem = [Piece, Piece, Piece]
 const emblems: Record<string, Emblem> = {
@@ -119,6 +119,43 @@ function response(page: string, i: number, x: number, y: number, speed: number) 
   }
 }
 
+// Keep the contour in SVG user space like the dots. A CSS clip on a full-size
+// rectangle can be rasterized at the previous viewBox scale during a sidebar resize.
+function EmblemShape({ shape, fill }: { shape: string; fill: string }) {
+  const ref = useRef<SVGPolygonElement>(null)
+  useLayoutEffect(() => {
+    const polygon = ref.current
+    if (!polygon || polygon.getAttribute('points') === shape) return
+    const from = polygon.getAttribute('points')
+    if (!from || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      polygon.setAttribute('points', shape)
+      return
+    }
+    // Keep the base points at the starting outline until the SVG timeline starts.
+    const tween = document.createElementNS('http://www.w3.org/2000/svg', 'animate')
+    tween.setAttribute('attributeName', 'points')
+    tween.setAttribute('begin', 'indefinite')
+    tween.setAttribute('dur', '0.45s')
+    tween.setAttribute('fill', 'freeze')
+    tween.setAttribute('calcMode', 'spline')
+    tween.setAttribute('keyTimes', '0;1')
+    tween.setAttribute('keySplines', '0.4 0 0.2 1')
+    tween.setAttribute('from', from)
+    tween.setAttribute('to', shape)
+    polygon.append(tween)
+    tween.beginElement()
+    return () => {
+      const points = polygon.animatedPoints
+      if (points.numberOfItems) {
+        const current = Array.from(points, (point) => `${point.x} ${point.y}`).join(',')
+        polygon.setAttribute('points', current)
+      }
+      tween.remove()
+    }
+  }, [shape])
+  return <polygon ref={ref} fill={fill} data-shape={shape} />
+}
+
 export function PosterMotion({
   pathname,
   pointer,
@@ -143,13 +180,22 @@ export function PosterMotion({
     const root = document.getElementById('root')
     let frame = 0
     let previous = 0
-    let detailTime = 0
     let elapsed = 2
     let start = 1
     let rate = 1
     let direction = 0.5
-    let u = 0
-    let v = 0
+    // Independent, tile-aligned axes keep moving on the compositor during page renders.
+    const along = roll.animate(
+      { translate: ['0px', `${dotPitch}px`] },
+      { duration: dotPitch * 1000, iterations: Infinity },
+    )
+    const across = roll.animate(
+      { transform: ['translateY(0px)', `translateY(-${stripePitch}px)`] },
+      { duration: stripePitch * 1000, iterations: Infinity },
+    )
+    const setSpeed = (animation: Animation, speed: number) => {
+      if (Math.abs(animation.playbackRate - speed) > 0.05) animation.updatePlaybackRate(speed)
+    }
     let impulse = 0
     let current = art.dataset.scene
     let width = 0
@@ -161,10 +207,11 @@ export function PosterMotion({
     let lastPoint: PosterPoint | null = null
     const placeMarks = (dt: number) => {
       if (!width || !height) return
+      const v = (Number(across.currentTime) / 1000) % stripePitch
       for (const mark of marks) {
         // Wrap only after the entire shape has left the paper.
-        mark.x = (1 + mark.x + (mark.vx * dt) / (width + 32)) % 1
-        mark.y = (1 + mark.y + (mark.vy * dt) / (height + 32)) % 1
+        mark.x = (1 + mark.x + (mark.vx * dt * 1.65) / (width + 32)) % 1
+        mark.y = (1 + mark.y + (mark.vy * dt * 1.65) / (height + 32)) % 1
         const x = mark.x * (width + 32) - 16
         const y = mark.y * (height + 32) - 16
         mark.node.style.translate = `${x}px ${y}px`
@@ -179,9 +226,11 @@ export function PosterMotion({
         }
       }
     }
-    const resize = new ResizeObserver(() => {
-      width = sheet.clientWidth
-      height = sheet.clientHeight
+    const resize = new ResizeObserver(([entry]) => {
+      // WebKit can send a zero-sized first observation before the route is visible.
+      if (!entry?.contentRect.width || !entry.contentRect.height) return
+      width = entry.contentRect.width
+      height = entry.contentRect.height
       viewportHeight = window.innerHeight
       const rotation = new DOMMatrix(getComputedStyle(skew).transform)
       cosine = rotation.a
@@ -219,18 +268,11 @@ export function PosterMotion({
       rate = travelRate(start, elapsed)
       const target = current === '/records' ? 0.62 : current === '/people' ? 0.4 : 0.5
       direction += (target + 0.05 * Math.sin(now / 7000) - direction) * (1 - Math.exp(-dt / 1.3))
-      const step = 11 * rate * dt
-      u = (u + step * Math.cos(direction)) % dotPitch
-      v = (v + step * Math.sin(direction)) % stripePitch
-      roll.style.transform = `translate3d(${u}px,${-v}px,0)`
+      setSpeed(along, 11 * rate * Math.cos(direction))
+      setSpeed(across, 11 * rate * Math.sin(direction))
       frame = requestAnimationFrame(drift)
-      // The small marks move at most half a pixel between updates. Keep the main sweep at full rate.
-      detailTime += dt
-      if (detailTime < 0.032) return
-      placeMarks(detailTime)
+      placeMarks(dt)
       const point = pointer.current
-      const delta = detailTime
-      detailTime = 0
       if (resting && point === lastPoint && !impulse) return
       lastPoint = point
       const age = point ? Math.max(0, now - point.at) : Infinity
@@ -238,7 +280,7 @@ export function PosterMotion({
       const x = point && width ? point.x / width : 0
       const y = point && viewportHeight ? point.y / viewportHeight : 0
       const speed = point ? (point.touch ? 0.75 : point.speed) * Math.exp(-age / 220) : 0
-      impulse = impulse > 0.05 ? impulse * Math.exp(-delta / 0.23) : 0
+      impulse = impulse > 0.05 ? impulse * Math.exp(-dt / 0.23) : 0
       resting = speed < 0.001 && !impulse
       layers.forEach((layer, i) => {
         const [dx = 0, dy = 0, a = 0] = active ? response(current || '', i, x, y, speed) : []
@@ -253,9 +295,14 @@ export function PosterMotion({
       cancelAnimationFrame(frame)
       previous = 0
       resting = false
+      const running = !reduced.matches && !document.hidden && !root?.inert
+      for (const motion of [along, across]) {
+        if (running) motion.play()
+        else motion.pause()
+      }
       if (reduced.matches) {
         for (const layer of layers) layer.style.removeProperty('transform')
-      } else if (!document.hidden && !root?.inert) frame = requestAnimationFrame(drift)
+      } else if (running) frame = requestAnimationFrame(drift)
     }
     const cover = new MutationObserver(sync)
     if (root) cover.observe(root, { attributes: true, attributeFilter: ['inert'] })
@@ -265,6 +312,8 @@ export function PosterMotion({
     sync()
     return () => {
       cancelAnimationFrame(frame)
+      along.cancel()
+      across.cancel()
       cover.disconnect()
       resize.disconnect()
       document.removeEventListener('scroll', scroll, true)
@@ -303,11 +352,9 @@ export function PosterMotion({
         </defs>
         {pieces?.map(([shape, x, y, r], i) => (
           <g key={i === 0 ? 'hatch' : i === 1 ? 'blue' : 'ink'}>
-            <rect
-              width="180"
-              height="130"
+            <EmblemShape
+              shape={shape}
               fill={i === 0 ? 'url(#press-hatch)' : i === 1 ? 'var(--poster-blue)' : 'currentColor'}
-              style={{ clipPath: `polygon(${shape.replace(/\d+/g, '$&px')})` }}
             />
             <circle
               r="1"
