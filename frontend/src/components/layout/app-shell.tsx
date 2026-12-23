@@ -221,6 +221,7 @@ function CloseMobileSidebar() {
 }
 
 function ArchiveNavigation() {
+  const { state, isMobile } = useSidebar()
   const location = useLocation()
   const activePath = navigationPath(location.pathname)
   return (
@@ -249,7 +250,7 @@ function ArchiveNavigation() {
             )}
             <SidebarMenuButton
               isActive={isActive}
-              tooltip={label}
+              tooltip={state === 'collapsed' && !isMobile ? label : undefined}
               aria-label={label}
               className="app-sidebar-navigation-item h-11 gap-3 rounded-lg px-3 text-data tracking-[0.08em] [&_svg]:size-[1.125rem] group-data-[collapsible=icon]:[&_svg]:size-4"
               onPointerDown={() => preloadNavigationTarget(to)}
@@ -268,6 +269,8 @@ function ArchiveNavigation() {
 }
 
 function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
+  const { state, isMobile } = useSidebar()
+  const compact = state === 'collapsed' && !isMobile
   const [clearing, setClearing] = useState(false)
   const clearAccess = async () => {
     if (clearing) return
@@ -286,7 +289,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
-              tooltip="编日史"
+              tooltip={compact ? '编日史' : undefined}
               aria-label="编日史"
               className="app-sidebar-imprint rounded-lg hover:bg-transparent"
               onPointerEnter={() => preloadNavigationTarget('/')}
@@ -319,7 +322,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
               <AlertDialogTrigger
                 render={
                   <SidebarMenuButton
-                    tooltip="移除访问权限"
+                    tooltip={compact ? '移除访问权限' : undefined}
                     aria-label="移除访问权限"
                     className="h-11 gap-3 px-3 text-sidebar-foreground/90"
                   >

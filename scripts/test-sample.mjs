@@ -115,6 +115,20 @@ async function assertReaderStability() {
   await reader.locator('[data-record-jump-actions]').waitFor()
   const fragment = new URL(reader.url()).hash
   const readingY = await reader.evaluate(() => { scrollTo(0,716); return scrollY })
+  const restoredEntry = await reader.locator('main .record-surface').first().elementHandle()
+  const restoredCheck = pauseRequest(url => url.pathname.endsWith('/rpc/refresh_invite_access'))
+  try {
+    await reader.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
+    await restoredCheck.started
+    assert.ok(await restoredEntry.evaluate(el=>el.isConnected),'restoring the same grant must keep the current reader')
+    assert.equal(await reader.evaluate(()=>scrollY),readingY)
+  } finally {
+    restoredCheck.release()
+  }
+  await reader.goto('about:blank')
+  await reader.goBack()
+  await reader.locator('main .record-surface').first().waitFor()
+  await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2,readingY)
   assert.ok(readingY > 500)
   await openSection('people')
   await reader.locator('.people-tools').waitFor()
@@ -191,6 +205,7 @@ async function assertReaderStability() {
   },hidden)
   await changeVisibility(true)
   await fullEntry.waitFor({state:'detached'})
+  await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===17)
   await changeVisibility(false)
   await fullEntry.waitFor()
   await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)

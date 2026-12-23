@@ -7,7 +7,7 @@ export type MarkupNode =
   | { type: 'text'; value: string }
   | {
       type: 'style'
-      style: 'del' | 'under' | 'red' | 'hide' | 'center' | 'right'
+      style: 'del' | 'under' | 'sup' | 'sub' | 'red' | 'hide' | 'center' | 'right'
       children: MarkupNode[]
     }
   | {
@@ -174,6 +174,10 @@ function latexNode(source: string, displayMode: boolean, depth = 0): MarkupNode 
       if (node.type === 'style' && (node.style === 'center' || node.style === 'right')) return null
       const inner = compile(node.children)
       if (inner === null) return null
+      if (node.type === 'style' && (node.style === 'sup' || node.style === 'sub')) {
+        result += `${node.style === 'sup' ? '^' : '_'}{${inner}}`
+        continue
+      }
       const className = `${prefix}${markers.length}`
       markers.push({ className, node })
       result += `\\htmlClass{${className}}{${inner}}`
@@ -181,7 +185,7 @@ function latexNode(source: string, displayMode: boolean, depth = 0): MarkupNode 
     return result
   }
   const mathSource = compile(nodes)
-  return mathSource && markers.length ? { ...base, mathSource, markers } : base
+  return mathSource && mathSource !== source ? { ...base, mathSource, markers } : base
 }
 
 function decorateLatex(node: MarkupNode, displayMode: boolean): MarkupNode | null {
@@ -198,6 +202,7 @@ function parseSquare(
   raw: string,
   depth: number,
   preserveEscapes = false,
+  inScript = false,
 ): MarkupNode {
   if (depth > 24) return textNode(raw)
   const colon = body.indexOf(':')
@@ -222,12 +227,17 @@ function parseSquare(
     const src = mediaPath(payload, mediaType)
     return src ? { type: 'media', mediaType, src } : textNode(raw)
   }
-  const styles = new Set(['del', 'under', 'red', 'hide', 'center', 'right'])
+  const styles = new Set(['del', 'under', 'sup', 'sub', 'red', 'hide', 'center', 'right'])
   if (styles.has(kind) && payload) {
     return {
       type: 'style',
       style: kind as Extract<MarkupNode, { type: 'style' }>['style'],
-      children: parseNodes(payload, depth + 1, preserveEscapes),
+      children: parseNodes(
+        payload,
+        depth + 1,
+        preserveEscapes,
+        inScript || kind === 'sup' || kind === 'sub',
+      ),
     }
   }
   if (kind === 'table') {
@@ -238,7 +248,7 @@ function parseSquare(
     const columnCount = Math.max(1, Math.min(12, Number(dimensions[2])))
     const rows = Array.from({ length: rowCount }, (_, row) =>
       Array.from({ length: columnCount }, (_, column) =>
-        parseNodes(parts[row * columnCount + column] || '', depth + 1, preserveEscapes),
+        parseNodes(parts[row * columnCount + column] || '', depth + 1, preserveEscapes, inScript),
       ),
     )
     return { type: 'table', rows }
@@ -255,19 +265,36 @@ function parseSquare(
       kind: kind as Extract<MarkupNode, { type: 'reference' }>['kind'],
       id: first.replace(kind === 'record' ? /\.json$/i : /$^/, ''),
       labelSource: second,
-      children: parseNodes(second, depth + 1, preserveEscapes),
+      children: parseNodes(second, depth + 1, preserveEscapes, inScript),
     }
   }
   if (kind === 'anno')
     return {
       type: 'annotation',
       note: first,
-      children: parseNodes(second, depth + 1, preserveEscapes),
+      // The old LaTeX migration unwrapped circled footnote labels.
+      children:
+        !preserveEscapes && !inScript && /^[①-⑳]$/u.test(second)
+          ? [scriptRun(textNode(second), 'sup')]
+          : parseNodes(second, depth + 1, preserveEscapes, inScript),
     }
   return textNode(raw)
 }
 
-function parseNodes(source: string, depth = 0, preserveEscapes = false): MarkupNode[] {
+// Keep deletion at the surrounding text baseline even when the author
+// placed the script outside the deletion. Preserve one control per label.
+function scriptRun(node: MarkupNode, style: 'sup' | 'sub'): MarkupNode {
+  if ('children' in node)
+    return { ...node, children: node.children.map((child) => scriptRun(child, style)) }
+  return { type: 'style', style, children: [node] }
+}
+
+function parseNodes(
+  source: string,
+  depth = 0,
+  preserveEscapes = false,
+  inScript = false,
+): MarkupNode[] {
   if (depth > 24) return [textNode(source)]
   const nodes: MarkupNode[] = []
   let plain = ''
@@ -289,9 +316,29 @@ function parseNodes(source: string, depth = 0, preserveEscapes = false): MarkupN
     if (source.startsWith('[[', index) && (!preserveEscapes || !escapedAt(source, index))) {
       const end = balancedEnd(source, index)
       if (end > 0) {
-        flush()
         const raw = source.slice(index, end)
-        nodes.push(parseSquare(raw.slice(2, -2), raw, depth, preserveEscapes))
+        const node = parseSquare(raw.slice(2, -2), raw, depth, preserveEscapes, inScript)
+        // The remaining legacy footnote follows prose just before punctuation
+        // and a person reference. Leave numbered lists and adjacent digits alone.
+        const footnote =
+          depth === 0 && node.type === 'reference' && node.kind === 'person'
+            ? /\p{Script=Han}([①-⑳])(\p{Po})$/u.exec(plain)
+            : null
+        if (footnote?.[1] && footnote[2]) {
+          plain = plain.slice(0, -footnote[1].length - footnote[2].length)
+          flush()
+          nodes.push(scriptRun(textNode(footnote[1]), 'sup'))
+          plain = footnote[2]
+        }
+        flush()
+        if (
+          !preserveEscapes &&
+          node.type === 'style' &&
+          (node.style === 'sup' || node.style === 'sub') &&
+          raw.includes('[[del:')
+        ) {
+          for (const child of node.children) nodes.push(scriptRun(child, node.style))
+        } else nodes.push(node)
         index = end
         continue
       }
@@ -379,6 +426,8 @@ export function parseMarkup(value: unknown) {
 const quizSafeStyles = new Set<Extract<MarkupNode, { type: 'style' }>['style']>([
   'del',
   'under',
+  'sup',
+  'sub',
   'red',
   'center',
   'right',
@@ -422,9 +471,15 @@ function quizSafeNodes(
     if (node.type === 'media') return []
     if (node.type === 'latex') {
       if (!node.markers?.length)
-        return node.source.includes('[[')
+        return (node.mathSource || node.source).includes('[[')
           ? []
-          : [{ type: 'latex', source: node.source, displayMode: node.displayMode }]
+          : [
+              {
+                type: 'latex',
+                source: node.mathSource || node.source,
+                displayMode: node.displayMode,
+              },
+            ]
       if (!node.mathSource) return []
       const markers = node.markers.map((marker) => ({
         className: marker.className,

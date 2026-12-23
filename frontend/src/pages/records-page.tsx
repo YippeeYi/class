@@ -240,7 +240,10 @@ function RecordRegister({
       setLimit(Math.max(rowBatch, count))
       return
     }
-    const frame = requestAnimationFrame(() => setLimit(Math.min(count, limit + rowBatch)))
+    // Yield background rows to filter input, sidebar hover and navigation.
+    const frame = requestAnimationFrame(() =>
+      startTransition(() => setLimit(Math.min(count, limit + rowBatch))),
+    )
     return () => cancelAnimationFrame(frame)
   }, [count, limit, immediate])
   const building = !immediate && count > limit

@@ -52,10 +52,22 @@ function SessionArchive({ children }: { children: ReactNode }) {
   const [recordOrder, setRecordOrder] = useState<'ascending' | 'descending'>('descending')
   const [fullRequested, setFullRequested] = useState(false)
   const requestedScope = useRef(false)
-  const [permission, setPermission] = useState<'ordinary' | 'checking' | 'verified' | 'paused'>(
-    'ordinary',
-  )
-  const pausedTop = useRef(0)
+  useEffect(() => {
+    const rememberOffset = () => {
+      // Some browsers recreate the document on Back. Keep only the ordinary
+      // scroll offset on that history entry, never filters or protected data.
+      try {
+        const state = window.history.state
+        const readingTop = requestedScope.current ? 0 : window.scrollY
+        window.history.replaceState({ ...state, readingTop }, '')
+      } catch {
+        // A frozen document may no longer be allowed to update history.
+      }
+    }
+    window.addEventListener('pagehide', rememberOffset)
+    return () => window.removeEventListener('pagehide', rememberOffset)
+  }, [])
+  const [permission, setPermission] = useState<'ordinary' | 'checking' | 'verified'>('ordinary')
   const full = fullRequested && permission === 'verified'
   useEffect(
     () => () => {
@@ -94,8 +106,9 @@ function SessionArchive({ children }: { children: ReactNode }) {
       request = undefined
       if (paused) return
       paused = true
-      pausedTop.current = window.scrollY
-      setPermission('paused')
+      // Prepare the ordinary reader while the document is hidden. Never leave
+      // an empty outlet or expose protected nodes while access is rechecked.
+      setPermission('checking')
       // Revoke live media handles. Only versioned in-memory data can be reused,
       // and only after the server has verified the same scope again.
       window.dispatchEvent(new Event('classrecordcacheclearing'))
@@ -165,13 +178,6 @@ function SessionArchive({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', visibility)
     }
   }, [fullRequested, changeScope])
-  // Never mount the ordinary route in between hiding and restoring the
-  // protected reader. Reserving its scroll range also keeps the shell still.
-  if (permission === 'paused') {
-    return (
-      <div aria-busy="true" style={{ minHeight: `calc(100dvh - 4rem + ${pausedTop.current}px)` }} />
-    )
-  }
   return (
     <ScopedArchive
       // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.
@@ -312,7 +318,16 @@ function useReadingEntry() {
   const checking = fullRequested && !full
   const [visit] = useState(() => {
     const saved = checking ? undefined : positions.get(pathname)?.find((entry) => entry.key === key)
-    return { key, saved, top: checking ? window.scrollY : saved?.scrollY || 0 }
+    const previous = window.history.state?.readingTop
+    const restoredTop =
+      !fullRequested &&
+      Number.isFinite(previous) &&
+      previous > 0 &&
+      (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+        ?.type === 'back_forward'
+        ? previous
+        : 0
+    return { key, saved, top: checking ? window.scrollY : (saved?.scrollY ?? restoredTop) }
   })
   const top = visit.key === key ? visit.top : 0
   return { checking, saved: visit.saved, positions, key, pathname, top }
@@ -337,7 +352,7 @@ export function useReadingPosition<T>(
   historyDepth = 1,
 ) {
   const { checking, saved, positions, key, pathname, top } = useReadingEntry()
-  const pending = useRef(saved)
+  const pending = useRef(saved?.scrollY ?? (top > 0 ? top : undefined))
   // The ordinary results can be shorter than the verified page, even after
   // the skeleton is gone. Reserve the current viewport until the check settles.
   useLayoutEffect(() => {
@@ -362,8 +377,8 @@ export function useReadingPosition<T>(
   }, [saved])
   useLayoutEffect(() => {
     if (checking || !ready || !restored) return
-    if (pending.current) {
-      window.scrollTo({ top: clampWindowScrollTop(pending.current.scrollY), behavior: 'instant' })
+    if (pending.current !== undefined) {
+      window.scrollTo({ top: clampWindowScrollTop(pending.current), behavior: 'instant' })
       pending.current = undefined
     }
     const entry = { key, state, scrollY: 0 }
@@ -377,5 +392,5 @@ export function useReadingPosition<T>(
     }
   }, [checking, historyDepth, key, pathname, positions, ready, restored, state])
   // Rechecking is not a fresh entry. Do not replay autofocus or anchor scrolling.
-  return checking || Boolean(saved)
+  return checking || Boolean(saved) || top > 0
 }

@@ -1126,10 +1126,39 @@ body .app-interactive-media:not(:disabled):active {
     }
   }
 
+  .record-sup,
+  .record-sub {
+    font-size: 0.75em;
+    line-height: 0;
+    vertical-align: super;
+  }
+  .record-sub {
+    vertical-align: sub;
+  }
   .record-delete {
+    text-decoration-skip-ink: none;
     text-decoration-line: line-through;
-    text-decoration-color: color-mix(in oklch, currentColor 72%, transparent);
+    --strike-color: color-mix(in oklch, currentColor 72%, transparent);
+    text-decoration-color: var(--strike-color);
     text-decoration-thickness: 0.08em;
+  }
+  /* Native decorations move with a shifted baseline in Chromium and stop
+     at KaTeX's atomic boxes. For those runs only, the del owns one stroke
+     per line fragment. No child paints a second stroke. */
+  .record-delete:has(.record-sup, .record-sub, .record-latex, .msupsub),
+  .msupsub .record-delete {
+    text-decoration-line: none;
+    background:
+      linear-gradient(var(--strike-color), var(--strike-color)) left
+      calc(50% + 0.05em + var(--strike-offset, 0px)) / 100% 0.08em no-repeat;
+    box-decoration-break: clone;
+  }
+  .msupsub .record-delete {
+    padding-block: 0.5em;
+  }
+  .record-delete .record-delete {
+    text-decoration-line: none;
+    background: none;
   }
   .record-underline {
     text-decoration: underline;
@@ -1166,10 +1195,6 @@ body .app-interactive-media:not(:disabled):active {
   .record-annotation {
     background: transparent;
     cursor: help;
-    transition:
-      color var(--interaction-duration-fast) var(--interaction-ease-standard),
-      background-color var(--interaction-duration-fast) var(--interaction-ease-standard),
-      text-decoration-color var(--interaction-duration-fast) var(--interaction-ease-standard);
   }
   .record-annotation:focus-visible {
     background: color-mix(in oklch, var(--primary) 8%, transparent);
@@ -1463,23 +1488,19 @@ body .app-interactive-media:not(:disabled):active {
 
 /* References on a redaction share its reversed ink and reveal immediately.
    The link button's default color transition would otherwise lag the text. */
-.record-redacted :is(a, button, .record-red) {
+.record-redacted :is(a, button, .record-annotation, .record-red) {
   color: inherit;
   transition-property: background-color;
 }
 
-/* Form controls can paint independently of an ancestor's text decoration. */
-.record-delete .record-annotation,
-.record-delete .record-latex,
-.record-delete .markup-link {
-  background-image: linear-gradient(currentColor, currentColor);
-  background-position: center;
-  background-size: 100% 0.08em;
-  background-repeat: no-repeat;
-  transition-property: color, background-color;
-}
-.record-annotation {
+/* Inline targets share the text run and its ancestor's native decorations.
+   A button box or a transform would isolate the label from that line. */
+.record-annotation,
+.record-annotation:active {
   color: var(--record-markup-accent, inherit);
+  translate: none;
+  scale: none;
+  transition: none;
 }
 .record-underline .record-annotation {
   text-decoration-style: solid;
@@ -1704,7 +1725,9 @@ body .app-interactive-media:not(:disabled):active {
 }
 
 /* Let references inside a quotation receive clicks above its separate source link. */
-.quote-record-link .record-markup :is(a, button, video, .record-redacted, .record-table-scroll) {
+.quote-record-link
+  .record-markup
+  :is(a, button, .record-annotation, video, .record-redacted, .record-table-scroll) {
   position: relative;
   z-index: 2;
 }

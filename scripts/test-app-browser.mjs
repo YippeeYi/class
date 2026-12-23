@@ -23,7 +23,7 @@ const waitQbContent = async (page) => {
 const annotation = '普通注解 [[person:p1|人物一]] [[author:p2|额外记录人]] [[record:r2|跳转记录]] [[material:m1|查看资料]] [[anno:嵌套 [[red:说明]]|注解提示]] [[illu:test.png]] [[latex:\\mathrm{H}_{2}\\mathrm{O}]] [[latex:\\frac{2}{3}]] [[latex:\\xrightarrow[\\text{催化}]{\\text{加热}}]] [[table:2x2|甲|乙|[[under:丙]]|[[del:丁]]]] [[hide:黑幕]] [[center:居中]] [[right:右对齐]]'
 const row = (id, hidden, annotation = null) => ({ record_id: id, file_name: `${id}.json`, record_index: Number(id.slice(1)), record_date: '2025-01-01', record_time: '', author: 'p1', content: `正文 ${id} [[person:p1|人物一]] [[quote:q${id}|原话${id}]]`, hidden, attachments: [], importance: 'normal', annotation })
 const records = [row('r1', false, annotation), row('r2', false), row('r3', true, '   ')]
-records[1].content = records[1].content.replace('原话r2', '原话r2[[hide:[[red:幕中文字]]]][[del:[[anno:说明|删文注释]]]][[anno:人物注释|[[person:p1|同学]]]]')
+records[1].content = records[1].content.replace('原话r2', '原话r2[[hide:[[red:幕中文字]]]][[del:甲[[anno:说明|删文注释]][[person:p2|姓名]]乙]][[del:甲[[anno:上方|①]][[anno:下方|[[sub:下注]]]]乙]][[anno:人物注释|[[person:p1|同学]]]]')
 const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '人物一' : `人物${id}`, aliases: [], alias: '', role: 'student', subject: '', main: false, bio: '人物简介', avatar_url: '' }))
 const tables = {
   class_people: people,
@@ -699,15 +699,30 @@ try {
       await redaction.focus()
       assert.notEqual(await ink(),concealed)
       assert.equal(await quote.locator('a a,button button,a button,button a').count(),0)
-      await quote.locator('.person-link').waitFor()
-      const marked = quote.locator('.record-delete .record-annotation')
-      const line = () => marked.evaluate(el => getComputedStyle(el).backgroundImage)
-      const stroke = await line()
-      assert.match(stroke,/linear-gradient/)
+      await quote.locator('.person-link').first().waitFor()
+      const ordinary = quote.locator('del').first()
+      const marked = ordinary.getByRole('button',{name:'删文注释'})
+      const assertNativeLine = async () => {
+        assert.deepEqual(await ordinary.evaluate(el=>{
+          const root=getComputedStyle(el)
+          const styled=[...el.querySelectorAll('.record-annotation,.person-link')].map(child=>{
+            const style=getComputedStyle(child)
+            return [style.display,style.backgroundImage,style.translate,style.scale]
+          })
+          return [root.textDecorationLine,root.backgroundImage,...styled]
+        }),['line-through','none',['inline','none','none','none'],['inline','none','none','none']])
+      }
+      await assertNativeLine()
       await marked.hover()
-      assert.equal(await line(), stroke)
+      await assertNativeLine()
       await page.locator('.record-annotation-popup[data-open]').waitFor()
-      assert.equal(await line(), stroke)
+      await assertNativeLine()
+      const scripts = quote.locator('del').nth(1)
+      const centers = await scripts.evaluate(el=>[el.querySelector('.record-sup'),el,el.querySelector('.record-sub')].map(n=>{
+        const rect=n.getBoundingClientRect()
+        return rect.top+rect.height/2
+      }))
+      assert.ok(centers[0]<centers[1] && centers[1]<centers[2], 'annotation labels must follow the script baseline')
       await page.mouse.move(0,0)
     }
     if (route === 'timeline') {
@@ -1128,6 +1143,7 @@ try {
     await preview.hover()
     await reader.waitForFunction(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a === 0.08,
       await preview.elementHandle())
+    assert.equal(await preview.getAttribute('data-popup-open'),null,'expanded navigation needs no hidden tooltip')
     assert.equal(await preview.evaluate(el => getComputedStyle(el, '::before').backgroundColor), 'rgb(231, 53, 22)')
     const active = reader.locator('.app-sidebar-navigation a[data-active]')
     await active.hover()

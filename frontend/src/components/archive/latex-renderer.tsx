@@ -73,6 +73,19 @@ export function LatexRenderer({
       setFailed(true)
     }
   }, [displayMode, markers, mathSource, source])
+  useLayoutEffect(() => {
+    const formula = ref.current
+    if (!formula || !slots.length) return
+    // A deletion authored *inside* a KaTeX script lives in a shifted vlist.
+    // Measure once after its portals mount, relative to the body-sized run.
+    for (const deletion of formula.querySelectorAll<HTMLElement>('.msupsub .record-delete')) {
+      const base = formula.getBoundingClientRect()
+      const label = deletion.getBoundingClientRect()
+      const em = Number.parseFloat(getComputedStyle(deletion).fontSize)
+      const offset = base.top - label.top + (base.height - label.height) / 2
+      deletion.style.setProperty('--strike-offset', `${offset / em}em`)
+    }
+  }, [slots])
   return (
     <span
       className={`record-latex${displayMode ? ' record-latex--block' : ''}`}

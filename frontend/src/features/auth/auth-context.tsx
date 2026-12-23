@@ -142,10 +142,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        setState('loading')
-        setValidationRevision((value) => value + 1)
-      }
+      if (!event.persisted) return
+      // A restored document may have missed a storage event while frozen.
+      // Keep the current reader mounted only for the same unexpired grant.
+      const candidate = readCandidate().candidate
+      if (!candidate || candidate.token !== token) setState('loading')
+      revalidate()
     }
     const timer = window.setInterval(visible, 60_000)
     window.addEventListener('pageshow', restore)
@@ -157,7 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('storage', storage)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [])
+  }, [token])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: validationRevision intentionally requests a full server revalidation after bfcache restoration.
   useEffect(() => {

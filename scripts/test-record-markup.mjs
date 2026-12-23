@@ -101,6 +101,25 @@ assert.match(markupContent, /<TableBody>/, 'markup tables must use the shadcn Ta
 assert.doesNotMatch(markupContent, /<table>/, 'markup rendering must not maintain a parallel native table')
 assert.doesNotMatch(markupContent, /record-table-min-width/, 'markup tables must never request a width larger than their content lane')
 assert.deepEqual(markup.parseMarkup('<script>alert(1)</script>'), [{ type: 'text', value: '<script>alert(1)</script>' }])
+const legacy = '[[del:甲[[anno:说明|①]]乙]]'
+const legacyNote = markup.parseMarkup(legacy)[0].children[1]
+assert.equal(legacyNote.children[0].style,'sup')
+assert.equal(markup.stripMarkup(legacy),'甲①乙')
+assert.equal(markup.parseMarkup('正文②，[[person:p1|同学]]')[1].style,'sup')
+assert.equal(markup.parseMarkup('①乙②③，[[person:p1|同学]]')[0].value,'①乙②③，')
+for (const script of ['sup', 'sub']) {
+  const [explicit] = markup.parseMarkup(`[[${script}:[[anno:说明|①]]]]`)
+  assert.equal(explicit.style, script)
+  assert.deepEqual(explicit.children[0].children, [{ type: 'text', value: '①' }])
+}
+assert.equal(markup.parseMarkup('[[anno:说明|普通①]]')[0].children[0].type,'text')
+const scripts = '[[sup:[[anno:注|[[del:甲]]]]]][[anno:注|[[sub:乙]]]]'
+assert.equal(markup.stripMarkup(scripts),'甲乙')
+assert.equal(markup.parseMarkup(scripts)[0].children[0].style,'del')
+assert.equal(markup.parseMarkup(scripts)[0].children[0].children[0].style,'sup')
+assert.equal(markup.parseQuizMarkup(scripts)[1].style,'sub')
+assert.doesNotMatch(JSON.stringify(markup.parseQuizMarkup(scripts)),/注/)
+assert.equal(markup.parseMarkup('[[latex:x[[sup:2]][[sub:i]]]]')[0].mathSource,'x^{2}_{i}')
 const nestedDelete = markup.parseMarkup('[[del:前 [[person:p01|同学乙]] 后]]')
 assert.equal(nestedDelete[0].type, 'style')
 assert.equal(nestedDelete[0].style, 'del')

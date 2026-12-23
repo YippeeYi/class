@@ -13,7 +13,7 @@ import {
 import { Link, useNavigate } from 'react-router'
 
 import { MediaRenderer } from '@/components/archive/media-renderer'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
@@ -29,7 +29,6 @@ import { normalizeMarkup } from '@/lib/markup-layout'
 import { filterProfanity } from '@/lib/profanity'
 import { recordAuthorHref } from '@/lib/record-identity'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
-import { cn } from '@/lib/utils'
 
 const LatexRenderer = lazy(() =>
   import('@/components/archive/latex-renderer').then(({ LatexRenderer }) => ({
@@ -49,10 +48,13 @@ function pointerMoved(
 
 function Annotation({ note, children }: { note: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const [lockedAlignOffset, setLockedAlignOffset] = useState(0)
+  const [{ side, alignOffset: lockedAlignOffset }, setPlacement] = useState<{
+    side: 'top' | 'bottom'
+    alignOffset: number
+  }>({ side: 'top', alignOffset: 0 })
   const pointerType = useRef('')
   const popupRef = useRef<HTMLDivElement | null>(null)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const triggerRef = useRef<HTMLSpanElement | null>(null)
   const pointerClientX = useRef<number | null>(null)
   const lastPointerPosition = useRef<{ x: number; y: number } | null>(null)
   const openRef = useRef(false)
@@ -64,7 +66,7 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
     })
   }
 
-  const rememberPointerPosition = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const rememberPointerPosition = (event: ReactPointerEvent<HTMLElement>) => {
     const previousPointer = lastPointerPosition.current
     const moved = pointerMoved(previousPointer, event)
     const resumedAfterScroll = dismissedByScroll.current && moved
@@ -81,9 +83,12 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
       if (!openRef.current) {
         const bounds = triggerRef.current?.getBoundingClientRect()
         const pointerX = pointerClientX.current
-        setLockedAlignOffset(
-          bounds && pointerX !== null ? pointerX - (bounds.left + bounds.width / 2) : 0,
-        )
+        // Open below an embedded note so the parent popover's close button stays reachable.
+        setPlacement({
+          side: triggerRef.current?.closest('.record-annotation-popup') ? 'bottom' : 'top',
+          alignOffset:
+            bounds && pointerX !== null ? pointerX - (bounds.left + bounds.width / 2) : 0,
+        })
       }
       openRef.current = true
       setOpen(true)
@@ -103,8 +108,8 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
       <HoverCardTrigger
         render={
           <Button
-            ref={triggerRef}
-            type="button"
+            nativeButton={false}
+            render={<span ref={triggerRef} />}
             variant="link"
             size="xs"
             className="record-annotation inline h-auto min-h-0 whitespace-normal rounded-sm border-0 px-0 py-0 align-baseline text-[1em] leading-[inherit] font-[inherit] text-foreground/90 underline decoration-primary/55 decoration-dotted decoration-[1.5px] underline-offset-[0.18em] select-text focus-visible:border-transparent"
@@ -140,7 +145,7 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
       />
       <HoverCardContent
         ref={popupRef}
-        side="top"
+        side={side}
         align="center"
         alignOffset={lockedAlignOffset}
         sideOffset={6}
@@ -497,10 +502,7 @@ export function MarkupContent({
           <Link
             key={key}
             to={target}
-            className={cn(
-              buttonVariants({ variant: 'link', size: 'xs' }),
-              `markup-link inline h-auto min-h-0 whitespace-normal rounded-none border-0 px-0 py-0 align-baseline text-[1em] leading-[inherit] font-[inherit] select-text focus-visible:border-transparent ${node.kind}-link`,
-            )}
+            className={`markup-link ${node.kind}-link`}
             onClick={(event) => {
               if (node.kind !== 'record' || isModifiedRecordClick(event)) return
               if (onRecordReference) {
