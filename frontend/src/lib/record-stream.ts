@@ -144,7 +144,6 @@ export function eventRecords(pages: readonly RecordStreamPage[]) {
 }
 
 export function pageCaption(page: string) {
-  if (page.startsWith('continuation/')) return '续篇 · 数字书页'
   if (page.startsWith('digital/')) return '正篇 · 数字补录'
   return page ? `第 ${page} 页` : '未编页记录'
 }
@@ -161,10 +160,15 @@ export function writtenStreamPages(
 ) {
   const byPage = new Map(
     pages
-      .filter((page) => includeHidden || !page.hidden)
+      .filter((page) => !page.page.startsWith('continuation/') && (includeHidden || !page.hidden))
       .map((page) => [recordPageKey(page.page), page]),
   )
   for (const group of stream) {
+    if (
+      group.page.startsWith('continuation/') ||
+      group.records.every((record) => record.chapter === 'continuation')
+    )
+      continue
     if (!byPage.has(group.page))
       byPage.set(group.page, {
         page: group.page,
@@ -175,8 +179,7 @@ export function writtenStreamPages(
       })
   }
   const digitalOrder = new Map(stream.map((item, index) => [item.page, index]))
-  const section = (p: string) =>
-    p.startsWith('continuation/') ? 2 : p.startsWith('digital/') ? 1 : 0
+  const section = (p: string) => Number(p.startsWith('digital/'))
   return [...byPage.values()].sort(
     (a, b) =>
       section(a.page) - section(b.page) ||

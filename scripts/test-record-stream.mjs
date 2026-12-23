@@ -71,7 +71,7 @@ assert.deepEqual(orderedRecordStream(projected).slice(0,4).map(r => r.id), ['lat
 assert.deepEqual([...new Set(ordered.filter(r => r.chapter === 'continuation').map(recordYear))].map(yearLabel),
   ['2035 年', '2036 年', '日期待考'])
 assert.deepEqual(writtenStreamPages([], projected).map(p => p.page),
-  ['1','2','digital/main-supplement', ...ordered.slice(3).map(r => 'continuation/' + r.id)])
+  ['1','2','digital/main-supplement'], 'the written reader only lists the main volume')
 assert.equal(eventRecords(buildRecordStream(volumes, membership, true)).length, volumes.length)
 assert.equal(eventRecords(buildRecordStream(volumes.filter(r => r.chapter === 'main'), membership)).length, 3)
 console.log('Record stream ordering, visibility, identity and annotation checks passed.')

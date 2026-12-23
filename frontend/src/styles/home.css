@@ -640,6 +640,7 @@ body:has(.guide-cover) {
   font-size: 0.75em;
 }
 .guide-history-excerpt {
+  white-space: normal;
   display: -webkit-box;
   width: 100%;
   min-width: 0;

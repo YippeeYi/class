@@ -114,6 +114,10 @@ const nestedRedaction = markup.parseMarkup(
 )
 assert.equal(nestedRedaction[0].type, 'style')
 assert.equal(nestedRedaction[0].style, 'hide')
+const blackout = '[[hide:[[quote:q00|不收录]]]][[quote:q01|前[[hide:[[red:秘密]]]]后]]'
+assert.deepEqual(markup.extractQuoteMarkers(blackout), [{id:'q01',quote:'前[[hide:[[red:秘密]]]]后',label:'前后'}])
+assert.equal(markup.stripMarkup(blackout), '前后')
+assert.equal(markup.extractMarkupReferences(blackout).quoteMarkers[0].quote,'前后')
 assert.deepEqual(markup.extractMarkupReferences('[[hide:[[person:p01|同学乙]][[quote:q01|名言]]]]'), {
   participantIds: [], extraAuthorIds: [], quoteIds: [], materialIds: [], illustrationPaths: [],
   personMarkers: [], quoteMarkers: [],

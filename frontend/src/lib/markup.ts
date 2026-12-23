@@ -316,6 +316,7 @@ export function projectMarkup(
   source: string,
   operation: 'unwrap-quotes' | 'omit-hidden' | ArchiveMarkerProjection,
 ): string {
+  if (operation === 'omit-hidden' && !source.includes('[[hide:')) return source
   function rewrite(input: string, depth: number): string {
     if (depth > 24) return input
     let result = ''
@@ -484,8 +485,14 @@ function nodesToText(nodes: MarkupNode[]): string {
     .join('')
 }
 
+const plainText = new WeakMap<MarkupNode[], string>()
 export function stripMarkup(value: unknown) {
-  return nodesToText(parseMarkup(projectMarkup(String(value ?? ''), 'omit-hidden')))
+  const nodes = parseMarkup(projectMarkup(String(value ?? ''), 'omit-hidden'))
+  const cached = plainText.get(nodes)
+  if (cached !== undefined) return cached
+  const text = nodesToText(nodes)
+  plainText.set(nodes, text)
+  return text
 }
 
 export function visiblePersonAliases(person: Pick<Person, 'name' | 'alias' | 'aliases'>) {
@@ -574,7 +581,24 @@ export function extractAuthorIds(record: { author?: string; content?: string }) 
 }
 
 export function extractQuoteMarkers(value: unknown) {
-  return extractMarkupReferences(value).quoteMarkers
+  const markers = extractMarkupReferences(value).quoteMarkers
+  const source = String(value ?? '')
+  if (!markers.length || !source.includes('[[hide:')) return markers
+
+  // Only restore formatting inside an already visible quote. An outer blackout
+  // must never create a new quote, search result or quiz candidate.
+  const labels = new Map<string, string>()
+  const visit = (nodes: MarkupNode[]) => {
+    for (const node of nodes) {
+      if (node.type === 'style' && node.style === 'hide') continue
+      if (node.type === 'reference' && node.kind === 'quote' && !labels.has(node.id))
+        labels.set(node.id, node.labelSource)
+      if ('children' in node) visit(node.children)
+      else if (node.type === 'table') node.rows.flat().forEach(visit)
+    }
+  }
+  visit(parseMarkup(source))
+  return markers.map((marker) => ({ ...marker, quote: labels.get(marker.id) ?? marker.quote }))
 }
 
 export function countTextCharacters(value: unknown) {

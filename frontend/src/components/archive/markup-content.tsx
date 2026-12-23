@@ -373,22 +373,26 @@ function tableGeometry(rows: MarkupNode[][][] | QuizMarkupNode[][][]): TableGeom
   return geometry
 }
 
-// A quotation may name a person. Link the surrounding words without putting
-// a second anchor (or an annotation button) inside the quote link.
-function splitLinkedQuote(quote: Extract<MarkupNode, { type: 'reference' }>) {
+// Keep nested links and annotation buttons as siblings. Style wrappers still
+// cover the entire phrase, including the inner control.
+function splitInteractive(outer: Extract<MarkupNode, { type: 'reference' | 'annotation' }>) {
+  if (outer.children.every((node) => node.type === 'text')) return null
   let nested = false
   let linked = false
   const wrap = (node: MarkupNode): MarkupNode => {
-    if (node.type === 'style') return { ...node, children: node.children.map(wrap) }
+    if (node.type === 'style') {
+      if (node.style === 'hide') nested = true
+      return { ...node, children: node.children.map(wrap) }
+    }
     if (node.type === 'text' || (node.type === 'latex' && !node.markers?.length)) {
       if (node.type === 'text' && !node.value.trim()) return node
       linked = true
-      return { ...quote, children: [node] }
+      return { ...outer, children: [node] }
     }
     nested = true
     return node
   }
-  const nodes = quote.children.map(wrap)
+  const nodes = outer.children.map(wrap)
   return nested ? { nodes, linked } : null
 }
 
@@ -401,9 +405,13 @@ export function MarkupContent({
   content: string
   className?: string
   onRecordReference?: (recordId: string, source: HTMLElement) => void
-  interactionMode?: 'full' | 'references' | 'plain'
+  interactionMode?: 'full' | 'references' | 'plain' | 'preview'
 }) {
-  const layout = useMemo(() => normalizeMarkup(parseMarkup(content)), [content])
+  const preview = interactionMode === 'preview'
+  const layout = useMemo(
+    () => (preview ? [] : normalizeMarkup(parseMarkup(content))),
+    [preview, content],
+  )
   const navigate = useNavigate()
   const { hideProfanity } = useContentPreferences()
 
@@ -412,8 +420,20 @@ export function MarkupContent({
       const key = `${path}-${node.type}-${position}`
       if (node.type === 'text')
         return <Fragment key={key}>{filterProfanity(node.value, hideProfanity)}</Fragment>
+      if (preview && node.type === 'media')
+        return <Fragment key={key}>{node.mediaType === 'image' ? '〔图片〕' : '〔视频〕'}</Fragment>
+      if (
+        preview &&
+        node.type === 'latex' &&
+        node.markers?.some(({ node }) => node.type === 'style' && node.style === 'hide')
+      )
+        return <Fragment key={key}>〔黑幕〕</Fragment>
+      if (preview && node.type === 'table') return <Fragment key={key}>〔表格〕</Fragment>
       if (node.type === 'style') {
+        if (preview && node.style === 'hide') return <Fragment key={key}>〔黑幕〕</Fragment>
         const children = mathContent === undefined ? renderNodes(node.children, key) : mathContent
+        if (preview && (node.style === 'center' || node.style === 'right'))
+          return <Fragment key={key}>{children} </Fragment>
         if (node.style === 'del')
           return (
             <del key={key} className="record-delete">
@@ -423,6 +443,7 @@ export function MarkupContent({
         return (
           <span
             key={key}
+            tabIndex={node.style === 'hide' ? 0 : undefined}
             className={`record-${node.style === 'under' ? 'underline' : node.style === 'hide' ? 'redacted' : node.style}`}
           >
             {children}
@@ -430,7 +451,7 @@ export function MarkupContent({
         )
       }
       if (node.type === 'reference') {
-        if (interactionMode === 'plain')
+        if (interactionMode === 'plain' || preview)
           return (
             <Fragment key={key}>
               {mathContent === undefined ? renderNodes(node.children, key) : mathContent}
@@ -449,17 +470,26 @@ export function MarkupContent({
                   : node.kind === 'quote'
                     ? `/quotes#quote-${node.id}`
                     : ''
-        if (node.kind === 'quote' && mathContent === undefined) {
-          const parts = splitLinkedQuote(node)
+        if (mathContent === undefined) {
+          const parts = splitInteractive(node)
           if (parts)
             return (
               <Fragment key={key}>
                 {renderNodes(parts.nodes, key)}
-                {!parts.linked && (
-                  <Link to={target} className="markup-link quote-link" aria-label="查看名言">
-                    <Quote className="inline size-4" aria-hidden="true" />
-                  </Link>
-                )}
+                {!parts.linked &&
+                  (node.kind === 'quote' ? (
+                    <Link to={target} className="markup-link quote-link" aria-label="查看名言">
+                      <Quote className="inline size-4" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    renderNodes(
+                      [node],
+                      key,
+                      <span role="img" aria-label="查看引用">
+                        ↗
+                      </span>,
+                    )
+                  ))}
               </Fragment>
             )
         }
@@ -495,6 +525,20 @@ export function MarkupContent({
             </Fragment>
           )
         } else {
+          const parts = mathContent === undefined && splitInteractive(node)
+          if (parts)
+            return (
+              <Fragment key={key}>
+                {renderNodes(parts.nodes, key)}
+                {!parts.linked && (
+                  <Annotation note={node.note}>
+                    <span role="img" aria-label="查看注释">
+                      ※
+                    </span>
+                  </Annotation>
+                )}
+              </Fragment>
+            )
           return (
             <Annotation key={key} note={node.note}>
               {mathContent === undefined ? renderNodes(node.children, key) : mathContent}
@@ -509,7 +553,7 @@ export function MarkupContent({
               source={node.source}
               mathSource={node.mathSource}
               markers={node.markers}
-              displayMode={node.displayMode === 'block'}
+              displayMode={!preview && node.displayMode === 'block'}
               renderMarker={(className, content) => {
                 const marker = node.markers?.find((item) => item.className === className)
                 return marker ? renderNodes([marker.node], `${key}-math`, content) : content
@@ -564,6 +608,7 @@ export function MarkupContent({
       )
     })
 
+  if (preview) return <>{renderNodes(parseMarkup(content), 'preview')}</>
   return (
     <div className={`record-markup ${className}`}>
       {layout.map((part) =>
@@ -573,7 +618,7 @@ export function MarkupContent({
           </span>
         ) : (
           <div
-            className={`record-markup-block ${part.styles?.map((style) => `record-${style === 'hide' ? 'redacted' : style === 'under' ? 'underline' : style}`).join(' ') || ''}`}
+            className={`record-markup-block ${part.styles?.map((style) => `record-${style === 'hide' ? 'redacted' : style === 'under' ? 'underline' : style === 'del' ? 'delete' : style}`).join(' ') || ''}`}
             key={part.key}
           >
             {renderNodes([part.node], part.key)}

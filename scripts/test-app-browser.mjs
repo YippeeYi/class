@@ -23,6 +23,7 @@ const waitQbContent = async (page) => {
 const annotation = '普通注解 [[person:p1|人物一]] [[author:p2|额外记录人]] [[record:r2|跳转记录]] [[material:m1|查看资料]] [[anno:嵌套 [[red:说明]]|注解提示]] [[illu:test.png]] [[latex:\\mathrm{H}_{2}\\mathrm{O}]] [[latex:\\frac{2}{3}]] [[latex:\\xrightarrow[\\text{催化}]{\\text{加热}}]] [[table:2x2|甲|乙|[[under:丙]]|[[del:丁]]]] [[hide:黑幕]] [[center:居中]] [[right:右对齐]]'
 const row = (id, hidden, annotation = null) => ({ record_id: id, file_name: `${id}.json`, record_index: Number(id.slice(1)), record_date: '2025-01-01', record_time: '', author: 'p1', content: `正文 ${id} [[person:p1|人物一]] [[quote:q${id}|原话${id}]]`, hidden, attachments: [], importance: 'normal', annotation })
 const records = [row('r1', false, annotation), row('r2', false), row('r3', true, '   ')]
+records[1].content = records[1].content.replace('原话r2', '原话r2[[hide:[[red:幕中文字]]]][[del:[[anno:说明|删文注释]]]][[anno:人物注释|[[person:p1|同学]]]]')
 const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '人物一' : `人物${id}`, aliases: [], alias: '', role: 'student', subject: '', main: false, bio: '人物简介', avatar_url: '' }))
 const tables = {
   class_people: people,
@@ -688,6 +689,27 @@ try {
     console.log('Route', route || '/')
     await visitRoute(page, route)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, route)
+    if (route === 'quotes') {
+      const quote = page.locator('#quote-qr2')
+      const redaction = quote.locator('.record-redacted')
+      await redaction.waitFor()
+      assert.equal(await redaction.innerText(),'幕中文字')
+      const ink = () => redaction.locator('.record-red').evaluate(el=>getComputedStyle(el).color)
+      const concealed = await ink()
+      await redaction.focus()
+      assert.notEqual(await ink(),concealed)
+      assert.equal(await quote.locator('a a,button button,a button,button a').count(),0)
+      await quote.locator('.person-link').waitFor()
+      const marked = quote.locator('.record-delete .record-annotation')
+      const line = () => marked.evaluate(el => getComputedStyle(el).backgroundImage)
+      const stroke = await line()
+      assert.match(stroke,/linear-gradient/)
+      await marked.hover()
+      assert.equal(await line(), stroke)
+      await page.locator('.record-annotation-popup[data-open]').waitFor()
+      assert.equal(await line(), stroke)
+      await page.mouse.move(0,0)
+    }
     if (route === 'timeline') {
       const summary = page.locator('main section[aria-label="篇章统计摘要"]')
       const cards = summary.locator(':scope > article')
@@ -1109,6 +1131,7 @@ try {
     assert.equal(await preview.evaluate(el => getComputedStyle(el, '::before').backgroundColor), 'rgb(231, 53, 22)')
     const active = reader.locator('.app-sidebar-navigation a[data-active]')
     await active.hover()
+    assert.equal(await preview.evaluate(el => getComputedStyle(el, '::before').backgroundColor), 'rgb(231, 53, 22)', 'preview retracts in red')
     assert.equal(await active.evaluate(el => new DOMMatrix(getComputedStyle(el, '::before').transform).a), 1)
     assert.equal(await reader.locator('.poster-margin, .poster-marker, .poster-rules').count(), 0)
     const paper = await reader.locator('.poster-stream').elementHandle()
@@ -1252,7 +1275,7 @@ try {
       })
       records[0].record_date = other
       records[1].record_date = hasHistory ? today : other
-      records[1].content = '历史摘录 [[red:标记文字]] 傻逼 [[quote:home|摘录名言]]'
+      records[1].content = '历史摘录 [[red:标记文字]] 傻逼 [[quote:home|摘录名言]] [[latex:x^2]] [[hide:保留遮挡]]'
       records[2].record_date = today
       await home.goto(origin)
       const setting = home.getByRole('switch', { name: '隐藏所有记录中的脏话' })
@@ -1280,7 +1303,10 @@ try {
         assert.deepEqual(await colors(), initial, 'hover preserves the dark field and paper lettering')
       }
       if (hasHistory) {
-        assert.equal(await excerpt.innerText(), '历史摘录 标记文字 *** 摘录名言')
+        await excerpt.locator('.record-latex .katex-html').waitFor()
+        assert.ok((await excerpt.innerText()).startsWith('历史摘录 标记文字 *** 摘录名言'))
+        assert.ok(!(await excerpt.textContent()).includes('保留遮挡'))
+        assert.equal(await excerpt.locator('a,button').count(),0)
       } else {
         assert.equal(await home.getByText('今日留白', { exact: true }).count(), 1)
         assert.equal(await excerpt.innerText(), '今天的篇章，留给正在发生的故事。')

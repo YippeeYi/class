@@ -52,7 +52,10 @@ function SessionArchive({ children }: { children: ReactNode }) {
   const [recordOrder, setRecordOrder] = useState<'ascending' | 'descending'>('descending')
   const [fullRequested, setFullRequested] = useState(false)
   const requestedScope = useRef(false)
-  const [permission, setPermission] = useState<'ordinary' | 'checking' | 'verified'>('ordinary')
+  const [permission, setPermission] = useState<'ordinary' | 'checking' | 'verified' | 'paused'>(
+    'ordinary',
+  )
+  const pausedTop = useRef(0)
   const full = fullRequested && permission === 'verified'
   useEffect(
     () => () => {
@@ -85,15 +88,25 @@ function SessionArchive({ children }: { children: ReactNode }) {
     if (!fullRequested) return
     let active = true
     let request: AbortController | undefined
-    const suspend = () => {
-      setPermission('checking')
+    let paused = false
+    const pause = () => {
+      request?.abort()
+      request = undefined
+      if (paused) return
+      paused = true
+      pausedTop.current = window.scrollY
+      setPermission('paused')
+      // Revoke live media handles. Only versioned in-memory data can be reused,
+      // and only after the server has verified the same scope again.
       window.dispatchEvent(new Event('classrecordcacheclearing'))
-      clearDataCache()
     }
     let verifiedVersion = ''
     const verify = async (renew = false) => {
-      if (!requestedScope.current) return
-      if (!renew) suspend()
+      if (!requestedScope.current || document.visibilityState === 'hidden') return
+      if (!renew && !paused && verifiedVersion) {
+        setPermission('checking')
+        window.dispatchEvent(new Event('classrecordcacheclearing'))
+      }
       if (request) return
       const token = getStoredAccessToken()
       if (!token) {
@@ -103,6 +116,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
       const controller = new AbortController()
       request = controller
       const expires = window.setTimeout(() => {
+        if (request !== controller) return
         controller.abort()
         if (active && requestedScope.current) changeScope(false)
       }, 5_000)
@@ -115,26 +129,27 @@ function SessionArchive({ children }: { children: ReactNode }) {
           changeScope(false)
           return
         }
-        if (renew && verifiedVersion !== data) {
+        if (verifiedVersion && verifiedVersion !== data) {
           window.dispatchEvent(new Event('classrecordcacheclearing'))
           clearDataCache()
         }
+        paused = false
         verifiedVersion = data
         setFullVersion(data)
-        if (document.visibilityState !== 'hidden') setPermission('verified')
+        if (!document.hidden) setPermission('verified')
       } catch {
         if (active && requestedScope.current && !controller.signal.aborted) changeScope(false)
       } finally {
         window.clearTimeout(expires)
-        request = undefined
+        if (request === controller) request = undefined
       }
     }
     const visibility = () => {
-      if (document.visibilityState === 'hidden') suspend()
+      if (document.visibilityState === 'hidden') pause()
       else void verify()
     }
     const focus = () => void verify()
-    focus()
+    visibility()
     // Renew five seconds early. The existing request timeout still closes access
     // within a minute, without remounting an unchanged reader on every tick.
     const timer = window.setInterval(() => {
@@ -150,6 +165,13 @@ function SessionArchive({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', visibility)
     }
   }, [fullRequested, changeScope])
+  // Never mount the ordinary route in between hiding and restoring the
+  // protected reader. Reserving its scroll range also keeps the shell still.
+  if (permission === 'paused') {
+    return (
+      <div aria-busy="true" style={{ minHeight: `calc(100dvh - 4rem + ${pausedTop.current}px)` }} />
+    )
+  }
   return (
     <ScopedArchive
       // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.

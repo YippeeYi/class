@@ -2,6 +2,7 @@ import { FileImage, List } from 'lucide-react'
 import {
   Fragment,
   type ReactNode,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -29,7 +30,7 @@ import { Card, CardDescription, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
 import { useArchiveSnapshot, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
-import { ContinuationDirectory, RecordSectionHeading } from '@/features/records/record-directory'
+import { RecordSectionHeading } from '@/features/records/record-directory'
 import { useRecordJumpHighlight } from '@/features/records/use-record-jump-highlight'
 import { loadWrittenRecordData } from '@/features/records/written-record-data'
 import { WrittenRecordPages } from '@/features/records/written-record-pages'
@@ -119,11 +120,13 @@ function RecordJumpActions({
 }
 
 function RecordViewControls({
+  count,
   view,
   recordOrder,
   onViewChange,
   onRecordOrderChange,
 }: {
+  count: ReactNode
   view: 'list' | 'written'
   recordOrder: RecordOrder
   onViewChange: (value: 'list' | 'written') => void
@@ -158,7 +161,8 @@ function RecordViewControls({
 
   return (
     <div ref={rootRef} className="record-view-controls" data-view={view}>
-      <div ref={modeRef} className="record-view-mode-control">
+      <div ref={modeRef} className="record-view-mode-control flex items-center gap-2">
+        {count}
         <Tabs value={view} onValueChange={(value) => onViewChange(value as 'list' | 'written')}>
           <SegmentedTabsList
             value={view}
@@ -258,7 +262,9 @@ export function RecordsPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [view, setView] = useState<'list' | 'written'>('list')
+  const [view, setView] = useState<'list' | 'written'>(() =>
+    hidden && params.get('view') === 'written' ? 'written' : 'list',
+  )
   const [criteria, setCriteria] = useState<RecordCriteria>(() => criteriaFromSearch(params))
   const pendingChapter = useRef<string | null>(null)
   useLayoutEffect(() => {
@@ -267,13 +273,13 @@ export function RecordsPage() {
     pendingChapter.current = null
     const rule = document.querySelector<HTMLElement>('.poster-rule')
     if (!rule) return
-    rule.dataset.filter = criteria.chapter || 'all'
+    rule.dataset.filter = view === 'written' ? 'main' : criteria.chapter || 'all'
     const cancel = selected === criteria.chapter ? drawChapterRule(rule) : undefined
     return () => {
       cancel?.()
       delete rule.dataset.filter
     }
-  }, [criteria.chapter])
+  }, [criteria.chapter, view])
   const [pageKey, setPageKey] = useState('')
   const suppressNextLocationJump = useRef(false)
   const replaceRouteState = useCallback(
@@ -427,21 +433,29 @@ export function RecordsPage() {
     [stream],
   )
   const writtenPages = useMemo(
-    () => writtenStreamPages(written.data?.pages || [], stream, hidden),
-    [hidden, written.data, stream],
+    () => (view === 'written' ? writtenStreamPages(written.data?.pages || [], stream, hidden) : []),
+    [hidden, written.data, stream, view],
   )
   const records = useMemo(() => eventRecords(stream), [stream])
   const hasContinuation = records.some((record) => record.chapter === 'continuation')
-  const sources = records
+  const sources = useMemo(
+    () =>
+      view === 'written' ? records.filter((record) => record.chapter !== 'continuation') : records,
+    [records, view],
+  )
+  const filters = useMemo(
+    () => (view === 'written' ? { ...criteria, chapter: '' } : criteria),
+    [criteria, view],
+  )
   const matched = useMemo(
-    () => filterRecords(sources, criteria, hideProfanity),
-    [criteria, hideProfanity, sources],
+    () => filterRecords(sources, filters, hideProfanity),
+    [filters, hideProfanity, sources],
   )
   const filtered = useMemo(
     () => (recordOrder === 'descending' ? [...matched].reverse() : matched),
     [matched, recordOrder],
   )
-  const activeFilter = Object.values(criteria).some(Boolean)
+  const activeFilter = Object.values(filters).some(Boolean)
   const visiblePages = useMemo(() => {
     if (!activeFilter) return writtenPages
     const matches = new Set(matched)
@@ -530,7 +544,8 @@ export function RecordsPage() {
         setJumpError('未找到要跳转的记录，请检查正文中的记录标记。')
         return
       }
-      const targetView = openWritten && hidden ? 'written' : state.view
+      const targetView =
+        target.chapter === 'continuation' ? 'list' : openWritten && hidden ? 'written' : state.view
       const targetCriteria = state.matched.includes(target)
         ? state.criteria
         : {
@@ -600,6 +615,10 @@ export function RecordsPage() {
     const target = document.getElementById(pending.targetAnchorId)
     const targetRecord = records.find((record) => recordAnchor(record) === pending.targetAnchorId)
     if (!target) {
+      if (view === 'written' && targetRecord?.chapter === 'continuation') {
+        replaceRouteState('list', EMPTY_RECORD_CRITERIA)
+        return
+      }
       if (targetRecord && !matched.includes(targetRecord)) {
         replaceRouteState(view, EMPTY_RECORD_CRITERIA)
         return
@@ -671,7 +690,7 @@ export function RecordsPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: filtered/pageIndex are render-completion signals for restoring an exact pre-jump scroll position.
   useLayoutEffect(() => {
     const pending = pendingReturn.current
-    if (!pending || loading || (view === 'written' && written.loading)) return
+    if (!pending || loading || (view === 'written' && (written.loading || !written.data))) return
     pendingReturn.current = null
     window.scrollTo({
       top: clampWindowScrollTop(pending.scrollY),
@@ -680,7 +699,7 @@ export function RecordsPage() {
     })
     const originTarget = pending.anchorId ? document.getElementById(pending.anchorId) : null
     if (originTarget) originTarget.focus({ preventScroll: true })
-  }, [filtered, loading, pageIndex, view, written.loading])
+  }, [filtered, loading, pageIndex, view, written.loading, written.data])
 
   const returnToOrigin = () => {
     clearJumpHighlight(jumpFocusTarget.current)
@@ -691,11 +710,15 @@ export function RecordsPage() {
         scrollY: jumpOrigin.scrollY,
         anchorId: jumpOrigin.anchorId,
       }
-      setPageKey(jumpOrigin.pageKey)
-      setJumpOrigin(undefined)
-      setJumpOriginHref('')
-      suppressNextLocationJump.current = true
-      replaceRouteState(jumpOrigin.view, jumpOrigin.criteria)
+      // Commit the restored page with the router's replacement history key.
+      // A focus recheck can otherwise find the page under the preceding key.
+      startTransition(() => {
+        setPageKey(jumpOrigin.pageKey)
+        setJumpOrigin(undefined)
+        setJumpOriginHref('')
+        suppressNextLocationJump.current = true
+        replaceRouteState(jumpOrigin.view, jumpOrigin.criteria)
+      })
       return
     }
     if (!jumpOriginHref) return
@@ -728,6 +751,14 @@ export function RecordsPage() {
       }
     />
   ) : undefined
+  const count = (
+    <span
+      className="record-total whitespace-nowrap text-sm text-muted-foreground tabular-nums sm:min-w-22 sm:text-right"
+      role="status"
+    >
+      {!loading && !recordsResource.error && `${filtered.length} 条记录`}
+    </span>
+  )
   return (
     <div className={view === 'list' ? 'record-index' : 'record-book'}>
       <PageHeading
@@ -737,22 +768,18 @@ export function RecordsPage() {
         actions={
           hidden ? (
             <RecordViewControls
+              count={count}
               view={view}
               recordOrder={recordOrder}
               onViewChange={(value) => {
                 setJumpPanel(null)
-                replaceRouteState(value, criteria)
+                startTransition(() => replaceRouteState(value, criteria))
               }}
               onRecordOrderChange={setRecordOrder}
             />
           ) : (
             <>
-              <span
-                className="text-sm text-muted-foreground tabular-nums sm:min-w-22 sm:text-right"
-                role="status"
-              >
-                {!loading && !recordsResource.error && `${filtered.length} 条记录`}
-              </span>
+              {count}
               <RecordOrderToggle value={recordOrder} onValueChange={setRecordOrder} />
             </>
           )
@@ -770,14 +797,22 @@ export function RecordsPage() {
       )}
       <RecordFilters
         records={sources}
-        value={criteria}
+        showChapters={view === 'list'}
+        value={filters}
         onChange={(value) => {
-          if (value !== EMPTY_RECORD_CRITERIA && value.chapter !== criteria.chapter) {
+          if (
+            view === 'list' &&
+            value !== EMPTY_RECORD_CRITERIA &&
+            value.chapter !== criteria.chapter
+          ) {
             pendingChapter.current = value.chapter || ''
           }
           setJumpError('')
           setJumpPanel(null)
-          replaceRouteState(view, value)
+          replaceRouteState(
+            view,
+            view === 'written' ? { ...value, chapter: criteria.chapter } : value,
+          )
           setPageKey('')
         }}
       />
@@ -795,17 +830,15 @@ export function RecordsPage() {
                   records={filtered}
                   index={index}
                   hasContinuation={hasContinuation}
-                >
-                  {index === 0 && (
-                    <ContinuationDirectory records={filtered} onJump={navigateToRecord} />
-                  )}
-                </RecordSectionHeading>
+                />
                 <RecordCard
                   record={record}
                   onRecordReference={navigateToRecord}
                   onSourceAction={hidden ? navigateToWrittenSource : undefined}
                   showSourceAction={
-                    hidden && (paperRecords.has(record) || record.sourceKind === 'digital')
+                    hidden &&
+                    record.chapter !== 'continuation' &&
+                    (paperRecords.has(record) || record.sourceKind === 'digital')
                   }
                   jumpActions={
                     jumpPanel?.targetAnchorId === recordAnchor(record) ? jumpActions : undefined

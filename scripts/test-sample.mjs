@@ -175,6 +175,42 @@ async function assertReaderStability() {
   assert.ok(offsets[0]>2000 && offsets.every(y => Math.abs(y-offsets[0])<=2),'recheck scroll offsets: ' + offsets.join(','))
   assert.ok(await header.evaluate(el => el.isConnected && el.getBoundingClientRect().left <= 50),
     'the collapsed shell must survive an access recheck')
+  let rowReads = 0
+  let resumeChecks = 0
+  reader.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/class_archive_records')) rowReads++
+    if (url.pathname.endsWith('/rpc/get_class_full_version')) resumeChecks++
+  })
+  const originalY = await reader.evaluate(()=>scrollY)
+  const changeVisibility = hidden => reader.evaluate(hidden => {
+    if (hidden) Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})
+    else delete document.visibilityState
+    document.dispatchEvent(new Event('visibilitychange'))
+    if (!hidden) dispatchEvent(new Event('focus'))
+  },hidden)
+  await changeVisibility(true)
+  await fullEntry.waitFor({state:'detached'})
+  await changeVisibility(false)
+  await fullEntry.waitFor()
+  await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)
+  assert.equal(rowReads,0,'resuming unchanged scope must not download the archive again')
+  assert.equal(resumeChecks,1,'visibility and focus must share a check')
+  const interrupted = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
+  try {
+    await changeVisibility(true)
+    await fullEntry.waitFor({state:'detached'})
+    await changeVisibility(false)
+    await interrupted.started
+    await changeVisibility(true)
+  } finally {
+    interrupted.release()
+  }
+  await changeVisibility(false)
+  await fullEntry.waitFor()
+  await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)
+  assert.equal(resumeChecks,3,'an interrupted check cannot authorize the next visit')
+  assert.equal(rowReads,0)
   await reader.locator('[data-cover-return]:visible').click()
   await reader.locator('.guide-cover').waitFor()
   await reader.keyboard.press('Enter')
@@ -561,9 +597,11 @@ try {
         await count(19)
         await tab('书面记录').click()
         await page.locator('.written-record-image img').waitFor()
-        await tab('续篇').click()
-        await page.locator('.written-record-content[data-digital]').waitFor()
-        assert.equal(await page.locator('.written-record-image').count(), 0)
+        assert.equal(await tab('续篇').count(),0)
+        assert.equal(await page.locator('.record-total').innerText(),'12 条记录')
+        await tab('按条记录').click()
+        await count(19)
+        assert.equal(await page.locator('.record-total').innerText(),'19 条记录')
         await page.locator('a[href$="/timeline"]').last().click()
         await tab('毕业以后').click()
         await page.getByRole('region',{name:'年度统计与年份选择'}).getByRole('button',{name:/^2028 年/}).click()

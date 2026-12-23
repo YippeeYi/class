@@ -1127,6 +1127,7 @@ body .app-interactive-media:not(:disabled):active {
   }
 
   .record-delete {
+    text-decoration-line: line-through;
     text-decoration-color: color-mix(in oklch, currentColor 72%, transparent);
     text-decoration-thickness: 0.08em;
   }
@@ -1462,9 +1463,26 @@ body .app-interactive-media:not(:disabled):active {
 
 /* References on a redaction share its reversed ink and reveal immediately.
    The link button's default color transition would otherwise lag the text. */
-.record-redacted :is(a, button) {
+.record-redacted :is(a, button, .record-red) {
   color: inherit;
   transition-property: background-color;
+}
+
+/* Form controls can paint independently of an ancestor's text decoration. */
+.record-delete .record-annotation,
+.record-delete .record-latex,
+.record-delete .markup-link {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: center;
+  background-size: 100% 0.08em;
+  background-repeat: no-repeat;
+  transition-property: color, background-color;
+}
+.record-annotation {
+  color: var(--record-markup-accent, inherit);
+}
+.record-underline .record-annotation {
+  text-decoration-style: solid;
 }
 
 .record-latex .katex-html :is(.markup-link, .record-annotation) {

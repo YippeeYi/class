@@ -93,10 +93,12 @@ export function filterRecords(
 }
 
 export function RecordFilters({
+  showChapters = true,
   records,
   value,
   onChange,
 }: {
+  showChapters?: boolean
   records: RecordItem[]
   value: RecordCriteria
   onChange: (value: RecordCriteria) => void
@@ -144,23 +146,25 @@ export function RecordFilters({
   return (
     <section aria-label="筛选记录" className="record-filters">
       <div className="record-filter-bar">
-        <RecordChapterTabs
-          value={value.chapter}
-          onValueChange={(chapter) => {
-            const compatible =
-              !chapter ||
-              records.some((record) => {
-                if ((record.chapter || 'main') !== chapter) return false
-                const [year, month, day] = dateFields(record)
-                return (
-                  (!value.year || value.year === year) &&
-                  (!value.month || value.month === month) &&
-                  (!value.day || value.day === day)
-                )
-              })
-            update(compatible ? { chapter } : { chapter, year: '', month: '', day: '' })
-          }}
-        />
+        {showChapters && (
+          <RecordChapterTabs
+            value={value.chapter}
+            onValueChange={(chapter) => {
+              const compatible =
+                !chapter ||
+                records.some((record) => {
+                  if ((record.chapter || 'main') !== chapter) return false
+                  const [year, month, day] = dateFields(record)
+                  return (
+                    (!value.year || value.year === year) &&
+                    (!value.month || value.month === month) &&
+                    (!value.day || value.day === day)
+                  )
+                })
+              update(compatible ? { chapter } : { chapter, year: '', month: '', day: '' })
+            }}
+          />
+        )}
         <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input

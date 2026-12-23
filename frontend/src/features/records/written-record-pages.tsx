@@ -16,24 +16,17 @@ import { EmptyState } from '@/components/archive/async-state'
 import { ImageViewer } from '@/components/archive/image-viewer'
 import { mediaAffordanceClassName } from '@/components/archive/interaction'
 import { RecordCard } from '@/components/archive/record-card'
-import { ContinuationChapterIcon } from '@/components/archive/record-chapter-tabs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
-import { ContinuationOptions, digitalPageLabel } from '@/features/records/record-directory'
+import { digitalPageLabel } from '@/features/records/record-directory'
 import { useBoundedImageRetry } from '@/hooks/use-bounded-image-retry'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { recordAnchor } from '@/lib/markup'
 import { recordStableKey } from '@/lib/record-identity'
-import {
-  pageCaption,
-  type RecordStreamPage,
-  recordPageKey,
-  recordYear,
-  yearLabel,
-} from '@/lib/record-stream'
+import { pageCaption, type RecordStreamPage, recordPageKey } from '@/lib/record-stream'
 import { clampScrollTop, clampWindowScrollTop } from '@/lib/viewport-scroll'
 import { rememberImageDimensions, useImageDimensions } from '@/services/image-metadata'
 import type { RecordItem, RecordPage } from '@/types/domain'
@@ -207,10 +200,6 @@ export function WrittenRecordPages({
     const record = members.get(key)?.[0]
     return record ? digitalPageLabel(record, hideProfanity) : pageCaption(key)
   }
-  const continuation = visiblePages.flatMap((item) =>
-    item.page.startsWith('continuation/') ? members.get(item.page) || [] : [],
-  )
-  const currentEntry = page.page.startsWith('continuation/') ? pageRecords[0] : undefined
   const previousPath = visiblePages[safeIndex - 1]?.imagePath || ''
   const nextPath = visiblePages[safeIndex + 1]?.imagePath || ''
 
@@ -291,20 +280,15 @@ export function WrittenRecordPages({
                 alignItemWithTrigger={false}
                 className="w-80 max-w-[calc(100vw-2rem)]"
               >
-                {visiblePages
-                  .filter((item) => !item.page.startsWith('continuation/'))
-                  .map((item) => (
-                    <SelectItem
-                      key={item.page}
-                      value={item.page}
-                      className="min-h-10 [&>span]:min-w-0 [&>span]:shrink"
-                    >
-                      <span className="whitespace-normal wrap-anywhere">
-                        {pageOption(item.page)}
-                      </span>
-                    </SelectItem>
-                  ))}
-                <ContinuationOptions records={continuation} written />
+                {visiblePages.map((item) => (
+                  <SelectItem
+                    key={item.page}
+                    value={item.page}
+                    className="min-h-10 [&>span]:min-w-0 [&>span]:shrink"
+                  >
+                    <span className="whitespace-normal wrap-anywhere">{pageOption(item.page)}</span>
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Button
@@ -324,19 +308,7 @@ export function WrittenRecordPages({
           )}
         </div>
         <div key={page.page} className="written-record-text grid content-start">
-          {currentEntry ? (
-            <header className="written-imprint">
-              <h2 className="flex items-center gap-3 font-heading text-xl font-bold tracking-wide">
-                <ContinuationChapterIcon className="size-5" aria-hidden="true" />
-                续篇 · {yearLabel(recordYear(currentEntry))}
-              </h2>
-              {safeIndex > 0 && !visiblePages[safeIndex - 1]?.page.startsWith('continuation/') && (
-                <p className="mt-2 text-sm text-muted-foreground">纸页止于毕业，故事仍在继续。</p>
-              )}
-            </header>
-          ) : (
-            <h2 className="sr-only">书面记录 · {pageOption(page.page)}</h2>
-          )}
+          <h2 className="sr-only">书面记录 · {pageOption(page.page)}</h2>
           {pageRecords.map((record, index) => {
             const positions = relatedPages.get(record) || []
             const first = positions[0]

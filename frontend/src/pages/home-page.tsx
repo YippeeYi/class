@@ -8,7 +8,7 @@ import {
   ShieldAlert,
   Shuffle,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 
@@ -31,6 +31,12 @@ import { prepareRecordJump } from '@/lib/record-navigation'
 import { preloadRoute } from '@/lib/route-preload'
 import { hasAdminAccess } from '@/services/data'
 import '@/styles/home.css'
+
+const HistoryMarkup = lazy(() =>
+  import('@/components/archive/markup-content').then(({ MarkupContent }) => ({
+    default: MarkupContent,
+  })),
+)
 
 const tips = ['图片均可点击查看大图。', '人名可点击跳转至个人界面。', '看看注释吧！']
 
@@ -112,10 +118,7 @@ export function HomePage({
   const { hideProfanity, setHideProfanity } = useContentPreferences()
 
   useEffect(() => {
-    const resetScroll = () => window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
-    if (!entered) resetScroll()
-    window.addEventListener('pageshow', resetScroll)
-    return () => window.removeEventListener('pageshow', resetScroll)
+    if (!entered) window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
   }, [entered])
 
   useLayoutEffect(() => {
@@ -315,15 +318,15 @@ export function HomePage({
     const month = String(now.getMonth() + 1).padStart(2, '0')
     const day = String(now.getDate()).padStart(2, '0')
     const visible = archiveData?.records || []
-    const dated = visible
-      .filter((record) => /^\d{4}-\d{2}-\d{2}$/.test(record.date))
+    const today = `${month}-${day}`
+    const matches = visible
+      .filter((record) => record.date.slice(5) === today && /^\d{4}-\d{2}-\d{2}$/.test(record.date))
       .sort(
         (a, b) =>
           b.date.localeCompare(a.date) ||
           b.time.localeCompare(a.time) ||
           b.recordIndex - a.recordIndex,
       )
-    const matches = dated.filter((record) => record.date.slice(5) === `${month}-${day}`)
     const continuation = visible.filter((record) => record.chapter === 'continuation').length
     return {
       month,
@@ -339,8 +342,11 @@ export function HomePage({
   useEffect(() => {
     if (historyRecord) setHistoryRecordId(recordAnchorId(historyRecord))
   }, [historyRecord])
-  const preview = (value: string) =>
-    filterProfanity(stripMarkup(value), hideProfanity).replace(/\s+/g, ' ').trim()
+  const excerpt = historyRecord?.content.trim() || ''
+  const preview = useMemo(
+    () => filterProfanity(stripMarkup(excerpt), hideProfanity).replace(/\s+/g, ' ').trim(),
+    [excerpt, hideProfanity],
+  )
 
   const actionClassName = `guide-action ${interactiveSurfaceVariants({ kind: 'item' })}`
   const volumes = chapters.map((chapter) => {
@@ -440,7 +446,13 @@ export function HomePage({
                       {edition.day}
                     </span>
                     <span className="guide-history-excerpt">
-                      {preview(historyRecord?.content || '') || '这一天留下了记录。'}
+                      {excerpt.includes('[[') ? (
+                        <Suspense fallback={preview}>
+                          <HistoryMarkup content={excerpt} interactionMode="preview" />
+                        </Suspense>
+                      ) : (
+                        preview || '这一天留下了记录。'
+                      )}
                     </span>
                   </Item>
                 </section>

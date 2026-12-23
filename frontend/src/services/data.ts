@@ -105,6 +105,7 @@ export function clearDataCache() {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => signedUrls.clear())
+  window.addEventListener('classrecordcacheclearing', () => signedUrls.clear())
 }
 
 export function loadRecords({ hidden = false, complete = false, force = false } = {}) {
@@ -125,14 +126,19 @@ export function loadRecords({ hidden = false, complete = false, force = false } 
           .order('archive_id')
         query = query.eq('hidden', hidden)
         const signal = scopeRequests.signal
-        const rows: Row[] = []
-        for (let offset = 0; ; offset += 500) {
-          const { data, error } = await query.range(offset, offset + 499).abortSignal(signal)
-          if (error) throw error
-          rows.push(...((data || []) as Row[]))
-          if (!data || data.length < 500) break
+        const readRows = async () => {
+          const rows: Row[] = []
+          for (let offset = 0; ; offset += 500) {
+            const { data, error } = await query.range(offset, offset + 499).abortSignal(signal)
+            if (error) throw error
+            rows.push(...((data || []) as Row[]))
+            if (!data || data.length < 500) return rows
+          }
         }
-        const order = complete ? await loadEditorialOrder() : new Map<string, number>()
+        const [rows, order] = await Promise.all([
+          readRows(),
+          complete ? loadEditorialOrder() : new Map<string, number>(),
+        ])
         return rows
           .map((row, index) => {
             const id = text(row.archive_id)
@@ -228,6 +234,7 @@ export async function loadQuotes(records?: RecordItem[], includeHidden = false) 
   const map = new Map<string, Quote>()
   for (const record of source) {
     if (record.hidden && !includeHidden) continue
+    if (!record.content.includes('[[quote:')) continue
     for (const marker of extractQuoteMarkers(record.content)) {
       if (!marker.id || map.has(marker.id)) continue
       map.set(marker.id, {

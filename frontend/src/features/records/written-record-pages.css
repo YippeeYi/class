@@ -58,9 +58,6 @@
   border-color: var(--seal);
   white-space: normal;
 }
-.written-record-content:has(.written-imprint) .written-page-choice {
-  border-color: var(--poster-accent);
-}
 .written-page-caption {
   display: flex;
   flex-wrap: wrap;
@@ -99,12 +96,6 @@
   padding: 0.25rem 0.5rem;
   color: var(--muted-foreground);
   background: var(--background);
-}
-.written-imprint {
-  padding: 1.5rem 2% 1rem;
-}
-.written-imprint h2 {
-  letter-spacing: -0.02em;
 }
 .written-record-image {
   pointer-events: auto;
