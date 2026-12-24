@@ -1942,6 +1942,14 @@ try {
     for (const control of await guide.locator('[data-guide-panel], .guide-chapters a').all()) {
       assert.ok((await control.boundingBox()).height >= 44)
     }
+    const inset = await guide.locator('.guide-history .guide-action').evaluate(button => {
+      const frame = button.getBoundingClientRect()
+      const heading = button.querySelector('.guide-action-heading').getBoundingClientRect()
+      const row = button.closest('.guide-entries').getBoundingClientRect()
+      return {top: heading.top-frame.top, left: heading.left-frame.left,
+        fits: frame.top >= row.top && frame.bottom <= row.bottom}
+    })
+    assert.ok(inset.fits && inset.top >= inset.left * 0.6, JSON.stringify({width,inset}))
     if (width === 390 || width === 1920) await guide.screenshot({ path: `/tmp/class-guide-${width}.png` })
   }
   for (const control of await guide.locator('[data-guide-panel]').all()) {
