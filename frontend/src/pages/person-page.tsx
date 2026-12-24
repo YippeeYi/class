@@ -6,7 +6,7 @@ import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async
 import { ImageViewer } from '@/components/archive/image-viewer'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
 import { MarkupContent } from '@/components/archive/markup-content'
-import { PageHeading } from '@/components/archive/page-heading'
+import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { RecordCard } from '@/components/archive/record-card'
 import {
   EMPTY_RECORD_CRITERIA,
@@ -265,12 +265,12 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
       </section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h2 className="font-heading text-section-title font-semibold">
+          <SectionHeading>
             相关记录{' '}
             <span className="font-sans text-sm font-normal tabular-nums text-muted-foreground">
               {related.length}
             </span>
-          </h2>
+          </SectionHeading>
           {supplementalResource.loading && (
             <span className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
               <Spinner aria-hidden="true" />

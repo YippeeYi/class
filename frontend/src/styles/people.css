@@ -1,7 +1,7 @@
 .people-directory,
 .person-file {
   container: roster / inline-size;
-  max-width: 60rem;
+  max-width: var(--archive-measure);
   margin-inline: auto;
 }
 
@@ -17,8 +17,8 @@
 .person-intro h1,
 .person-intro + div h2 {
   font-family: var(--font-sans);
-  font-weight: 850;
-  letter-spacing: -0.025em;
+  font-weight: var(--index-weight);
+  letter-spacing: var(--index-tracking);
 }
 [data-people-role] h2::before {
   content: "";

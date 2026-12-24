@@ -133,6 +133,6 @@
 .written-record-content[data-digital] .written-record-text {
   grid-column: 1 / -1;
   width: 100%;
-  max-width: 44rem;
+  max-width: var(--book-measure);
   margin-inline: auto;
 }

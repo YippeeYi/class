@@ -5,7 +5,7 @@ import { ArchiveSearchInput } from '@/components/archive/archive-search-input'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { FilterToggle } from '@/components/archive/filter-toggle'
 import { textLinkClassName } from '@/components/archive/interaction'
-import { PageHeading } from '@/components/archive/page-heading'
+import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import {
@@ -100,12 +100,12 @@ function PeopleSection({
   return (
     <section data-people-role={role} aria-labelledby={`people-${role}`} className="min-w-0">
       <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h2 id={`people-${role}`} className="font-heading text-section-title font-semibold">
+        <SectionHeading id={`people-${role}`}>
           {roleLabels[role]}{' '}
           <span className="ml-1 font-sans text-sm font-normal tabular-nums text-muted-foreground">
             {list.length} 人
           </span>
-        </h2>
+        </SectionHeading>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={sort} onValueChange={(value) => onOrderChange({ sort: value as SortKey })}>
             <SelectTrigger

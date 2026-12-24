@@ -191,7 +191,7 @@
   gap: 0.25rem;
 }
 .timeline-top [data-slot="button"] {
-  min-height: 2.5rem;
+  min-height: var(--control-target);
   min-width: 0;
   height: auto;
   text-align: left;

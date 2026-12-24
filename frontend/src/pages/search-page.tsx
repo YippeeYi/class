@@ -6,7 +6,7 @@ import { ArchiveSearchInput } from '@/components/archive/archive-search-input'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { FilterToggle } from '@/components/archive/filter-toggle'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
-import { PageHeading } from '@/components/archive/page-heading'
+import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { RecordChapterTabs } from '@/components/archive/record-chapter-tabs'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { Button } from '@/components/ui/button'
@@ -303,17 +303,17 @@ export function SearchPage() {
           const Icon = icons[type]
           return (
             <section key={type} aria-labelledby={`search-${type}`} className="min-w-0">
-              <h2
+              <SectionHeading
                 id={`search-${type}`}
                 tabIndex={-1}
-                className="mb-3 flex scroll-mt-20 items-center gap-2 font-heading text-section-title font-semibold"
+                className="mb-3 flex scroll-mt-20 items-center gap-2"
               >
                 <Icon className="size-5 text-primary" aria-hidden="true" />
                 {labels[type]}{' '}
                 <span className="font-sans text-sm font-normal tabular-nums text-muted-foreground">
                   {items.length}
                 </span>
-              </h2>
+              </SectionHeading>
               <ul className="divide-y border-y border-(--rule) bg-(--paper)">
                 {items.map((result) => (
                   <li key={result.id}>

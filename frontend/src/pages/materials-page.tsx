@@ -2,11 +2,11 @@ import { BookOpenText, ChevronLeft, ChevronRight, List } from 'lucide-react'
 import { useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
+import { ContentFrame } from '@/components/archive/content-frame'
 import { MarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { useAsyncData } from '@/hooks/use-async-data'
@@ -41,11 +41,7 @@ export function MaterialsPage() {
           )}
         </div>
       ) : (
-        <Card
-          role="region"
-          className="content-frame grid min-h-0 flex-1 gap-0 py-0 material-book"
-          aria-label="资料阅读区"
-        >
+        <ContentFrame role="region" className="grid material-book" aria-label="资料阅读区">
           <aside data-selection-viewport="" className="material-index min-h-0 min-w-0">
             <div className="material-index-title items-center gap-2 px-4 py-4 font-heading text-base font-semibold">
               <BookOpenText className="size-4 text-primary" />
@@ -152,7 +148,7 @@ export function MaterialsPage() {
               </div>
             </ScrollArea>
           </article>
-        </Card>
+        </ContentFrame>
       )}
     </div>
   )

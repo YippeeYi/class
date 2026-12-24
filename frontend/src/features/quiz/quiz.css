@@ -140,7 +140,7 @@
 @media (width < 48rem), (height < 40rem) {
   .quiz-filter-trigger {
     display: inline-flex;
-    min-height: 2.5rem;
+    min-height: var(--control-target);
   }
   .quiz-actions {
     justify-content: space-between;

@@ -1,7 +1,13 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 import { PageHeaderActions, usePageHeaderTitle } from '@/components/layout/page-header'
 import { cn } from '@/lib/utils'
+
+export function SectionHeading({ className, ...props }: ComponentProps<'h2'>) {
+  return (
+    <h2 {...props} className={cn('font-heading text-section-title font-semibold', className)} />
+  )
+}
 
 export function PageHeading(props: {
   eyebrow?: string | null

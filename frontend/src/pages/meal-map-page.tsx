@@ -1,11 +1,10 @@
 import { Expand, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-
+import { ContentFrame } from '@/components/archive/content-frame'
 import { ImageViewer } from '@/components/archive/image-viewer'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
 import { PageHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { useBoundedImageRetry } from '@/hooks/use-bounded-image-retry'
@@ -33,7 +32,7 @@ export function MealMapPage() {
   return (
     <div className="map-page flex h-full min-h-0 flex-col justify-center overflow-hidden">
       <PageHeading title="地图" />
-      <Card className="content-frame min-h-0 flex-1 gap-0 py-0">
+      <ContentFrame>
         <figure className="relative grid min-h-0 flex-1 place-items-center overflow-hidden">
           {failed ? (
             <div
@@ -117,7 +116,7 @@ export function MealMapPage() {
             </>
           )}
         </figure>
-      </Card>
+      </ContentFrame>
     </div>
   )
 }

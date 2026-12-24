@@ -21,6 +21,7 @@ import {
 } from 'react'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
+import { ContentFrame } from '@/components/archive/content-frame'
 import { FilterToggle } from '@/components/archive/filter-toggle'
 import { ImageViewer } from '@/components/archive/image-viewer'
 import {
@@ -28,12 +29,12 @@ import {
   mediaAffordanceClassName,
 } from '@/components/archive/interaction'
 import { QuizMarkupContent } from '@/components/archive/markup-content'
-import { PageHeading } from '@/components/archive/page-heading'
+import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
@@ -593,11 +594,7 @@ export function QuizPage() {
     resource.data && (questions.length || current || secretError || secretPreparation),
   )
   const filters = (
-    <Card
-      role="group"
-      aria-label="答题筛选"
-      className="content-frame quiz-filter-bar shrink-0 gap-0 py-0"
-    >
+    <ContentFrame role="group" aria-label="答题筛选" region="tools" className="quiz-filter-bar">
       <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-meta font-medium text-muted-foreground">题型</span>
@@ -648,7 +645,7 @@ export function QuizPage() {
           </Button>
         </div>
       </CardContent>
-    </Card>
+    </ContentFrame>
   )
   const QuestionIcon =
     current?.type === 'fill' ? PenLine : current?.type === 'judge' ? CheckCheck : ListChecks
@@ -745,8 +742,8 @@ export function QuizPage() {
             </Alert>
           )}
           {!filtersOpen && filters}
-          <Card
-            className="content-frame quiz-question-card min-h-0 flex-1 gap-0 overflow-hidden py-0"
+          <ContentFrame
+            className="quiz-question-card overflow-hidden"
             data-question-type={current?.type || 'choice'}
             data-answer-result={result || 'pending'}
             data-preparing={quizInteractionLocked || undefined}
@@ -784,9 +781,9 @@ export function QuizPage() {
               {current ? (
                 <ScrollArea key={current.id} className="h-full">
                   <div ref={questionAnchorRef} key={current.id} className="quiz-body">
-                    <h2 className="quiz-question-prompt font-heading text-section-title font-semibold text-foreground">
+                    <SectionHeading className="quiz-question-prompt text-foreground">
                       {visiblePrompt}
-                    </h2>
+                    </SectionHeading>
                     <QuestionSource question={current} revealed={Boolean(result)} />
                     {current.image && (
                       <div className="my-5">
@@ -935,7 +932,7 @@ export function QuizPage() {
                 </Button>
               </CardFooter>
             )}
-          </Card>
+          </ContentFrame>
         </div>
       )}
     </div>

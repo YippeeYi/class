@@ -1,7 +1,7 @@
 .record-index,
 .record-register {
   width: 100%;
-  max-width: 60rem;
+  max-width: var(--archive-measure);
   margin-inline: auto;
 }
 
@@ -47,7 +47,7 @@
   gap: 0.5rem;
 }
 .record-filter-actions > button {
-  min-height: 2.5rem;
+  min-height: var(--control-target);
 }
 .record-filter-actions [data-slot="button"] {
   margin-left: auto;
@@ -143,10 +143,10 @@
   }
   .record-index-actions [data-slot="tabs-trigger"] {
     padding-inline: 0.375rem;
-    font-size: 0.875rem;
+    font-size: var(--text-control);
   }
   .record-total {
-    font-size: 0.8125rem;
+    font-size: var(--text-meta);
   }
 }
 @media (max-width: 23.5rem) {
@@ -277,7 +277,7 @@
 }
 .record-body > .record-markup {
   font-family: var(--font-book);
-  font-size: clamp(1.03125rem, 1.95cqi, 1.1875rem);
+  font-size: var(--archive-prose-size);
 }
 
 @container register (min-width: 43rem) {
@@ -327,10 +327,10 @@
 }
 @media (pointer: coarse) {
   .record-actions button {
-    min-width: 2.5rem;
-    min-height: 2.5rem;
+    min-width: var(--control-target);
+    min-height: var(--control-target);
   }
   .record-attribution a {
-    min-height: 2.5rem;
+    min-height: var(--control-target);
   }
 }

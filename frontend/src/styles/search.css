@@ -24,8 +24,8 @@
 }
 .search-index h2 {
   font-family: var(--font-sans);
-  font-weight: 850;
-  letter-spacing: -0.025em;
+  font-weight: var(--index-weight);
+  letter-spacing: var(--index-tracking);
 }
 .search-index h2 > svg {
   color: var(--poster-accent);
