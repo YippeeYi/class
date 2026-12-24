@@ -366,6 +366,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
                 e(Case, { id: 'many', width: '52rem', content: manyColumns }),
                 e(Case, { id: 'formula', width: '52rem', content: formulaContent }),
                 e(Case, { id: 'formula-types', width: '18rem', content: formulaTypes }),
+                e(Case, { id: 'link-lines', width: '22rem', content: '[[person:p01|林同学[[latex:x^2]]舟同学[[latex:y_i]]林同学]][[person:p01|相邻人名]] [[person:p01|跨行文字与长公式[[latex:a+b+c+d+e+f+g+h+i+j+k+l+m+n]]混排的长名字跨行测试]]' }),
                 e(Case, { id: 'formula-nesting', width: '52rem', content: formulaNesting }),
                 e(Case, { id: 'formula-internal', width: '52rem', content: formulaInternal }),
                 e(Case, { id: 'formula-security', width: '52rem', content: '[[latex:x+[[person:p01|\\text{<img src=x onerror=alert(1)>}]]]] [[latex:\\href{javascript:alert(1)}{bad}]]' }),

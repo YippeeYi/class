@@ -1527,12 +1527,54 @@ body .app-interactive-media:not(:disabled):active {
   color: var(--record-markup-accent, var(--primary));
 }
 
-.markup-link .record-latex {
+.markup-link:not(.person-link) .record-latex {
   border-bottom: 0.06em var(--link-decoration, dotted) currentColor;
 }
 
 .record-underline .record-latex {
   border-bottom: 0.08em solid currentColor;
+}
+
+/* Paint once per line fragment, including the space occupied by KaTeX.
+   Both layers fade from the link's state without changing inline metrics. */
+@property --link-emphasis {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.person-link {
+  --link-dot: max(1px, 0.06em);
+  --link-rule: max(1px, round(nearest, 0.1em, 1px));
+  --link-ink: color-mix(in srgb, currentColor calc(100% * var(--link-emphasis)), transparent);
+  --link-dots: color-mix(in srgb, transparent calc(100% * var(--link-emphasis)), currentColor);
+  text-decoration-line: none;
+  background-image:
+    linear-gradient(var(--link-ink), var(--link-ink)),
+    radial-gradient(circle closest-side, var(--link-dots) 90%, transparent);
+  background-repeat: no-repeat, repeat-x;
+  background-size:
+    100% var(--link-rule),
+    calc(2 * var(--link-dot)) var(--link-dot);
+  background-position: left bottom;
+  box-decoration-break: clone;
+  transition: --link-emphasis var(--interaction-duration-standard) var(--interaction-ease-standard);
+}
+.person-link:has(.mfrac) {
+  padding-bottom: 0.55em;
+}
+.person-link:focus-visible {
+  --link-emphasis: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .person-link:hover {
+    --link-emphasis: 1;
+  }
+}
+.person-link .record-underline,
+.person-link .record-underline .record-latex {
+  text-decoration: none;
+  border-bottom: none;
 }
 
 /* Nested marker nodes may include Tailwind utility colors emitted after the

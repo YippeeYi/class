@@ -99,8 +99,7 @@ function ProtectedApp(): ReactElement {
 }
 
 function ArchiveRoutes() {
-  // Only remember the cover for this visit. The archive itself must still
-  // unmount on each change of permission, including a background recheck.
+  // Only remember the cover for this visit. A background check is not a new visit.
   const { pathname, key } = useLocation()
   const [guideKey, setGuideKey] = useState<string | null>(null)
   const setEntered = useCallback((entered: boolean) => setGuideKey(entered ? key : null), [key])

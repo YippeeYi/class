@@ -429,6 +429,7 @@ body:has(.guide-cover) {
   }
 }
 .guide-body {
+  position: relative;
   outline: none;
   display: flex;
   flex-direction: column;
@@ -533,6 +534,7 @@ body:has(.guide-cover) {
 }
 .guide-entries {
   --entry-gap: 0.75rem;
+  --entry-inset: 0.5rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-column: 1 / -1;
@@ -566,13 +568,29 @@ body:has(.guide-cover) {
   height: 100%;
   min-height: 2.875rem;
   --action-inset: 0.5rem;
-  padding: var(--action-inset) clamp(0.625rem, 2.5cqi, 1.5rem);
+  --action-side: clamp(0.625rem, 2.5cqi, 1.5rem);
+  padding: var(--action-inset) var(--action-side);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--card-foreground);
   text-align: left;
   font-weight: 400;
+}
+/* Keep the title and calendar fixed. Leave room for the focus ring, and
+   on short windows take the remaining difference from the frame sides. */
+.guide-history .guide-action {
+  --history-bleed: min(var(--entry-inset) - 3px, var(--action-side) - var(--action-inset) - 1px);
+  --history-pad: calc(var(--action-inset) + var(--history-bleed));
+  --history-side: min(var(--action-side), var(--history-pad) + 2px);
+  margin-block: calc(-1 * var(--history-bleed));
+  margin-inline: auto;
+  width: calc(100% - 2 * (var(--action-side) - var(--history-side)));
+  height: calc(100% + 2 * var(--history-bleed));
+  padding: var(--history-pad) var(--history-side);
+}
+.guide-history .guide-action > a {
+  inset-inline: calc(var(--history-side) - var(--action-side));
 }
 .guide-home .guide-action:focus-visible,
 .guide-home .guide-action:focus-within {
@@ -653,8 +671,10 @@ body:has(.guide-cover) {
   font-size: var(--text-data);
   line-height: 1.75;
 }
-.guide-tip {
+.guide-notices {
   grid-column: 1 / -1;
+}
+.guide-tip {
   min-height: 2.75rem;
   padding: 0.625rem 0.25rem 0;
 }
@@ -665,6 +685,12 @@ body:has(.guide-cover) {
   font-size: var(--text-meta);
 }
 .guide-scope {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -672,6 +698,31 @@ body:has(.guide-cover) {
   padding: 0.5rem 0.75rem;
   border-left: 0.375rem solid var(--poster-red);
   background: var(--poster-paper);
+}
+/* A tablet with a sidebar has room below the tip but not beside it.
+   Crowded single columns keep the notice after the privacy footer. */
+@container (31rem <= width < 36rem) {
+  @media (min-height: 45rem) {
+    .guide-notices {
+      position: relative;
+    }
+    .guide-scope {
+      top: 100%;
+    }
+  }
+}
+@container (min-width: 36rem) {
+  .guide-notices {
+    position: relative;
+  }
+  .guide-scope {
+    top: -0.25rem;
+  }
+  @media (max-height: 42rem) {
+    .guide-scope {
+      padding-block: 0;
+    }
+  }
 }
 .guide-tip-text {
   transition:
@@ -715,7 +766,8 @@ body:has(.guide-cover) {
   }
   .guide-entries {
     --entry-gap: clamp(0.875rem, 2.3svh, 1.5rem);
-    padding-block: clamp(0.5rem, 1.6svh, 1.25rem);
+    --entry-inset: clamp(0.5rem, 1.6svh, 1.25rem);
+    padding-block: var(--entry-inset);
   }
   .guide-history::after {
     inset: 0.625rem calc(var(--entry-gap) / -2) 0.625rem auto;
@@ -727,14 +779,6 @@ body:has(.guide-cover) {
   }
   .guide-history {
     grid-row: span 2;
-  }
-  /* Use half the row gutter for the two-row hit area. Equal padding
-     and negative margins keep the date, excerpt and adjacent items fixed. */
-  .guide-history .guide-action {
-    --history-bleed: min(0.8svh, 0.5rem, max(0px, 2.5cqi - 0.75rem));
-    margin-block: calc(-1 * var(--history-bleed));
-    height: calc(100% + 2 * var(--history-bleed));
-    padding-block: calc(var(--action-inset) + var(--history-bleed));
   }
   .guide-entries:not(:has(.guide-history)) .guide-setting::after {
     display: none;

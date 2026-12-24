@@ -707,10 +707,12 @@ try {
           const root=getComputedStyle(el)
           const styled=[...el.querySelectorAll('.record-annotation,.person-link')].map(child=>{
             const style=getComputedStyle(child)
-            return [style.display,style.backgroundImage,style.translate,style.scale]
+            // The link may paint its two underline layers only at the bottom.
+            const paint=child.matches('.person-link') ? style.backgroundPositionY.split(', ').every(y=>y==='100%') : style.backgroundImage
+            return [style.display,paint,style.translate,style.scale]
           })
           return [root.textDecorationLine,root.backgroundImage,...styled]
-        }),['line-through','none',['inline','none','none','none'],['inline','none','none','none']])
+        }),['line-through','none',['inline','none','none','none'],['inline',true,'none','none']])
       }
       await assertNativeLine()
       await marked.hover()

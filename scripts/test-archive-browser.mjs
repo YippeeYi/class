@@ -35,7 +35,7 @@ try {
     let checks=0
     let videoRanges=0
     let pendingVerification
-    let pendingOrdinaryVersion
+    let fullVersion='2'
     let testDatePrecision=false
     let noContinuation=false
     let expanded=false
@@ -55,16 +55,12 @@ try {
         if(key==='refresh_invite_access') return send(valid)
         if(key==='has_class_record_admin_access') { checks++; return send(valid&&adminRole) }
         if(key==='get_class_data_version') {
-          if(pendingOrdinaryVersion) {
-            pendingOrdinaryVersion.started.resolve()
-            await pendingOrdinaryVersion.release.promise
-          }
           return send(expanded?'5':noContinuation?'4':testDatePrecision?'3':'1')
         }
         if(key==='get_class_full_version') {
           fullChecks++
           if (pendingVerification) await pendingVerification.promise
-          return send(valid&&adminRole?'2':null).catch(error=>{
+          return send(valid&&adminRole?fullVersion:null).catch(error=>{
             if (!req.failure()) throw error
           })
         }
@@ -164,14 +160,27 @@ try {
       }
       const enter=async()=>{
         await go('guide')
-        await page.locator('.guide-body').waitFor()
+        await page.locator('.guide-history').waitFor()
+        const controls = () => page.locator('.guide-volume,.guide-action,.guide-tip,.guide-privacy').evaluateAll(nodes =>
+          nodes.map(node => {
+            const {x,y,width,height}=node.getBoundingClientRect()
+            return [x,y+scrollY,width,height]
+          }))
+        const before=await controls()
         const verified=page.waitForResponse(r=>r.url().endsWith('/rpc/has_class_record_admin_access'))
         await page.keyboard.type('qibax'+seq.toUpperCase())
         await verified
         if(admin) {
           await page.getByText('已进入隐藏模式',{exact:true}).waitFor()
           await fits()
-          assert.ok(await page.locator('.guide-scope').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+          assert.deepEqual(await controls(),before,'scope must not displace existing guide controls')
+          assert.ok(await page.locator('.guide-scope').evaluate(el=>{
+            const r=el.getBoundingClientRect()
+            return r.left>=0 && r.right<=innerWidth && [...document.querySelectorAll('.guide-volume,.guide-action,.guide-tip [data-guide-info] > div,.guide-privacy')].every(node=>{
+              const b=node.getBoundingClientRect()
+              return b.right<=r.left || b.bottom<=r.top || b.top>=r.bottom
+            })
+          }))
         } else assert.equal(await page.locator('.guide-scope').count(),0)
         await go('records')
       }
@@ -203,6 +212,12 @@ try {
           assert.match(position.cache,/private, no-store/)
           assert.ok(position.target>0 && Math.abs(position.target-position.actual)<0.2)
           assert.ok(videoRanges>0)
+          const handle=await video.elementHandle()
+          const src=await video.evaluate(el=>el.currentSrc)
+          const renewed=page.waitForResponse(r=>r.url().endsWith('/rpc/get_class_full_version'))
+          await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+          await renewed
+          assert.ok(await handle.evaluate((el,{src,time})=>el.isConnected && el.currentSrc===src && Math.abs(el.currentTime-time)<0.2,{src,time:position.actual}))
         }
         await go('guide')
         await button('退出').click()
@@ -310,50 +325,67 @@ try {
         await page.getByLabel('排序方式',{exact:true}).waitFor()
         await page.evaluate(() => { location.hash='quote-fixture-hidden' })
         await page.locator('#quote-fixture-hidden').getByText('隐藏名言夹具',{exact:true}).waitFor()
+        const verifyPath=r=>r.url().endsWith('/rpc/get_class_full_version')
+        pendingVerification=Promise.withResolvers()
+        const restoring=page.waitForRequest(verifyPath)
         await page.goto(origin+'records')
-        await count(2)
+        await restoring
+        assert.equal(await page.locator('main .record-surface').count(),0,'cold restore must wait for permission')
+        pendingVerification.resolve()
+        pendingVerification=undefined
+        await count(4)
         assert.equal(await page.evaluate(async url => (await fetch(url)).ok,protectedPath),false)
         assert.equal(await page.evaluate(()=>[...Object.values(sessionStorage),...Object.values(localStorage)].some(v=>v.includes('受限续篇夹具'))),false)
-        await enter()
+        const previous=await record(3).elementHandle()
+        fullVersion='3'
+        await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+        await previous.waitForElementState('hidden')
         await count(4)
-        pendingVerification = Promise.withResolvers()
-        const verification = page.waitForRequest(r=>r.url().endsWith('/rpc/get_class_full_version'))
+        // A frozen tab may resume after the hard deadline before timers execute.
+        pendingVerification=Promise.withResolvers()
+        const expired=page.waitForRequest(verifyPath)
+        await page.clock.setFixedTime(new Date(Date.now()+61_000))
+        await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
+        await expired
+        await record(3).waitFor({state:'detached'})
+        assert.equal(await page.locator('main .record-surface').count(),0)
+        pendingVerification.resolve()
+        pendingVerification=undefined
+        await count(4)
+        const granted=await record(3).elementHandle()
+        await page.waitForTimeout(300)
+        pendingVerification=Promise.withResolvers()
+        const verification=page.waitForRequest(verifyPath)
+        const timeout=page.waitForEvent('requestfailed',{predicate:verifyPath,timeout:8000})
         await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
         await verification
-        await count(2)
-        assert.equal(await page.getByText('受限续篇夹具',{exact:true}).count(),0)
-        await page.waitForEvent('requestfailed',{predicate:r=>r.url().endsWith('/rpc/get_class_full_version'),timeout:8000})
+        assert.ok(await granted.evaluate(el=>el.isConnected),'slow check keeps a valid grant mounted')
+        await timeout
         pendingVerification.resolve()
         pendingVerification=undefined
         await count(2)
-        adminRole=true
+        assert.equal(await page.getByText('受限续篇夹具',{exact:true}).count(),0)
         await enter()
         await count(4)
         if(width===1280) {
-          // Let the recheck deny full access while the ordinary reader is still loading.
-          pendingVerification=Promise.withResolvers()
-          pendingOrdinaryVersion={started:Promise.withResolvers(),release:Promise.withResolvers()}
-          const ordinaryRequest=page.waitForRequest(request=>request.url().endsWith('/rpc/get_class_data_version'))
-          await page.evaluate(()=>{
-            window.fixtureAccessClears=0
-            window.addEventListener('classrecordcacheclearing',()=>window.fixtureAccessClears++)
-            window.dispatchEvent(new Event('focus'))
+          const other=await ctx.newPage()
+          await other.goto(origin+'guide')
+          await other.evaluate(()=>{
+            const grant=JSON.parse(localStorage.getItem('classRecord:inviteAccess'))
+            localStorage.setItem('classRecord:inviteAccess',JSON.stringify({...grant,token:'test-replacement'}))
           })
-          try {
-            await ordinaryRequest
-            await pendingOrdinaryVersion.started.promise
-            adminRole=false
-            pendingVerification.resolve()
-            await page.waitForFunction(()=>window.fixtureAccessClears>=2)
-          } finally {
-            pendingVerification.resolve()
-            pendingVerification=undefined
-            pendingOrdinaryVersion.release.resolve()
-            pendingOrdinaryVersion=undefined
-          }
+          await count(2)
+          assert.equal(await page.evaluate(()=>sessionStorage.getItem('classRecord:fullRequested')),null)
+          await other.close()
+          await enter()
+          await count(4)
+          adminRole=false
+          await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
           await count(2)
           assert.equal(await page.getByText('记录加载失败',{exact:true}).count(),0)
           assert.equal(await page.getByText('受限续篇夹具',{exact:true}).count(),0)
+          await page.reload()
+          await count(2)
         }
         valid=false
         await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))

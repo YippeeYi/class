@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 import {
@@ -12,6 +13,7 @@ import {
   getStoredAccessToken,
   LAST_VISIT_KEY,
   REDIRECT_KEY,
+  rememberFullMode,
 } from '@/features/auth/auth-storage'
 import { pendingPageReturn } from '@/lib/history-traversal'
 import { clearAllSiteState } from '@/services/site-cache'
@@ -104,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>('loading')
   const [token, setToken] = useState('')
 
+  const validating = useRef(false)
   const [validationRevision, setValidationRevision] = useState(0)
 
   const clearAccess = useCallback(async () => {
@@ -114,8 +117,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const revalidate = () => setValidationRevision((value) => value + 1)
+    let lastCheck = -Infinity
     const visible = () => {
-      if (document.visibilityState === 'visible') revalidate()
+      if (document.visibilityState !== 'visible') return
+      const candidate = readCandidate().candidate
+      if (token && candidate?.token !== token) {
+        rememberFullMode(false)
+        setState('loading')
+      } else if (validating.current || performance.now() - lastCheck < 250) return
+      lastCheck = performance.now()
+      revalidate()
     }
     const storage = (event: StorageEvent) => {
       if (event.key === ACCESS_KEY || event.key === null) {
@@ -137,26 +148,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             /* Invalid storage still requires the existing validation path. */
           }
         }
+        rememberFullMode(false)
         setState('loading')
         revalidate()
       }
     }
     const restore = (event: PageTransitionEvent) => {
-      if (!event.persisted) return
-      // A restored document may have missed a storage event while frozen.
-      // Keep the current reader mounted only for the same unexpired grant.
-      const candidate = readCandidate().candidate
-      if (!candidate || candidate.token !== token) setState('loading')
-      revalidate()
+      if (event.persisted) visible()
     }
     const timer = window.setInterval(visible, 60_000)
     window.addEventListener('pageshow', restore)
     window.addEventListener('storage', storage)
+    window.addEventListener('online', revalidate)
     document.addEventListener('visibilitychange', visible)
     return () => {
       window.clearInterval(timer)
       window.removeEventListener('pageshow', restore)
       window.removeEventListener('storage', storage)
+      window.removeEventListener('online', revalidate)
       document.removeEventListener('visibilitychange', visible)
     }
   }, [token])
@@ -175,16 +184,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
     const validate = async () => {
+      validating.current = true
       try {
         if (pendingPageReturn) {
           await pendingPageReturn
           if (!active || getStoredAccessToken() !== candidate.token) return
         }
-        const { data, error } = await getSupabase(candidate.token).rpc('refresh_invite_access', {
-          input_token: candidate.token,
-        })
+        const { data, error, status } = await getSupabase(candidate.token).rpc(
+          'refresh_invite_access',
+          {
+            input_token: candidate.token,
+          },
+        )
         if (!active || getStoredAccessToken() !== candidate.token) return
         if (error) {
+          // A brief transport outage cannot authenticate a cold start.
+          if (status === 0 && Date.now() - Date.parse(candidate.lastServerValidatedAt) < 60_000) {
+            setState((current) => (current === 'authenticated' ? current : 'error'))
+            return
+          }
           setState('error')
           return
         }
@@ -197,11 +215,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setState('authenticated')
       } catch {
         if (active && getStoredAccessToken() === candidate.token) setState('error')
+      } finally {
+        if (active) validating.current = false
       }
     }
     void validate()
     return () => {
       active = false
+      validating.current = false
     }
   }, [clearAccess, validationRevision])
 
@@ -216,6 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!result || typeof result !== 'object' || !result.ok || !result.accessToken) {
         return { ok: false, message: '邀请码无效或已不可使用，请检查后重试。' }
       }
+      rememberFullMode(false)
       persistAccess(result.accessToken)
       clearSupabaseClients()
       setToken(result.accessToken)

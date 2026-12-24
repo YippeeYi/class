@@ -1594,6 +1594,8 @@ try {
 
   const legacyAppearance = JSON.stringify({ background: 'cloud', theme: 'pine' })
   await page.evaluate(value => localStorage.setItem('classRecord:appearance:v1', value), legacyAppearance)
+  // The next fixture uses the ordinary cached entry dated today.
+  await page.evaluate(() => sessionStorage.removeItem('classRecord:fullRequested'))
   await page.reload({ waitUntil: 'networkidle' })
   await waitForMarkupLayoutReady(page, { pageErrors, consoleProblems })
   assert.equal(await page.evaluate(() => localStorage.getItem('classRecord:appearance:v1')), legacyAppearance)
@@ -1914,8 +1916,11 @@ try {
     const style = getComputedStyle(element)
     return { background: style.backgroundColor, border: style.borderColor, color: style.color, transform: `${style.translate} ${style.scale}` }
   }
-  for (const width of [320, 390, 768, 1024, 1280, 1920]) {
-    await page.setViewportSize({ width, height: 1000 })
+  for (const [width,height] of [
+    [320,568],[375,812],[390,844],[568,320],[688,812],[767,812],[768,900],[769,900],
+    [844,390],[1024,600],[1024,900],[1280,520],[1440,900],[1920,1000],
+  ]) {
+    await page.setViewportSize({ width, height })
     await page.mouse.move(0, 0)
     await page.evaluate(() => document.activeElement?.blur())
     await page.waitForTimeout(300)
@@ -1947,9 +1952,15 @@ try {
       const heading = button.querySelector('.guide-action-heading').getBoundingClientRect()
       const row = button.closest('.guide-entries').getBoundingClientRect()
       return {top: heading.top-frame.top, left: heading.left-frame.left,
-        fits: frame.top >= row.top && frame.bottom <= row.bottom}
+        right: frame.right-heading.right,
+        fits: frame.top >= row.top && frame.bottom <= row.bottom &&
+          ![...button.closest('.guide-entries').querySelectorAll('.guide-setting,.guide-random')].some(el=>{
+            const r=el.getBoundingClientRect()
+            return frame.right>r.left && frame.bottom>r.top
+          })}
     })
-    assert.ok(inset.fits && inset.top >= inset.left * 0.6, JSON.stringify({width,inset}))
+    assert.ok(inset.fits && Math.abs(inset.top-inset.left)<=2.1 && Math.abs(inset.right-inset.left)<0.1,
+      JSON.stringify({width,height,inset}))
     if (width === 390 || width === 1920) await guide.screenshot({ path: `/tmp/class-guide-${width}.png` })
   }
   for (const control of await guide.locator('[data-guide-panel]').all()) {
@@ -1980,7 +1991,7 @@ try {
   assert.equal(await guide.evaluate(e => e.scrollWidth <= e.clientWidth + 1), true)
   await excerpt.evaluate((e, text) => { e.textContent = text }, originalText)
   await page.setViewportSize({ width: 1280, height: 1000 })
-  console.log('Guide passed: four content roles, fixed paper, six widths, reading order, hover/press/focus and long text.')
+  console.log('Guide passed: four content roles, fixed paper, portrait and landscape, reading order, hover/press/focus and long text.')
   if (process.env.CLASS_RECORD_LAYOUT_SCREENSHOT) {
     await page.screenshot({ path: process.env.CLASS_RECORD_LAYOUT_SCREENSHOT, fullPage: true })
   }
@@ -2066,7 +2077,7 @@ try {
       redFormula: color(red?.querySelector('.katex')),
       underline: under && getComputedStyle(under).textDecorationLine,
       underlineFormulaBorder: underFormula && getComputedStyle(underFormula).borderBottomStyle,
-      linkFormulaBorder: getComputedStyle(element.querySelector('.person-link .record-latex')).borderBottomStyle,
+      linkFormulaBorder: getComputedStyle(element.querySelector('.person-link .record-latex')).borderBottomWidth,
       blockDisplays: blocks.map(block => getComputedStyle(block).display),
       blockParents: blocks.every(block => block.closest('.record-markup-block') !== null),
       formulaErrors: element.querySelectorAll('.record-latex-error').length,
@@ -2080,9 +2091,9 @@ try {
   assert.notDeepEqual(nestedFormulaState.redLink, nestedFormulaState.plainFormulaColor, 'red decoration must change the formula color')
   assert.deepEqual(nestedFormulaState.redLink, nestedFormulaState.redWrapper)
   assert.deepEqual(nestedFormulaState.redLink, nestedFormulaState.redFormula, 'red and link effects must compose without recoloring KaTeX internally')
-  assert.match(nestedFormulaState.underline, /underline/)
-  assert.equal(nestedFormulaState.underlineFormulaBorder, 'solid')
-  assert.equal(nestedFormulaState.linkFormulaBorder, 'dotted')
+  assert.equal(nestedFormulaState.underline, 'none', 'the parent link paints the shared decoration')
+  assert.equal(nestedFormulaState.underlineFormulaBorder, 'none', 'a nested underline must not double the link line')
+  assert.equal(nestedFormulaState.linkFormulaBorder, '0px')
   assert.equal(nestedFormulaState.blockMarkup.length, 3)
   assert.ok(nestedFormulaState.blockMarkup.every(markup => markup === nestedFormulaState.blockMarkup[0]), 'decorated block formulas must preserve KaTeX output')
   assert.deepEqual(nestedFormulaState.blockDisplays, ['block', 'block', 'block'])
@@ -2092,19 +2103,70 @@ try {
   assert.equal(await nestedFormula.locator('.material-link').getAttribute('href'), '/materials?id=m1')
   const formulaPersonLink = nestedFormula.locator('.person-link').first()
   assert.equal(await formulaPersonLink.getAttribute('href'), '/person?id=p01')
-  const linkDecoration = () => formulaPersonLink.evaluate(link => {
-    const formula = link.querySelector('.record-latex')
-    const { width, height } = formula.getBoundingClientRect()
-    return [getComputedStyle(link).textDecorationStyle, getComputedStyle(formula).borderBottomStyle, width, height]
+  const emphasis = el => Number(getComputedStyle(el).getPropertyValue('--link-emphasis'))
+  const transition = async (link, end) => {
+    const frames = await link.evaluate(el => {
+      const read = () => Number(getComputedStyle(el).getPropertyValue('--link-emphasis'))
+      read()
+      const animation = el.getAnimations().find(a=>a.transitionProperty==='--link-emphasis')
+      if (!animation) return null
+      animation.pause()
+      const {duration,easing} = animation.effect.getTiming()
+      animation.currentTime = duration/2
+      const mid = read()
+      const layers = getComputedStyle(el).backgroundImage
+      animation.finish()
+      return {mid,layers,duration,easing,final:read()}
+    })
+    assert.ok(frames && frames.mid>0 && frames.mid<1,JSON.stringify(frames))
+    assert.match(frames.layers,/linear-gradient.*radial-gradient/)
+    assert.equal(frames.duration,160)
+    assert.equal(frames.easing,'cubic-bezier(0.2, 0, 0, 1)')
+    assert.equal(frames.final,end)
+  }
+  const formulaSize = () => formulaPersonLink.locator('.record-latex').evaluate(el=>{
+    const {width,height}=el.getBoundingClientRect()
+    return [width,height]
   })
-  const [, , ...size] = await linkDecoration()
+  const size = await formulaSize()
   await formulaPersonLink.locator('.katex-html .mfrac').hover()
-  assert.deepEqual(await linkDecoration(), ['solid', 'solid', ...size])
-  await page.mouse.move(0, 0)
-  assert.deepEqual(await linkDecoration(), ['dotted', 'dotted', ...size])
+  await transition(formulaPersonLink,1)
+  assert.deepEqual(await formulaSize(),size)
+  await page.mouse.move(0,0)
+  await transition(formulaPersonLink,0)
+  const links=page.locator('[data-case="link-lines"] .person-link')
+  assert.equal(await links.count(),3)
+  assert.ok(await links.last().evaluate(el=>el.getClientRects().length>1))
+  const mixed=links.first()
+  const boxes=()=>mixed.evaluate(el=>[...el.querySelectorAll('.record-latex')].map(f=>{
+    const {x,y,width,height}=f.getBoundingClientRect()
+    return [x,y+scrollY,width,height]
+  }))
+  const before=await boxes()
+  for (let i=0;i<3;i++) {
+    await mixed.locator('.katex').first().hover()
+    await page.mouse.move(0,0)
+  }
+  await page.waitForTimeout(200)
+  assert.equal(await mixed.evaluate(emphasis),0)
+  await mixed.hover()
+  await transition(mixed,1)
+  assert.equal(await links.nth(1).evaluate(emphasis),0)
+  assert.deepEqual(await boxes(),before)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  for(const link of [links.nth(1),page.locator('[data-case="formula-internal"] .katex-html .person-link').first()]){
+    await link.hover()
+    assert.equal(await link.evaluate(emphasis),1)
+    assert.equal(await link.evaluate(el=>el.getAnimations().length),0)
+    await page.mouse.move(0,0)
+    assert.equal(await link.evaluate(emphasis),0)
+  }
+  await page.emulateMedia({reducedMotion:'no-preference'})
   await page.keyboard.press('Tab')
   await formulaPersonLink.focus()
-  assert.deepEqual(await linkDecoration(), ['solid', 'solid', ...size])
+  assert.ok(await formulaPersonLink.evaluate(el=>el.matches(':focus-visible')))
+  await transition(formulaPersonLink,1)
+  assert.deepEqual(await formulaSize(),size)
   await formulaPersonLink.click()
   await page.waitForFunction(() => window.__memoryLocation === '/person?id=p01')
   await page.evaluate(() => window.__memoryNavigate('/'))
@@ -2490,6 +2552,42 @@ try {
     })
     await densityPage.goto(harnessUrl, { waitUntil: 'domcontentloaded' })
     await waitForMarkupLayoutReady(densityPage)
+    if(deviceScaleFactor===2) {
+      const link=densityPage.locator('[data-case="link-lines"] .person-link').first()
+      await link.locator('.katex').last().waitFor()
+      await densityPage.evaluate(()=>document.fonts.ready)
+      await link.hover()
+      const png=await link.screenshot({animations:'disabled'})
+      const lines=await link.evaluate(async (el,base64)=>{
+        const image=new Image()
+        image.src='data:image/png;base64,'+base64
+        await image.decode()
+        const canvas=document.createElement('canvas')
+        canvas.width=image.width
+        canvas.height=image.height
+        const ctx=canvas.getContext('2d')
+        ctx.drawImage(image,0,0)
+        const box=el.getBoundingClientRect()
+        const formula=el.querySelector('.record-latex').getBoundingClientRect()
+        const scale=image.width/box.width
+        return [[box.left,formula.left],[formula.left,formula.right]].map(([start,end])=>{
+          const w=Math.floor((end-start)*scale)-4
+          const pixels=ctx.getImageData(Math.round((start-box.left)*scale)+2,0,w,image.height).data
+          const rows=[]
+          for(let y=0;y<image.height;y++) {
+            let ink=0
+            for(let x=0;x<w;x++){
+              const k=(y*w+x)*4
+              if(pixels[k+2]-pixels[k]>65) ink++
+            }
+            if(ink>w*0.85) rows.push(y)
+          }
+          return rows
+        })
+      },png.toString('base64'))
+      assert.deepEqual(lines[0],lines[1],'text and formula must share the same painted rows')
+      assert.equal(lines[0].length,4,'2px rule at 2× density')
+    }
     const densityQuizEdges = await densityPage
       .locator('[data-quiz-theme-fixture]')
       .evaluateAll((cards) =>

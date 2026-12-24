@@ -287,7 +287,6 @@ export function HomePage({
   }, [coverOpen, fullRequested, changeScope])
 
   useEffect(() => {
-    if (full) return
     let switchTimer: number | undefined
     const timer = window.setInterval(() => {
       if (switchTimer !== undefined) return
@@ -310,7 +309,7 @@ export function HomePage({
       window.clearInterval(timer)
       window.clearTimeout(switchTimer)
     }
-  }, [full])
+  }, [])
 
   const archiveData = resource.data
   const edition = useMemo(() => {
@@ -379,22 +378,6 @@ export function HomePage({
         <div className="guide-body" ref={contentRef} tabIndex={-1}>
           <h1 className="sr-only">编日史</h1>
           <div className="guide-content">
-            {full && (
-              <aside className="guide-tip guide-scope">
-                <div role="status">
-                  <GuideInfo icon={Eye} title="已进入隐藏模式">
-                    刷新页面或点击退出即可恢复普通模式。
-                  </GuideInfo>
-                </div>
-                <Button
-                  variant="outline"
-                  className="min-h-10 shrink-0"
-                  onClick={() => changeScope(false)}
-                >
-                  退出
-                </Button>
-              </aside>
-            )}
             {resource.error && (
               <div className="col-span-full">
                 <ErrorState
@@ -509,7 +492,7 @@ export function HomePage({
                 </span>
               </Item>
             </div>
-            {!full && (
+            <div className="guide-notices">
               <aside className="guide-tip">
                 <GuideInfo icon={Lightbulb} title="小提示">
                   <span
@@ -521,7 +504,23 @@ export function HomePage({
                   </span>
                 </GuideInfo>
               </aside>
-            )}
+              {full && (
+                <aside className="guide-scope">
+                  <div role="status">
+                    <GuideInfo icon={Eye} title="已进入隐藏模式">
+                      点击退出即可恢复普通模式。
+                    </GuideInfo>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="min-h-10 shrink-0"
+                    onClick={() => changeScope(false)}
+                  >
+                    退出
+                  </Button>
+                </aside>
+              )}
+            </div>
           </div>
           <footer className="guide-privacy" data-guide-info>
             <h2 id="guide-privacy-title">

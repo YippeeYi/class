@@ -176,8 +176,9 @@ async function assertReaderStability() {
       dispatchEvent(new Event('focus'))
     })
     await verify.started
-    await reader.waitForFunction(() => document.querySelectorAll('main .record-surface').length === 17)
-    assert.equal(await fullEntry.count(),0,'restricted records must leave the DOM during the recheck')
+    await reader.waitForTimeout(320)
+    assert.ok(await entry.evaluate(el => el.isConnected && el.getClientRects().length > 0))
+    assert.equal(await reader.locator('main .record-surface').count(),19)
   } finally {
     verify.release()
   }
@@ -212,10 +213,10 @@ async function assertReaderStability() {
     if (!hidden) dispatchEvent(new Event('focus'))
   },hidden)
   await changeVisibility(true)
-  await fullEntry.waitFor({state:'detached'})
-  await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===17)
-  await reader.evaluate(()=>{window.readerReloads=0})
+  assert.ok(await entry.evaluate(el => el.isConnected))
+  const checked = reader.waitForResponse(r => r.url().endsWith('/rpc/get_class_full_version'))
   await changeVisibility(false)
+  await checked
   await fullEntry.waitFor()
   assert.equal(await reader.evaluate(()=>window.readerReloads),0,'return must not insert a second loading screen')
   await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)
@@ -224,7 +225,7 @@ async function assertReaderStability() {
   await input.fill('相册')
   await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===1)
   await changeVisibility(true)
-  await fullEntry.waitFor({state:'detached'})
+  assert.ok(await entry.evaluate(el => el.isConnected))
   await changeVisibility(false)
   await fullEntry.waitFor()
   assert.equal(await input.inputValue(),'相册')
@@ -232,20 +233,25 @@ async function assertReaderStability() {
   await input.fill('')
   await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===19)
   await reader.evaluate(y=>scrollTo(0,y),originalY)
+  await reader.waitForTimeout(300)
+  const checksBeforeBurst = resumeChecks
   const interrupted = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
   try {
     await changeVisibility(true)
-    await fullEntry.waitFor({state:'detached'})
+    assert.ok(await entry.evaluate(el => el.isConnected))
     await changeVisibility(false)
     await interrupted.started
-    await changeVisibility(true)
+    for (let i=0; i<5; i++) {
+      await changeVisibility(true)
+      await changeVisibility(false)
+      assert.ok(await entry.evaluate(el => el.isConnected && window.readerReloads === 0))
+    }
   } finally {
     interrupted.release()
   }
-  await changeVisibility(false)
   await fullEntry.waitFor()
   await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)
-  assert.equal(resumeChecks,4,'an interrupted check cannot authorize the next visit')
+  assert.equal(resumeChecks,checksBeforeBurst+1,'rapid returns share the in-flight check')
   assert.equal(rowReads,0)
   await reader.locator('[data-cover-return]:visible').click()
   await reader.locator('.guide-cover').waitFor()
@@ -253,11 +259,12 @@ async function assertReaderStability() {
   await reader.locator('.guide-cover').waitFor({state:'detached'})
   const fullChapter = reader.getByRole('link',{name:'续篇 · 7 条'})
   await fullChapter.waitFor()
+  await reader.waitForTimeout(300)
   const homeCheck = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
   try {
     await reader.evaluate(() => dispatchEvent(new Event('focus')))
     await homeCheck.started
-    await fullChapter.waitFor({state:'detached'})
+    assert.ok(await fullChapter.isVisible())
   } finally {
     homeCheck.release()
   }
@@ -274,9 +281,10 @@ async function assertReaderStability() {
   const question = reader.locator('.quiz-question-card')
   const answer = await question.innerText()
   await changeVisibility(true)
-  await feedback.waitFor({state:'detached'})
+  const answered = await feedback.elementHandle()
   await changeVisibility(false)
-  await feedback.waitFor()
+  await reader.waitForTimeout(300)
+  assert.ok(await answered.evaluate(el => el.isConnected))
   assert.equal(await question.innerText(),answer,'return to the same answered question')
   await reader.close()
 }
@@ -667,6 +675,12 @@ try {
         assert.equal(requests.filter(path => path.endsWith('/get_class_credit_attachments')).length,1)
         await page.locator('a[href$="/records"]').last().click()
         await count(19)
+        await page.reload()
+        await count(19)
+        await page.locator('a[href$="/guide"]').last().click()
+        await page.getByRole('button',{name:'退出',exact:true}).click()
+        await page.locator('.guide-scope').waitFor({state:'detached'})
+        await page.locator('a[href$="/records"]').last().click()
         await page.reload()
         await count(17)
       }

@@ -163,10 +163,10 @@ try {
         assert.deepEqual(
           await link.evaluate((el) => [
             el.matches(':hover'),
-            getComputedStyle(el).textDecorationStyle,
-            getComputedStyle(el.querySelector('.record-latex')).borderBottomStyle,
+            getComputedStyle(el).getPropertyValue('--link-emphasis'),
+            getComputedStyle(el.querySelector('.record-latex')).borderBottomWidth,
           ]),
-          [true, 'solid', 'solid'],
+          [true, '1', '0px'],
         )
         await snap('math' + width, '.record-surface:has(.person-link .katex) .record-markup', true)
       }

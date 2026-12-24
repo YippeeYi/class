@@ -10,7 +10,12 @@ import {
   useState,
 } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { getStoredAccessToken } from '@/features/auth/auth-storage'
+import { AccessChecking } from '@/features/auth/access-gate'
+import {
+  getStoredAccessToken,
+  rememberFullMode,
+  requestedFullMode,
+} from '@/features/auth/auth-storage'
 import {
   type ReadingSnapshot,
   ReadingSnapshotContext,
@@ -24,6 +29,7 @@ import { getSupabase } from '@/services/supabase'
 import type { Person, Quote, RecordItem } from '@/types/domain'
 
 type ArchiveData = { records: RecordItem[]; people: Person[]; quotes: Quote[] }
+type GuideSeed = { data: ArchiveData; version: string }
 type ReadingPositions = Map<string, { key: string; state: unknown; scrollY: number }[]>
 type ArchiveContextValue = {
   positions: ReadingPositions
@@ -55,8 +61,9 @@ function SessionArchive({ children }: { children: ReactNode }) {
     currentRoute.current = { location, navigate }
   }, [location, navigate])
   const [recordOrder, setRecordOrder] = useState<'ascending' | 'descending'>('descending')
-  const [fullRequested, setFullRequested] = useState(false)
-  const requestedScope = useRef(false)
+  const [token] = useState(getStoredAccessToken)
+  const [fullRequested, setFullRequested] = useState(requestedFullMode)
+  const requestedScope = useRef(fullRequested)
   useEffect(() => {
     const rememberOffset = () => {
       // Some browsers recreate the document on Back. Keep only the ordinary
@@ -72,8 +79,8 @@ function SessionArchive({ children }: { children: ReactNode }) {
     window.addEventListener('pagehide', rememberOffset)
     return () => window.removeEventListener('pagehide', rememberOffset)
   }, [])
-  const [permission, setPermission] = useState<'ordinary' | 'checking' | 'verified'>('ordinary')
-  const full = fullRequested && permission === 'verified'
+  const [fullVersion, setFullVersion] = useState('')
+  const full = fullRequested && Boolean(fullVersion)
   useEffect(
     () => () => {
       window.dispatchEvent(new Event('classrecordcacheclearing'))
@@ -82,20 +89,16 @@ function SessionArchive({ children }: { children: ReactNode }) {
     },
     [],
   )
-  const [fullVersion, setFullVersion] = useState('')
-  // The ordinary projection must never receive a previous full projection.
-  // Replace the entire snapshot on exit, session replacement or a changed grant.
-  const snapshot = useMemo<ReadingSnapshot | null>(
-    () => (fullVersion ? new Map() : null),
-    [fullVersion],
-  )
-  const ordinarySnapshot = useMemo<ReadingSnapshot | null>(
-    () => (fullRequested ? new Map() : null),
-    [fullRequested],
-  )
+  // Only the ordinary guide can seed a mode change. Never copy a full
+  // projection back into the ordinary reader, even on a rejected check.
+  const [ordinaryGuide, setOrdinaryGuide] = useState<GuideSeed>()
+  const guide = ['/', '/guide', '/guide/'].includes(location.pathname)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new grant version invalidates all full reading seeds.
+  const snapshot = useMemo<ReadingSnapshot>(() => new Map(), [fullVersion])
   const [positions] = useState<ReadingPositions>(() => new Map())
   const changeScope = useCallback(
-    (value: boolean) => {
+    (value: boolean, seed?: GuideSeed) => {
+      if (value) setOrdinaryGuide(seed)
       positions.clear()
       setFullVersion('')
       window.dispatchEvent(new Event('classrecordcacheclearing'))
@@ -107,7 +110,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
         navigate({ pathname, search, hash: '' }, { replace: true })
       }
       requestedScope.current = value
-      setPermission(value ? 'checking' : 'ordinary')
+      rememberFullMode(value)
       setFullRequested(value)
     },
     [positions],
@@ -116,87 +119,98 @@ function SessionArchive({ children }: { children: ReactNode }) {
     if (!fullRequested) return
     let active = true
     let request: AbortController | undefined
-    let paused = false
-    const pause = () => {
+    let verifiedVersion = ''
+    let deadline = 0
+    let expiry: number | undefined
+    let lastResume = -Infinity
+    setRecordNavigationScope(true)
+    const suspend = () => {
+      window.clearTimeout(expiry)
       request?.abort()
       request = undefined
-      if (paused) return
-      paused = true
-      // Prepare the ordinary reader while the document is hidden. Never leave
-      // an empty outlet or expose protected nodes while access is rechecked.
-      setPermission('checking')
-      // Revoke live media handles. Only versioned in-memory data can be reused,
-      // and only after the server has verified the same scope again.
+      if (!deadline) return
+      deadline = 0
+      setOrdinaryGuide(undefined)
+      setFullVersion('')
       window.dispatchEvent(new Event('classrecordcacheclearing'))
+      clearDataCache()
     }
-    let verifiedVersion = ''
-    const verify = async (renew = false) => {
-      if (!requestedScope.current || document.visibilityState === 'hidden') return
-      // A renewal started before focus cannot authorize this return.
-      if (!renew && !paused && verifiedVersion) pause()
-      if (request) return
-      const token = getStoredAccessToken()
-      if (!token) {
-        changeScope(false)
-        return
-      }
+    const verify = async (resume = false) => {
+      if (!active || !requestedScope.current) return
+      if (!token || token !== getStoredAccessToken()) return changeScope(false)
+      // Timers can be frozen while the page is in the background.
+      if (deadline && Date.now() >= deadline) suspend()
+      if (document.visibilityState === 'hidden' || request) return
+      if (resume && deadline && performance.now() - lastResume < 250) return
+      if (resume) lastResume = performance.now()
       const controller = new AbortController()
       request = controller
-      const expires = window.setTimeout(() => {
+      const started = Date.now()
+      const timeout = window.setTimeout(() => {
         if (request !== controller) return
         controller.abort()
         if (active && requestedScope.current) changeScope(false)
       }, 5_000)
       try {
-        const { data, error } = await getSupabase(token)
+        const { data, error, status } = await getSupabase(token)
           .rpc('get_class_full_version')
           .abortSignal(controller.signal)
         if (!active || !requestedScope.current || controller.signal.aborted) return
-        if (error || typeof data !== 'string' || token !== getStoredAccessToken()) {
-          changeScope(false)
-          return
-        }
+        if (token !== getStoredAccessToken() || Date.now() - started >= 5_000)
+          return changeScope(false)
+        // A transport failure never extends the last confirmed grant.
+        if (error && status === 0 && Date.now() < deadline) return
+        if (error || typeof data !== 'string' || !data) return changeScope(false)
         if (verifiedVersion && verifiedVersion !== data) {
+          positions.clear()
           window.dispatchEvent(new Event('classrecordcacheclearing'))
           clearDataCache()
         }
-        paused = false
         verifiedVersion = data
         setFullVersion(data)
-        if (!document.hidden) setPermission('verified')
+        window.clearTimeout(expiry)
+        deadline = started + 60_000
+        expiry = window.setTimeout(() => {
+          suspend()
+          void verify()
+        }, deadline - Date.now())
       } catch {
         if (active && requestedScope.current && !controller.signal.aborted) changeScope(false)
       } finally {
-        window.clearTimeout(expires)
+        window.clearTimeout(timeout)
         if (request === controller) request = undefined
       }
     }
-    const visibility = () => {
-      if (document.visibilityState === 'hidden') pause()
-      else void verify()
+    const resume = () => void verify(true)
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) resume()
     }
-    const focus = () => void verify()
-    visibility()
-    // Renew five seconds early. The existing request timeout still closes access
-    // within a minute, without remounting an unchanged reader on every tick.
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') return verify(true)
-    }, 55_000)
-    window.addEventListener('focus', focus)
-    document.addEventListener('visibilitychange', visibility)
+    const online = () => void verify()
+    void verify()
+    const timer = window.setInterval(() => verify(), 55_000)
+    window.addEventListener('focus', resume)
+    window.addEventListener('pageshow', restore)
+    window.addEventListener('pagehide', suspend)
+    window.addEventListener('online', online)
+    document.addEventListener('visibilitychange', resume)
     return () => {
       active = false
       request?.abort()
+      window.clearTimeout(expiry)
       window.clearInterval(timer)
-      window.removeEventListener('focus', focus)
-      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('focus', resume)
+      window.removeEventListener('pageshow', restore)
+      window.removeEventListener('pagehide', suspend)
+      window.removeEventListener('online', online)
+      document.removeEventListener('visibilitychange', resume)
     }
-  }, [fullRequested, changeScope])
+  }, [fullRequested, changeScope, token, positions])
+  if (fullRequested && !full && !(guide && ordinaryGuide)) return <AccessChecking />
   return (
-    <ReadingSnapshotContext value={full ? snapshot : ordinarySnapshot}>
+    <ReadingSnapshotContext value={full ? snapshot : null}>
       <ScopedArchive
-        // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.
-        key={full ? fullVersion : fullRequested ? 'checking' : 'ordinary'}
+        key={full ? `full:${fullVersion}` : 'ordinary'}
+        guideSeed={guide ? ordinaryGuide : undefined}
         positions={positions}
         recordOrder={recordOrder}
         setRecordOrder={setRecordOrder}
@@ -211,6 +225,7 @@ function SessionArchive({ children }: { children: ReactNode }) {
 }
 
 function ScopedArchive({
+  guideSeed,
   children,
   positions,
   full,
@@ -220,18 +235,20 @@ function ScopedArchive({
   changeScope,
 }: {
   children: ReactNode
+  guideSeed?: GuideSeed
   positions: ReadingPositions
   recordOrder: 'ascending' | 'descending'
   setRecordOrder: (order: 'ascending' | 'descending') => void
   full: boolean
   fullRequested: boolean
-  changeScope: (value: boolean) => void
+  changeScope: (value: boolean, seed?: GuideSeed) => void
 }) {
   const version = useDataVersion()
   const [requested, setRequested] = useState(false)
   const [revision, setRevision] = useState(0)
   const { initial, remember } = useReadingSeed<ArchiveData>('archive', version)
   const [data, setData] = useState<ArchiveData | null>(initial)
+  const displayed = data ?? (guideSeed?.version === version ? guideSeed.data : null)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const ensure = useCallback(async () => {
@@ -287,8 +304,8 @@ function ScopedArchive({
   const value = useMemo(
     () => ({
       positions,
-      data,
-      loading: !data,
+      data: displayed,
+      loading: !displayed,
       retrying,
       error,
       ensure,
@@ -297,10 +314,13 @@ function ScopedArchive({
       fullRequested,
       recordOrder,
       setRecordOrder,
-      changeScope,
+      changeScope: (value: boolean) =>
+        changeScope(value, !full && data && !error ? { data, version } : undefined),
     }),
     [
       positions,
+      displayed,
+      version,
       data,
       ensure,
       error,
