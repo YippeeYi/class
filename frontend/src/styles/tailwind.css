@@ -1103,7 +1103,8 @@ body .app-interactive-media:not(:disabled):active {
     font: inherit;
     font-weight: inherit;
     text-decoration-line: underline;
-    text-decoration-style: dotted;
+    --link-decoration: dotted;
+    text-decoration-style: var(--link-decoration);
     text-decoration-thickness: 0.06em;
     text-underline-offset: 0.2em;
   }
@@ -1111,7 +1112,7 @@ body .app-interactive-media:not(:disabled):active {
   .markup-link:focus-visible {
     border-radius: var(--radius-sm);
     background: color-mix(in oklch, var(--primary) 8%, transparent);
-    text-decoration-style: solid;
+    --link-decoration: solid;
     text-decoration-thickness: 0.1em;
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -1121,7 +1122,7 @@ body .app-interactive-media:not(:disabled):active {
   @media (hover: hover) and (pointer: fine) {
     .markup-link:hover {
       background: transparent;
-      text-decoration-style: solid;
+      --link-decoration: solid;
       text-decoration-thickness: 0.1em;
     }
   }
@@ -1521,7 +1522,7 @@ body .app-interactive-media:not(:disabled):active {
 }
 
 .markup-link .record-latex {
-  border-bottom: 0.06em dotted currentColor;
+  border-bottom: 0.06em var(--link-decoration, dotted) currentColor;
 }
 
 .record-underline .record-latex {
