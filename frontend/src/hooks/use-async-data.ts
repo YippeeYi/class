@@ -1,20 +1,47 @@
-import { type DependencyList, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  type DependencyList,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useDataVersion } from '@/hooks/use-data-version'
 
 type AsyncState<T> = { data: T | null; error: Error | null; loading: boolean; refreshing: boolean }
 
+// Each projection has its own session-local snapshot. No credentials, media handles or persisted copies.
+type ReadingKey = 'archive' | 'stream' | 'written' | 'supplements' | 'materials'
+export type ReadingSnapshot = Map<ReadingKey, { version: string; data: unknown }>
+export const ReadingSnapshotContext = createContext<ReadingSnapshot | null>(null)
+
+export function useReadingSeed<T>(key: ReadingKey | undefined, version: string) {
+  const snapshot = use(ReadingSnapshotContext)
+  const entry = key ? snapshot?.get(key) : undefined
+  const [initial] = useState(() => (entry?.version === version ? (entry.data as T) : null))
+  const remember = useCallback(
+    (data: T) => {
+      if (key && data != null) snapshot?.set(key, { version, data })
+    },
+    [key, snapshot, version],
+  )
+  return { initial, remember }
+}
+
 export function useAsyncData<T>(
   loader: () => Promise<T>,
   dependencies: DependencyList = [],
-  { business = true }: { business?: boolean } = {},
+  { business = true, readingKey }: { business?: boolean; readingKey?: ReadingKey } = {},
 ) {
   const version = useDataVersion(business)
+  const { initial, remember } = useReadingSeed<T>(readingKey, version)
   const [revision, setRevision] = useState(0)
   const identity = useRef<DependencyList>(dependencies)
   const [state, setState] = useState<AsyncState<T>>({
-    data: null,
+    data: initial,
     error: null,
-    loading: true,
+    loading: initial === null,
     refreshing: false,
   })
 
@@ -36,7 +63,9 @@ export function useAsyncData<T>(
       Promise.resolve()
         .then(() => (active ? loader() : null))
         .then((data) => {
-          if (active) setState({ data, error: null, loading: false, refreshing: false })
+          if (!active) return
+          if (data !== null) remember(data)
+          setState({ data, error: null, loading: false, refreshing: false })
         })
         .catch((error: unknown) => {
           if (!active) return
@@ -55,7 +84,7 @@ export function useAsyncData<T>(
       active = false
       clearTimeout(timer)
     }
-  }, [...dependencies, revision, version])
+  }, [...dependencies, revision, version, remember])
 
   const retry = useCallback(() => setRevision((value) => value + 1), [])
   return { ...state, retry }

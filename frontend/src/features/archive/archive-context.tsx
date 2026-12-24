@@ -11,6 +11,11 @@ import {
 } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
+import {
+  type ReadingSnapshot,
+  ReadingSnapshotContext,
+  useReadingSeed,
+} from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { setRecordNavigationScope } from '@/lib/record-navigation'
 import { clampWindowScrollTop } from '@/lib/viewport-scroll'
@@ -78,10 +83,21 @@ function SessionArchive({ children }: { children: ReactNode }) {
     [],
   )
   const [fullVersion, setFullVersion] = useState('')
+  // The ordinary projection must never receive a previous full projection.
+  // Replace the entire snapshot on exit, session replacement or a changed grant.
+  const snapshot = useMemo<ReadingSnapshot | null>(
+    () => (fullVersion ? new Map() : null),
+    [fullVersion],
+  )
+  const ordinarySnapshot = useMemo<ReadingSnapshot | null>(
+    () => (fullRequested ? new Map() : null),
+    [fullRequested],
+  )
   const [positions] = useState<ReadingPositions>(() => new Map())
   const changeScope = useCallback(
     (value: boolean) => {
       positions.clear()
+      setFullVersion('')
       window.dispatchEvent(new Event('classrecordcacheclearing'))
       clearDataCache()
       setRecordNavigationScope(value)
@@ -116,10 +132,8 @@ function SessionArchive({ children }: { children: ReactNode }) {
     let verifiedVersion = ''
     const verify = async (renew = false) => {
       if (!requestedScope.current || document.visibilityState === 'hidden') return
-      if (!renew && !paused && verifiedVersion) {
-        setPermission('checking')
-        window.dispatchEvent(new Event('classrecordcacheclearing'))
-      }
+      // A renewal started before focus cannot authorize this return.
+      if (!renew && !paused && verifiedVersion) pause()
       if (request) return
       const token = getStoredAccessToken()
       if (!token) {
@@ -179,18 +193,20 @@ function SessionArchive({ children }: { children: ReactNode }) {
     }
   }, [fullRequested, changeScope])
   return (
-    <ScopedArchive
-      // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.
-      key={full ? fullVersion : fullRequested ? 'checking' : 'ordinary'}
-      positions={positions}
-      recordOrder={recordOrder}
-      setRecordOrder={setRecordOrder}
-      full={full}
-      fullRequested={fullRequested}
-      changeScope={changeScope}
-    >
-      {children}
-    </ScopedArchive>
+    <ReadingSnapshotContext value={full ? snapshot : ordinarySnapshot}>
+      <ScopedArchive
+        // A rejected recheck clears in-flight loads. Remount the ordinary reader after that clear.
+        key={full ? fullVersion : fullRequested ? 'checking' : 'ordinary'}
+        positions={positions}
+        recordOrder={recordOrder}
+        setRecordOrder={setRecordOrder}
+        full={full}
+        fullRequested={fullRequested}
+        changeScope={changeScope}
+      >
+        {children}
+      </ScopedArchive>
+    </ReadingSnapshotContext>
   )
 }
 
@@ -214,7 +230,8 @@ function ScopedArchive({
   const version = useDataVersion()
   const [requested, setRequested] = useState(false)
   const [revision, setRevision] = useState(0)
-  const [data, setData] = useState<ArchiveData | null>(null)
+  const { initial, remember } = useReadingSeed<ArchiveData>('archive', version)
+  const [data, setData] = useState<ArchiveData | null>(initial)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const ensure = useCallback(async () => {
@@ -252,7 +269,9 @@ function ScopedArchive({
         }
       }
       if (!active) return
-      setData((current) => (failures.length && current ? current : { records, people, quotes }))
+      const next = { records, people, quotes }
+      if (!failures.length) remember(next)
+      setData((current) => (failures.length && current ? current : next))
       setError(failures.length ? new Error(`以下档案数据加载失败：${failures.join('、')}`) : null)
       setRefreshing(false)
       if (failures.length) timer = setTimeout(() => void refresh(), 30_000)
@@ -262,7 +281,7 @@ function ScopedArchive({
       active = false
       clearTimeout(timer)
     }
-  }, [requested, revision, version, full])
+  }, [requested, revision, version, full, remember])
 
   const retrying = refreshing && Boolean(error)
   const value = useMemo(
@@ -362,6 +381,8 @@ export function useReadingPosition<T>(
     const previous = content.style.minHeight
     content.style.minHeight = `calc(100dvh - 4rem + ${top}px)`
     content.dataset.readingCheck = ''
+    // Removing a focused field can reset WebKit's viewport even on a warm return.
+    if (window.scrollY !== top) window.scrollTo({ top, behavior: 'instant' })
     return () => {
       content.style.minHeight = previous
       delete content.dataset.readingCheck

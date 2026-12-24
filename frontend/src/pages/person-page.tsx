@@ -137,6 +137,7 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
       ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
     ],
     [resource.full],
+    { readingKey: 'supplements' },
   )
   const person = resource.data?.people.find((item) => item.id === id || item.archiveId === id)
   const personKey = person?.id || id

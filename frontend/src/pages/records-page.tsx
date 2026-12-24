@@ -261,7 +261,9 @@ function RecordRegister({
 export function RecordsPage() {
   const { hideProfanity } = useContentPreferences()
   const { full: hidden, fullRequested, recordOrder, setRecordOrder } = useArchiveSnapshot()
-  const recordsResource = useAsyncData(() => loadRecordStreamData(hidden), [hidden])
+  const recordsResource = useAsyncData(() => loadRecordStreamData(hidden), [hidden], {
+    readingKey: 'stream',
+  })
   const location = useLocation()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -358,10 +360,14 @@ export function RecordsPage() {
     },
     { userOnly: true },
   )
-  const written = useAsyncData(async () => {
-    if (!hidden || view !== 'written') return null
-    return loadWrittenRecordData()
-  }, [hidden, view])
+  const written = useAsyncData(
+    async () => {
+      if (!hidden || view !== 'written') return null
+      return loadWrittenRecordData()
+    },
+    [hidden, view],
+    { readingKey: view === 'written' ? 'written' : undefined },
+  )
 
   useLayoutEffect(() => {
     if (jumpError) jumpAlert.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })

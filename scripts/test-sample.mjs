@@ -197,6 +197,14 @@ async function assertReaderStability() {
     if (url.pathname.endsWith('/rpc/get_class_full_version')) resumeChecks++
   })
   const originalY = await reader.evaluate(()=>scrollY)
+  await reader.evaluate(() => {
+    window.readerReloads = 0
+    new MutationObserver(changes => {
+      for (const change of changes) for (const node of change.addedNodes)
+        if (node.nodeType === 1 && (node.matches('.page-loading') || node.querySelector('.page-loading')))
+          window.readerReloads++
+    }).observe(document.querySelector('#page-content'), {childList:true, subtree:true})
+  })
   const changeVisibility = hidden => reader.evaluate(hidden => {
     if (hidden) Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})
     else delete document.visibilityState
@@ -206,11 +214,24 @@ async function assertReaderStability() {
   await changeVisibility(true)
   await fullEntry.waitFor({state:'detached'})
   await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===17)
+  await reader.evaluate(()=>{window.readerReloads=0})
   await changeVisibility(false)
   await fullEntry.waitFor()
+  assert.equal(await reader.evaluate(()=>window.readerReloads),0,'return must not insert a second loading screen')
   await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)
   assert.equal(rowReads,0,'resuming unchanged scope must not download the archive again')
   assert.equal(resumeChecks,1,'visibility and focus must share a check')
+  await input.fill('相册')
+  await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===1)
+  await changeVisibility(true)
+  await fullEntry.waitFor({state:'detached'})
+  await changeVisibility(false)
+  await fullEntry.waitFor()
+  assert.equal(await input.inputValue(),'相册')
+  assert.equal(await reader.evaluate(()=>window.readerReloads),0,'both warm projections must resume without skeletons')
+  await input.fill('')
+  await reader.waitForFunction(()=>document.querySelectorAll('main .record-surface').length===19)
+  await reader.evaluate(y=>scrollTo(0,y),originalY)
   const interrupted = pauseRequest(url => url.pathname.endsWith('/rpc/get_class_full_version'))
   try {
     await changeVisibility(true)
@@ -224,7 +245,7 @@ async function assertReaderStability() {
   await changeVisibility(false)
   await fullEntry.waitFor()
   await reader.waitForFunction(y=>Math.abs(scrollY-y)<=2, originalY)
-  assert.equal(resumeChecks,3,'an interrupted check cannot authorize the next visit')
+  assert.equal(resumeChecks,4,'an interrupted check cannot authorize the next visit')
   assert.equal(rowReads,0)
   await reader.locator('[data-cover-return]:visible').click()
   await reader.locator('.guide-cover').waitFor()

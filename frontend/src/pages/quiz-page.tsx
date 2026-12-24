@@ -315,6 +315,7 @@ export function QuizPage() {
       ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
     ],
     [resource.full],
+    { readingKey: 'supplements' },
   )
   const [enabledTypes, setEnabledTypes] = useState<Set<PlayQuestion['type']>>(
     new Set(['choice', 'fill', 'judge']),

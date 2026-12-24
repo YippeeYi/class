@@ -79,7 +79,7 @@ assert.match(
   /if \(!hidden \|\| view !== 'written'\) return null[\s\S]*loadWrittenRecordData\(\)/,
   'written data must remain unavailable until the administrator unlock is active',
 )
-assert.match(page, /recordsResource = useAsyncData\(\(\) => loadRecordStreamData\(hidden\), \[hidden\]\)/, 'the list view must own its complete record stream request')
+assert.match(page, /recordsResource = useAsyncData\(\s*\(\) => loadRecordStreamData\(hidden\),\s*\[hidden\],\s*\{\s*readingKey: 'stream'/, 'the list view must own its complete record stream request')
 assert.doesNotMatch(page, /useArchive\(\)/, 'the record list must not wait for unrelated people and quote data')
 const guide = await readFrontend('src/pages/home-page.tsx')
 assert.doesNotMatch(page, /qibaishihuaxia|隐藏记录模式/)

@@ -154,8 +154,9 @@ export function SearchPage() {
       ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
     ],
     [resource.full],
+    { readingKey: 'supplements' },
   )
-  const materialsResource = useAsyncData(() => loadMaterials())
+  const materialsResource = useAsyncData(() => loadMaterials(), [], { readingKey: 'materials' })
   const { hideProfanity } = useContentPreferences()
 
   const returning = useReadingPosition(
