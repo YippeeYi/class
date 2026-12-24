@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useLocation } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
@@ -57,7 +58,8 @@ import {
   type PlayQuestion,
   pickQuestion,
 } from '@/features/quiz/quiz-engine'
-import { useAsyncData } from '@/hooks/use-async-data'
+import { useAsyncData, useReadingSeed } from '@/hooks/use-async-data'
+import { useDataVersion } from '@/hooks/use-data-version'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { normalizeText } from '@/lib/archive'
 import { stripMarkup } from '@/lib/markup'
@@ -306,6 +308,15 @@ export function SecretImage({ path }: { path: string }) {
   )
 }
 
+type Attempt = {
+  enabledTypes: Set<PlayQuestion['type']>
+  enabledContent: Set<PlayQuestion['content']>
+  current: PlayQuestion
+  input: string
+  result: 'correct' | 'wrong' | null
+  score: { correct: number; total: number }
+}
+
 export function QuizPage() {
   const resource = useArchive()
   const { hideProfanity } = useContentPreferences()
@@ -318,11 +329,16 @@ export function QuizPage() {
     [resource.full],
     { readingKey: 'supplements' },
   )
+  const { key } = useLocation()
+  const { initial, remember } = useReadingSeed<Attempt | null>(
+    resource.full ? 'attempt' : undefined,
+    `${key}:${useDataVersion()}`,
+  )
   const [enabledTypes, setEnabledTypes] = useState<Set<PlayQuestion['type']>>(
-    new Set(['choice', 'fill', 'judge']),
+    initial?.enabledTypes ?? new Set(['choice', 'fill', 'judge']),
   )
   const [enabledContent, setEnabledContent] = useState<Set<PlayQuestion['content']>>(
-    new Set(['author', 'date', 'person', 'quote']),
+    initial?.enabledContent ?? new Set(['author', 'date', 'person', 'quote']),
   )
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [secret, setSecret] = useState<PlayQuestion[]>([])
@@ -333,14 +349,14 @@ export function QuizPage() {
         : null,
     [Boolean(secret.length)],
   )
-  const [current, setCurrent] = useState<PlayQuestion | null>(null)
-  const [input, setInput] = useState('')
-  const [result, setResult] = useState<'correct' | 'wrong' | null>(null)
+  const [current, setCurrent] = useState<PlayQuestion | null>(initial?.current ?? null)
+  const [input, setInput] = useState(initial?.input ?? '')
+  const [result, setResult] = useState<'correct' | 'wrong' | null>(initial?.result ?? null)
   const [secretProgress, setSecretProgress] = useState<string[]>([])
   const [secretHint, setSecretHint] = useState('')
   const [secretError, setSecretError] = useState('')
   const [secretPreparation, setSecretPreparation] = useState(false)
-  const [score, setScore] = useState({ correct: 0, total: 0 })
+  const [score, setScore] = useState(initial?.score ?? { correct: 0, total: 0 })
   const source = useFilteredText(current?.entryId || '')
   const visiblePrompt = useFilteredText(current?.prompt || '')
   const visibleAnswer = useFilteredText(current?.answer || '')
@@ -349,8 +365,17 @@ export function QuizPage() {
   const questionAnchorRef = useRef<HTMLDivElement>(null)
   const pendingQuestionTop = useRef<number | null>(null)
   const secretUnlocking = useRef(false)
-  const answerLocked = useRef(false)
+  const answerLocked = useRef(Boolean(initial?.result))
   const keyboardNextLocked = useRef(false)
+  // Secret questions have their own unlock flow and must never resume from an archive check.
+  useLayoutEffect(() => {
+    if (!resource.full) return
+    remember(
+      current && current.content !== 'secret' && !enabledContent.has('secret')
+        ? { enabledTypes, enabledContent, current, input, result, score }
+        : null,
+    )
+  }, [resource.full, remember, enabledTypes, enabledContent, current, input, result, score])
   const questions = useMemo(
     () =>
       resource.data

@@ -17,7 +17,7 @@ import '@/styles/materials.css'
 
 export function MaterialsPage() {
   const [params, setParams] = useSearchParams()
-  const resource = useAsyncData(() => loadMaterials())
+  const resource = useAsyncData(() => loadMaterials(), [], { readingKey: 'materials' })
   const items = resource.data || []
   const target = params.get('id') || ''
   const requestedId = (target && items.find((item) => item.archiveId === target)?.id) || target

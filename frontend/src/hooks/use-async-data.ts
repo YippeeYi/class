@@ -12,7 +12,14 @@ import { useDataVersion } from '@/hooks/use-data-version'
 type AsyncState<T> = { data: T | null; error: Error | null; loading: boolean; refreshing: boolean }
 
 // Each projection has its own session-local snapshot. No credentials, media handles or persisted copies.
-type ReadingKey = 'archive' | 'stream' | 'written' | 'supplements' | 'materials'
+type ReadingKey =
+  | 'archive'
+  | 'stream'
+  | 'written'
+  | 'supplements'
+  | 'materials'
+  | 'credits'
+  | 'attempt'
 export type ReadingSnapshot = Map<ReadingKey, { version: string; data: unknown }>
 export const ReadingSnapshotContext = createContext<ReadingSnapshot | null>(null)
 
@@ -22,7 +29,9 @@ export function useReadingSeed<T>(key: ReadingKey | undefined, version: string) 
   const [initial] = useState(() => (entry?.version === version ? (entry.data as T) : null))
   const remember = useCallback(
     (data: T) => {
-      if (key && data != null) snapshot?.set(key, { version, data })
+      if (!key) return
+      if (data == null) snapshot?.delete(key)
+      else snapshot?.set(key, { version, data })
     },
     [key, snapshot, version],
   )

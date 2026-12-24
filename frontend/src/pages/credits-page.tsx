@@ -25,7 +25,7 @@ function CreditSection({ title, children }: { title: string; children: ReactNode
 
 export function CreditsPage() {
   const { full } = useArchiveSnapshot()
-  const resource = useAsyncData(() => loadScopedCredits(full), [full])
+  const resource = useAsyncData(() => loadScopedCredits(full), [full], { readingKey: 'credits' })
   const credits = resource.data
   const hasContent = Boolean(
     credits && (credits.sections.length || credits.thanks.length || credits.originalImages.length),
