@@ -6,6 +6,7 @@ import path from 'node:path'
 const dist = path.resolve('frontend/dist')
 const index = await readFile(path.join(dist, 'index.html'), 'utf8')
 assert.match(index, /src="\/class\/assets\//, 'build with GITHUB_ACTIONS=true GITHUB_REPOSITORY=yippeeyi/class')
+await assert.rejects(stat(path.join(dist, 'design.html')), { code: 'ENOENT' })
 const source = await readFile('frontend/src/lib/app-route.ts', 'utf8')
 const routes = [...source.matchAll(/^  '(\/[^']*)',/gm)].map((match) => match[1])
 assert.ok(routes.includes('/qb'))

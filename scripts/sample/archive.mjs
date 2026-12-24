@@ -18,8 +18,7 @@ export const people = names.map(([id, name, alias, bio, subject], index) => ({
   main: id === 'zhou', avatar_url: index < 3 ? 'images/avatars/' + id + '.svg' : '',
 }))
 
-export function sampleArchive(withFilm) {
-  const now = new Date()
+export function sampleArchive(withFilm, now = new Date()) {
   const today = '2024-' + [now.getMonth() + 1, now.getDate()].map(i => String(i).padStart(2, '0')).join('-')
   const entries = [
     ['2022-09-01', '第一张座位表', person('he', '青禾') + '在靠窗的那一列找到了自己的名字。大家轮流上台，给这间教室留下第一句话。', {importance: 'important'}],

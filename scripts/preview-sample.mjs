@@ -72,7 +72,7 @@ function sendMedia(request, response, item) {
   response.writeHead(range ? 206 : 200).end(data.subarray(start, end + 1))
 }
 
-export async function startSample(port = 0) {
+export async function startSample(port = 0, date = undefined) {
   const server = createServer()
   await new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -85,7 +85,7 @@ export async function startSample(port = 0) {
       sampleBuild(origin),
       makeMovie().catch(() => null),
     ])
-    const archive = sampleArchive(Boolean(film))
+    const archive = sampleArchive(Boolean(film), date)
     const media = sampleMedia(film)
     server.on('request', async (request, response) => {
       response.setHeader('Cache-Control', 'no-store')
