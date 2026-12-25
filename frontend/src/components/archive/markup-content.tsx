@@ -383,10 +383,11 @@ function tableGeometry(rows: MarkupNode[][][] | QuizMarkupNode[][][]): TableGeom
 function splitInteractive(outer: Extract<MarkupNode, { type: 'reference' | 'annotation' }>) {
   if (outer.children.every((node) => node.type === 'text')) return null
   let nested = false
+  let redacted = false
   let linked = false
   const wrap = (node: MarkupNode): MarkupNode => {
     if (node.type === 'style') {
-      if (node.style === 'hide') nested = true
+      if (node.style === 'hide') redacted = true
       return { ...node, children: node.children.map(wrap) }
     }
     if (node.type === 'text' || (node.type === 'latex' && !node.markers?.length)) {
@@ -398,7 +399,7 @@ function splitInteractive(outer: Extract<MarkupNode, { type: 'reference' | 'anno
     return node
   }
   const nodes = outer.children.map(wrap)
-  return nested ? { nodes, linked } : null
+  return nested || redacted ? { nodes, linked, redacted } : null
 }
 
 export function MarkupContent({
@@ -477,6 +478,12 @@ export function MarkupContent({
                     : ''
         if (mathContent === undefined) {
           const parts = splitInteractive(node)
+          if (parts?.redacted && parts.linked && node.kind === 'quote')
+            return (
+              <span key={key} className="quote-fragments">
+                {renderNodes(parts.nodes, key)}
+              </span>
+            )
           if (parts)
             return (
               <Fragment key={key}>

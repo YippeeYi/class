@@ -1125,8 +1125,20 @@ body .app-interactive-media:not(:disabled):active {
     box-shadow: none;
   }
 
+  .quote-fragments:has(.quote-link:focus-visible) .quote-link:not(.record-redacted *),
+  .quote-fragments:has(
+      .record-redacted:focus-visible,
+      .record-redacted :where(.quote-link):focus-visible
+    )
+    .quote-link {
+    --link-decoration: solid;
+    text-decoration-thickness: 0.1em;
+  }
+
   @media (hover: hover) and (pointer: fine) {
-    .markup-link:hover {
+    .markup-link:hover,
+    .quote-fragments:has(.quote-link:hover) .quote-link:not(.record-redacted *),
+    .quote-fragments:has(.record-redacted:hover) .quote-link {
       background: transparent;
       --link-decoration: solid;
       text-decoration-thickness: 0.1em;
@@ -1771,6 +1783,10 @@ body .app-interactive-media:not(:disabled):active {
 .quote-record-link .record-markup {
   font-size: var(--quote-size);
   line-height: 1.7;
+}
+
+.quote-record-link .record-redacted {
+  cursor: pointer;
 }
 
 /* Let references inside a quotation receive clicks above its separate source link. */

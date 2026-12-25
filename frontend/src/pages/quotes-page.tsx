@@ -1,5 +1,12 @@
 import { ArrowUpRight } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
@@ -20,6 +27,28 @@ import { useArchive, useReadingPosition } from '@/features/archive/archive-conte
 import { stripMarkup } from '@/lib/markup'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
+
+// Redactions sit above the card link for hover and focus. Forward their
+// activation to that link, leaving embedded references and controls alone.
+function activateRedaction(event: ReactMouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) {
+  const hit = event.target
+  if (
+    event.defaultPrevented ||
+    !(hit instanceof Element) ||
+    !event.currentTarget.contains(hit) ||
+    !hit.closest('.record-redacted') ||
+    hit.closest('a, button, video, [role="button"]')
+  )
+    return
+  const source = event.currentTarget.querySelector<HTMLAnchorElement>('[data-quote-source]')
+  if ('key' in event) {
+    if (event.key !== 'Enter' || !hit.matches('.record-redacted')) return
+    event.preventDefault()
+    source?.click()
+  } else {
+    source?.dispatchEvent(new MouseEvent('click', event.nativeEvent))
+  }
+}
 
 export function QuotesPage() {
   const [sort, setSort] = useState<'id' | 'quote'>('id')
@@ -109,6 +138,8 @@ export function QuotesPage() {
                 id={id}
                 key={quote.id}
                 className={`${interactiveSurfaceVariants({ kind: 'card', selected: anchor === id })} quote-record-link relative min-w-0 scroll-mt-24`}
+                onClick={activateRedaction}
+                onKeyDown={activateRedaction}
               >
                 <Link
                   data-quote-source

@@ -726,6 +726,34 @@ try {
       }))
       assert.ok(centers[0]<centers[1] && centers[1]<centers[2], 'annotation labels must follow the script baseline')
       await page.mouse.move(0,0)
+      await redaction.locator('.record-red').click()
+      await jumpPanel.waitFor()
+      assert.equal(await jumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
+      assert.doesNotMatch(await jumpPanel.evaluate(el => getComputedStyle(el).boxShadow),
+        /0px 0px 0px 1px/, 'the jump panel has no additional one-pixel ring')
+      const pieces = page.locator('#record-r2 .quote-link[href$="#quote-qr2"]')
+      const covered = page.locator('#record-r2 .record-redacted .quote-link')
+      const assertLines = async (outside, inside) => {
+        const lines = await pieces.evaluateAll(links => links.map(link => [
+          Boolean(link.closest('.record-redacted')), getComputedStyle(link).textDecorationStyle,
+        ]))
+        assert.ok(lines.length >= 3 && lines[1][0])
+        for (const [hidden, style] of lines) assert.equal(style, hidden ? inside : outside)
+      }
+      for (const piece of [pieces.first(), pieces.nth(2)]) {
+        await piece.hover()
+        await assertLines('solid', 'dotted')
+      }
+      await covered.hover()
+      await assertLines('solid', 'solid')
+      await page.mouse.move(0, 0)
+      await assertLines('dotted', 'dotted')
+      await covered.click()
+      await page.waitForURL(/quotes#quote-qr2$/)
+      await redaction.press('Enter')
+      await jumpPanel.waitFor()
+      await jumpPanel.getByRole('button', { name: '返回' }).click()
+      await quote.waitFor()
     }
     if (route === 'timeline') {
       const summary = page.locator('main section[aria-label="篇章统计摘要"]')
@@ -979,6 +1007,11 @@ try {
   for (const route of ['', 'guide', 'qb', 'people', 'person?id=p1', 'quotes', 'timeline', 'backgrounds', 'quiz/', 'materials/', 'map/', 'credits', 'search?q=正文', 'missing']) {
     await visitRoute(touch, route)
     assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `mobile ${route}`)
+    if (route === 'quotes') {
+      await touch.locator('#quote-qr2 .record-redacted').tap()
+      await mobileJumpPanel.waitFor()
+      assert.equal(await mobileJumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
+    }
   }
   assert.notEqual(await touch.locator('main').evaluate((main) => getComputedStyle(main).userSelect), 'none', 'other pages retain text selection')
   await mobile.close()
