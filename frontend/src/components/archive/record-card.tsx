@@ -203,6 +203,7 @@ export const RecordCard = memo(function RecordCard({
               {authorHref ? (
                 <Link
                   to={authorHref}
+                  data-person-id={record.author}
                   aria-label={`查看 ${record.author} 记录的事件`}
                   className={`${textLinkClassName} inline-flex min-w-0 items-center gap-1.5 wrap-anywhere`}
                 >

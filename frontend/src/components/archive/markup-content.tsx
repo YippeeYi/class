@@ -509,6 +509,7 @@ export function MarkupContent({
           <Link
             key={key}
             to={target}
+            data-person-id={node.kind === 'person' || node.kind === 'author' ? node.id : undefined}
             className={`markup-link ${node.kind}-link`}
             onClick={(event) => {
               if (node.kind !== 'record' || isModifiedRecordClick(event)) return

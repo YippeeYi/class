@@ -25,6 +25,8 @@ const row = (id, hidden, annotation = null) => ({ record_id: id, file_name: `${i
 const records = [row('r1', false, annotation), row('r2', false), row('r3', true, '   ')]
 records[1].content = records[1].content.replace('原话r2', '原话r2[[hide:[[red:幕中文字]]]][[del:甲[[anno:说明|删文注释]][[person:p2|姓名]]乙]][[del:甲[[anno:上方|①]][[anno:下方|[[sub:下注]]]]乙]][[anno:人物注释|[[person:p1|同学]]]]')
 const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '人物一' : `人物${id}`, aliases: [], alias: '', role: 'student', subject: '', main: false, bio: '人物简介', avatar_url: '' }))
+people[0].archive_id = 'archive-p1'
+records[0].content += ' [[author:p1|本人记录]] [[person:archive-p1|本人归档]]'
 const tables = {
   class_people: people,
   class_page_messages: [{ page: '01', hidden: false, content: '箴言正文', author: 'p1', annotation: '箴言注解 [[red:[[under:嵌套文字]]]]' }],
@@ -530,9 +532,17 @@ try {
   assert.equal(await button.evaluate((el) => getComputedStyle(el).opacity), '0')
   await card.hover()
   await button.click()
+  const overlayPaint = locator => locator.evaluate(el => {
+    const { backgroundColor, color, borderRadius, boxShadow, borderWidth, borderColor } = getComputedStyle(el)
+    const extraBorder = borderWidth !== '0px' && borderColor !== 'rgba(0, 0, 0, 0)'
+    return { backgroundColor, color, borderRadius, boxShadow, extraBorder }
+  })
   console.log('Annotation opened')
   const dialog = page.getByRole('dialog', { name: '2025-01-01 · 注解', exact: false })
   await dialog.waitFor()
+  const paper = await overlayPaint(dialog)
+  assert.match(paper.boxShadow, /0px 0px 0px 1px, .*4px 4px 0px 0px$/)
+  assert.equal(paper.extraBorder, false)
   assert.deepEqual(
     await dialog.evaluate((element) => {
       const style = getComputedStyle(element)
@@ -689,6 +699,32 @@ try {
     console.log('Route', route || '/')
     await visitRoute(page, route)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, route)
+    if (route === 'person?id=p1') {
+      await page.locator('.person-pending').waitFor({ state: 'detached' })
+      const order = page.getByRole('tab', { name: '正序', exact: true })
+      await order.click()
+      const search = page.getByLabel(/搜索记录正文/)
+      await search.fill('正文')
+      const entry = page.locator('#record-r1')
+      await entry.scrollIntoViewIfNeeded()
+      const original = await entry.elementHandle()
+      const snapshot = () => page.evaluate(() => ({
+        url: location.href, key: history.state.key, length: history.length, y: scrollY,
+        mode: document.querySelector('.person-file [aria-selected=true]')?.textContent,
+        list: document.querySelector('.record-register').innerText,
+      }))
+      const before = await snapshot()
+      const start = networkEvents.length
+      for (const link of [entry.locator('.person-link').first(), entry.locator('.author-link'),
+        entry.locator('.person-link').last(), entry.locator('.record-attribution a')]) {
+        await link.click()
+        assert.deepEqual(await snapshot(), before)
+      }
+      assert.ok(await original.evaluate(el => el.isConnected))
+      assert.equal(await search.inputValue(), '正文')
+      assert.equal(await order.getAttribute('aria-selected'), 'true')
+      assert.ok(!networkEvents.slice(start).some(e => /class_page_messages|class_archive_supplements/.test(e.path)))
+    }
     if (route === 'quotes') {
       const quote = page.locator('#quote-qr2')
       const redaction = quote.locator('.record-redacted')
@@ -729,8 +765,7 @@ try {
       await redaction.locator('.record-red').click()
       await jumpPanel.waitFor()
       assert.equal(await jumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
-      assert.doesNotMatch(await jumpPanel.evaluate(el => getComputedStyle(el).boxShadow),
-        /0px 0px 0px 1px/, 'the jump panel has no additional one-pixel ring')
+      assert.deepEqual(await overlayPaint(jumpPanel), paper, 'jump actions share the annotation outline and shadow')
       const pieces = page.locator('#record-r2 .quote-link[href$="#quote-qr2"]')
       const covered = page.locator('#record-r2 .record-redacted .quote-link')
       const assertLines = async (outside, inside) => {
@@ -797,6 +832,7 @@ try {
       await sectors.first().focus()
       const tooltip = page.getByText('占比', { exact: true })
       await tooltip.waitFor()
+      assert.deepEqual(await overlayPaint(page.locator('.app-overlay').filter({ has: tooltip })), paper)
       assert.ok(await sectors.first().evaluate((el) => document.activeElement === el), 'updating the pie does not steal focus')
       await page.keyboard.press('Tab')
       await tooltip.waitFor({ state: 'detached' })
@@ -1051,6 +1087,7 @@ try {
     await visitor.getByRole('button', { name: '进入档案' }).click()
     await visitor.locator('[data-slot="sidebar-menu-button"]').first().waitFor()
     await visitor.getByRole('button', { name: '移除访问权限', exact: true }).click()
+    assert.deepEqual(await overlayPaint(visitor.getByRole('alertdialog')), paper)
     await visitor.getByRole('button', { name: '移除并清理', exact: true }).click()
     await visitor.getByLabel('邀请码', { exact: true }).waitFor()
     assert.equal(await visitor.evaluate(() => localStorage.getItem('classRecord:inviteAccess')), null, 'logout clears credentials')

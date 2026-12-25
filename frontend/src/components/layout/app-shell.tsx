@@ -331,7 +331,7 @@ function AppSidebar({ onClearAccess }: { onClearAccess: () => Promise<void> }) {
                   </SidebarMenuButton>
                 }
               />
-              <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto shadow-lg">
+              <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
                 <AlertDialogHeader className="gap-3 p-1">
                   <AlertDialogTitle className="text-xl font-semibold">
                     移除本机访问权限？

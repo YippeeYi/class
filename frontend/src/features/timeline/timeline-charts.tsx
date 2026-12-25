@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import type { RecordItem } from '@/types/domain'
 
 const chartTooltipClassName =
-  'w-40 min-w-40 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-fast)'
+  'app-overlay w-40 min-w-40 border-transparent shadow-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-(--interaction-duration-fast)'
 
 type AuthorPieDatum = {
   id: string

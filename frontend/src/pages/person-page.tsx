@@ -233,7 +233,23 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
     )
   const aliasText = visiblePersonAliases(person).join('、') || '—'
   return (
-    <div className="person-file">
+    <div
+      className="person-file"
+      onClickCapture={(event) => {
+        if (
+          event.button !== 0 ||
+          isModifiedRecordClick(event) ||
+          !(event.target instanceof Element)
+        )
+          return
+        const link = event.target.closest<HTMLAnchorElement>('a[data-person-id]')
+        if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self'))
+          return
+        const targetId = link.dataset.personId
+        if (targetId && (targetId === person.id || targetId === person.archiveId))
+          event.preventDefault()
+      }}
+    >
       <section className="person-intro" aria-label="基本资料">
         <div className="person-portrait grid aspect-square min-w-0 self-start">
           <PersonAvatar key={person.id} person={person} />
