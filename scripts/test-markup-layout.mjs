@@ -1939,7 +1939,7 @@ try {
       return {
         overflow: element.scrollWidth > element.clientWidth + 1,
         privacy: rect('.guide-privacy'), setting: rect('.guide-setting'), tip: rect('.guide-tip'), history: rect('.guide-history'),
-        columns: getComputedStyle(element.querySelector('.guide-content')).gridTemplateColumns.split(' ').length,
+        columns: getComputedStyle(element.querySelector('.guide-entries')).gridTemplateColumns.split(' ').length,
       }
     })
     assert.equal(geometry.overflow, false, `guide overflow at ${width}px: ${JSON.stringify(geometry)}`)
@@ -1947,20 +1947,38 @@ try {
     for (const control of await guide.locator('[data-guide-panel], .guide-chapters a').all()) {
       assert.ok((await control.boundingBox()).height >= 44)
     }
-    const inset = await guide.locator('.guide-history .guide-action').evaluate(button => {
-      const frame = button.getBoundingClientRect()
-      const heading = button.querySelector('.guide-action-heading').getBoundingClientRect()
-      const row = button.closest('.guide-entries').getBoundingClientRect()
-      return {top: heading.top-frame.top, left: heading.left-frame.left,
-        right: frame.right-heading.right,
-        fits: frame.top >= row.top && frame.bottom <= row.bottom &&
-          ![...button.closest('.guide-entries').querySelectorAll('.guide-setting,.guide-random')].some(el=>{
-            const r=el.getBoundingClientRect()
-            return frame.right>r.left && frame.bottom>r.top
-          })}
+    const entries = guide.locator('.guide-entries')
+    const bounds = () => entries.evaluate(row => {
+      const box = row.getBoundingClientRect()
+      const rect = selector => {
+        const r = row.querySelector(selector).getBoundingClientRect()
+        return { top: r.top - box.top, bottom: r.bottom - box.top, left: r.left - box.left, right: r.right - box.left }
+      }
+      return {
+        frame: rect('.guide-history .guide-action'), title: rect('.guide-history .guide-action-heading'),
+        calendar: rect('.guide-calendar'), preview: rect('.guide-history-excerpt'),
+        setting: rect('.guide-setting'), label: rect('.guide-setting .guide-action-heading'),
+        random: rect('.guide-random'), width: box.width, height: box.height,
+      }
     })
-    assert.ok(inset.fits && Math.abs(inset.top-inset.left)<=2.1 && Math.abs(inset.right-inset.left)<0.1,
-      JSON.stringify({width,height,inset}))
+    const initial = await bounds()
+    const { frame, title, preview, setting, label, random } = initial
+    const detail = JSON.stringify({ width, height, initial })
+    assert.ok(Math.min(frame.top, initial.height - frame.bottom) >= 3 && preview.bottom < frame.bottom, detail)
+    assert.ok(Math.abs((title.left - frame.left) - (frame.right - title.right)) < 0.1, detail)
+    if (geometry.columns === 2) {
+      assert.ok(frame.right < setting.left && frame.right < random.left, detail)
+      assert.ok(Math.abs(frame.top - setting.top) < 0.1 && Math.abs(frame.bottom - random.bottom) < 0.1, detail)
+      assert.ok(Math.abs(title.top - label.top) < 0.5, detail)
+    } else {
+      assert.ok(frame.bottom < setting.top, detail)
+      assert.ok(Math.abs((title.top - frame.top) - (title.left - frame.left)) <= 2.1, detail)
+    }
+    for (const panel of await entries.locator('[data-guide-panel]').all()) {
+      await panel.hover()
+      assert.deepEqual(await bounds(), initial, `hover must not move guide entries at ${width}×${height}`)
+    }
+    await page.mouse.move(0, 0)
     if (width === 390 || width === 1920) await guide.screenshot({ path: `/tmp/class-guide-${width}.png` })
   }
   for (const control of await guide.locator('[data-guide-panel]').all()) {
