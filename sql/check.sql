@@ -136,61 +136,44 @@ function_state as (
     from required_functions rf
     left join pg_proc p on p.oid = to_regprocedure(format('public.%I(%s)', rf.function_name, rf.arg_types))
 ),
+-- Fresh installations have only the Edge fence. Production can also retain
+-- these two narrower, restrictive emergency denials from the archive cutover.
+storage_reads as (
+    select p.polname, pg_get_expr(p.polqual, p.polrelid) as predicate,
+           p.polcmd = 'r' and not p.polpermissive
+           and cardinality(p.polroles) = 2
+           and p.polroles @> array['anon'::regrole::oid, 'authenticated'::regrole::oid] as restrictive_for_readers
+    from pg_policy p
+    where p.polrelid = 'storage.objects'::regclass and p.polcmd in ('r', '*')
+),
 storage_policy as (
     select
         exists (
-            select 1
-            from storage.buckets
-            where id = 'classrecord-private'
-              and public = false
+            select 1 from storage.buckets
+            where id = 'classrecord-private' and public = false
         ) as private_bucket_ok,
-        (
-            select count(*)
-            from pg_policy p
-            join pg_class c on c.oid = p.polrelid
-            join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'storage'
-              and c.relname = 'objects'
-              and p.polcmd = 'r'
-        ) as storage_select_policy_count,
+        (select relrowsecurity from pg_class where oid = 'storage.objects'::regclass)
+        and exists (
+            select 1 from storage_reads
+            where polname = 'classrecord_private_edge_only' and restrictive_for_readers
+              and predicate = $$(bucket_id IS DISTINCT FROM 'classrecord-private'::text)$$
+        ) as storage_edge_only_ok,
         exists (
-            select 1
-            from pg_policy p
-            join pg_class c on c.oid = p.polrelid
-            join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'storage'
-              and c.relname = 'objects'
-              and p.polcmd = 'r'
-              and p.polname = 'classrecord_private_read'
-              and p.polpermissive = true
-              and cardinality(p.polroles) = 2
-              and p.polroles @> array[
-                  (select oid from pg_roles where rolname = 'anon'),
-                  (select oid from pg_roles where rolname = 'authenticated')
-              ]::oid[]
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%classrecord-private%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%class_media_readable%false%'
-              and pg_get_expr(p.polqual, p.polrelid) ilike '%images/private/meal-map.png%'
-              and pg_get_expr(p.polqual, p.polrelid) not ilike '%H[0-9]%'
-        ) as storage_only_allowed_policy_ok,
+            select 1 from storage_reads
+            where polname <> 'classrecord_private_edge_only'
+              and (restrictive_for_readers and predicate = case polname
+                  when 'classrecord_emergency_map_deny' then
+                      $$((bucket_id IS DISTINCT FROM 'classrecord-private'::text) OR (name IS DISTINCT FROM 'images/private/meal-map.png'::text))$$
+                  when 'classrecord_emergency_scan_83_deny' then
+                      $$((bucket_id IS DISTINCT FROM 'classrecord-private'::text) OR (name IS DISTINCT FROM 'images/record-pages/83.jpeg'::text))$$
+              end) is not true
+        ) as storage_has_unexpected_read,
         exists (
-            select 1
-            from pg_policy p
-            join pg_class c on c.oid = p.polrelid
-            join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'storage'
-              and c.relname = 'objects'
-              and p.polcmd = 'r'
-              and regexp_replace(pg_get_expr(p.polqual, p.polrelid), '\s+', '', 'g') in ('true', '(true)')
+            select 1 from storage_reads where predicate in ('true', '(true)')
         ) as storage_has_using_true,
         exists (
-            select 1
-            from pg_policy p
-            join pg_class c on c.oid = p.polrelid
-            join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'storage'
-              and c.relname = 'objects'
-              and p.polcmd in ('a', 'w', 'd', '*')
+            select 1 from pg_policy
+            where polrelid = 'storage.objects'::regclass and polcmd in ('a', 'w', 'd', '*')
         ) as storage_has_write_policy
 ),
 invite_schema as (
@@ -299,15 +282,15 @@ from storage_policy
 union all
 select
     'storage.select_policy_access_check',
-    case when storage_select_policy_count = 1 and storage_only_allowed_policy_ok then 'PASS' else 'FAIL' end,
-    'storage.objects must have exactly one SELECT policy: classrecord_private_read using the invite-scoped media catalog'
+    case when storage_edge_only_ok then 'PASS' else 'FAIL' end,
+    'storage.objects must enforce RLS and the restrictive Edge-only private bucket policy for both readers'
 from storage_policy
 
 union all
 select
     'storage.no_extra_select_policy',
-    case when storage_select_policy_count = 1 and storage_only_allowed_policy_ok then 'PASS' else 'FAIL' end,
-    'any additional storage.objects SELECT policy is unauthorized and must fail this audit'
+    case when not storage_has_unexpected_read then 'PASS' else 'FAIL' end,
+    'only the two exact restrictive emergency denials may accompany the Edge-only policy'
 from storage_policy
 
 union all

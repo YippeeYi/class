@@ -43,6 +43,33 @@ export async function annotationFixture() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { db, scalar, id, hidden, message, supplement, person, normal, admin, rpc, manage } = await annotationFixture()
   try {
+    const audit = await readFile('sql/check.sql','utf8')
+    const storageFailures = async () => (await db.exec(audit))[0].rows
+      .filter(row => row.check_item.startsWith('storage.') && row.result !== 'PASS')
+      .map(row => row.check_item)
+    assert.deepEqual(await storageFailures(), [])
+    await db.exec(`begin;
+      create policy classrecord_emergency_map_deny on storage.objects as restrictive for select to anon, authenticated
+        using (bucket_id is distinct from 'classrecord-private' or name is distinct from 'images/private/meal-map.png');
+      create policy classrecord_emergency_scan_83_deny on storage.objects as restrictive for select to anon, authenticated
+        using (bucket_id is distinct from 'classrecord-private' or name is distinct from 'images/record-pages/83.jpeg');`)
+    assert.deepEqual(await storageFailures(), [])
+    for (const [change, expected] of [
+      ['alter table storage.objects disable row level security', 'select_policy_access_check'],
+      ['alter policy classrecord_private_edge_only on storage.objects to anon', 'select_policy_access_check'],
+      ['alter policy classrecord_private_edge_only on storage.objects using (true)', 'select_policy_access_check'],
+      ['alter policy classrecord_emergency_map_deny on storage.objects using (true)', 'no_extra_select_policy'],
+      ['create policy unexpected on storage.objects for all using (true)', 'no_extra_select_policy'],
+      [`drop policy classrecord_private_edge_only on storage.objects;
+        create policy classrecord_private_edge_only on storage.objects for select to anon, authenticated
+          using (bucket_id is distinct from 'classrecord-private')`, 'select_policy_access_check'],
+    ]) {
+      await db.exec('savepoint policy_test; ' + change)
+      assert.ok((await storageFailures()).includes('storage.' + expected), change)
+      await db.exec('rollback to policy_test')
+    }
+    await db.exec('rollback')
+
     const read = (wanted=null,token=normal,include_hidden=false) => rpc(token,'get_class_annotations',{wanted,include_hidden})
     const submit = (wanted=id,options={},token=normal) => rpc(token,'submit_class_annotation',{
       wanted, include_hidden:false, request_id:randomUUID(), body:'第一行\n第二行', signature:'anonymous',
