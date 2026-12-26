@@ -24,7 +24,8 @@ export const GAME_TITLES = {
   '/games/order': '时序挑战',
 } as const
 
-const ROUTE_PAGE_NAMES: Readonly<Record<string, string>> = {
+type GameTitle = (typeof GAME_TITLES)[keyof typeof GAME_TITLES]
+const ROUTE_PAGE_NAMES: Readonly<Record<string, PageName | GameTitle | '验证' | '错误' | 'QB'>> = {
   ...GAME_TITLES,
   ...NAVIGATION_PAGE_NAMES,
   '/backgrounds': NAVIGATION_PAGE_NAMES['/'],

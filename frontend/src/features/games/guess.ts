@@ -25,13 +25,16 @@ export function guessRound(students: Student[], previous?: Student, random = Mat
     month,
     students: students.filter((s) => s.months.has(month)),
   }))
-  const shared = groups.filter((g) => g.students.length >= Math.min(4, students.length))
+  const minimum = Math.min(4, Math.max(2, Math.ceil(students.length / 4)))
+  const shared = groups.filter(
+    (g) => g.students.length >= minimum && g.students.length < students.length,
+  )
   const score = (size: number) => Math.abs(size - students.length * 0.4)
   const clue = shared.sort((a, b) => score(a.students.length) - score(b.students.length))[0]
   const [year, month] = clue?.month.split('-') ?? []
   const frequent = target.records.length >= 3
-  const group = students.filter((s) => s.records.length >= 3 === frequent)
-  const byCount = group.length >= Math.min(3, students.length)
+  const group = students.filter((s) => (frequent ? s.records.length >= 3 : s.records.length < 3))
+  const byCount = group.length >= minimum
   return {
     target,
     clue: clue

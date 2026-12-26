@@ -63,7 +63,7 @@ for(const position of [0,1,2,3,4]){
   assert.equal(result.correct,position>=1 && position<=3)
   assert.deepEqual(result.timeline.map(r=>r.date),[first.date,ab.date,ab.date,ab.date,last.date])
 }
-for(const date of ['2024年1月10日','二〇二四年一月十号','2024-01-10','1/10','１月１０日','周三','星期四']){
+for(const date of ['2024年1月10日','2024 年 1 月 10 日','2024 / 01 / 10','二〇二四年一月十号','2024-01-10','1/10','１月１０日','周三','星期四']){
   assert.equal(maskedText({content:'[[red:'+date+']]活动'}),'〔日期〕活动')
 }
 console.log('Game rules passed: scoped evidence, solvable paths, deductions, date masking, exact days and ties.')

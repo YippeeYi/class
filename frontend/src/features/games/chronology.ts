@@ -8,11 +8,21 @@ function validDay(date: string) {
   return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === date
 }
 
-const digits = '[0-9０-９〇零一二三四五六七八九十廿两]'
+const digit = '[0-9〇零一二三四五六七八九十廿两]'
+const day = String.raw`${digit}{1,3}\s*[日号]`
+const month = String.raw`${digit}{1,3}\s*月(?:\s*${digit}{1,3}(?:\s*[日号])?)?`
 const dates = new RegExp(
-  `${digits}{2,4}年(?:${digits}{1,3}月)?(?:${digits}{1,3}[日号])?|${digits}{1,3}月(?:${digits}{1,3}[日号]?)?|${digits}{1,3}[日号]|(?:${digits}{2,4}[-./／．－])?${digits}{1,2}[-./／．－]${digits}{1,2}|(?:19|20)[0-9]{2}(?:[0-9]{4})?|(?:星期|礼拜|周)[一二三四五六日天]`,
+  [
+    String.raw`${digit}{2,4}\s*年(?:\s*${month})?`,
+    month,
+    day,
+    String.raw`(?:${digit}{2,4}\s*[-./]\s*)?${digit}{1,2}\s*[-./]\s*${digit}{1,2}`,
+    '(?:19|20)[0-9]{2}(?:[0-9]{4})?',
+    '(?:星期|礼拜|周)[一二三四五六日天]',
+  ].join('|'),
   'gu',
 )
+
 export function maskedText(record: RecordItem) {
   return stripMarkup(record.content).normalize('NFKC').replace(dates, '〔日期〕').trim()
 }
