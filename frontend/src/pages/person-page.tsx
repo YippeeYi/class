@@ -2,6 +2,7 @@ import { ArrowLeft, UserRound } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 
+import { AnnotationAction } from '@/components/archive/annotation-action'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ImageViewer } from '@/components/archive/image-viewer'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
@@ -187,6 +188,9 @@ function PersonVisit({ fromPeople }: { fromPeople?: boolean }) {
         showTitleInContent
         className="mb-0 min-w-0 [overflow-wrap:anywhere]"
       />
+      {person && !resource.error && (
+        <AnnotationAction records={relatedSources} preferred={related} />
+      )}
       <PageHeaderActions>
         <Link
           to="/people"

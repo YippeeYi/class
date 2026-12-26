@@ -35,9 +35,11 @@ export function usePageHeaderTitle(title: string) {
 export function PageHeaderActions({
   children,
   mobileClassName,
+  pinned = false,
 }: {
   children: ReactNode
   mobileClassName?: string
+  pinned?: boolean
 }) {
   const [target, setTarget] = useState<HTMLElement | null>(null)
   const [desktop, setDesktop] = useState(
@@ -53,6 +55,6 @@ export function PageHeaderActions({
     return () => media.removeEventListener('change', update)
   }, [])
 
-  if (desktop) return target ? createPortal(children, target) : null
+  if (desktop || pinned) return target ? createPortal(children, target) : null
   return <div className={mobileClassName}>{children}</div>
 }

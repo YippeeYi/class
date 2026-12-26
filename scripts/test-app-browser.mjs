@@ -535,14 +535,14 @@ try {
   const card = page.locator('#record-r1')
   const button = card.getByRole('button', { name: '原注' })
   assert.equal(await button.evaluate((el) => getComputedStyle(el).opacity), '1')
-  const addNote = card.getByRole('button', {name:'添加集注'})
+  const addNote = page.getByRole('button', {name:'撰写集注'})
   await addNote.click()
   const overlayPaint = locator => locator.evaluate(el => {
     const { backgroundColor, color, borderRadius, boxShadow, borderWidth, borderColor } = getComputedStyle(el)
     const extraBorder = borderWidth !== '0px' && borderColor !== 'rgba(0, 0, 0, 0)'
     return { backgroundColor, color, borderRadius, boxShadow, extraBorder }
   })
-  const editor = page.getByRole('dialog', { name: '添加集注' })
+  const editor = page.getByRole('dialog', { name: '撰写集注' })
   const paper = await overlayPaint(editor)
   assert.match(paper.boxShadow, /0px 0px 0px 1px, .*4px 4px 0px 0px$/)
   assert.equal(paper.extraBorder, false)

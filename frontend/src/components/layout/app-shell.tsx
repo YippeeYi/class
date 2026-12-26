@@ -507,7 +507,12 @@ export function AppShell({ cover }: { cover: ReactElement }) {
             )}
           >
             <PosterMotion pathname={pathname} pointer={pointer} />
-            <header className="app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 px-4 lg:gap-3 lg:px-6">
+            <header
+              className={cn(
+                'app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 px-4 lg:gap-3 lg:px-6',
+                isPersonPage && 'max-[360px]:gap-1 max-[360px]:px-3',
+              )}
+            >
               <span
                 className="poster-rule"
                 aria-hidden="true"
@@ -528,7 +533,12 @@ export function AppShell({ cover }: { cover: ReactElement }) {
               </span>
               <SidebarTrigger className="size-10 shrink-0" aria-label="切换侧栏" title="切换侧栏" />
               <Breadcrumb className="min-w-0">
-                <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
+                <BreadcrumbList
+                  className={cn(
+                    'flex-nowrap gap-1.5 sm:gap-2',
+                    isPersonPage && 'max-[360px]:gap-1',
+                  )}
+                >
                   <BreadcrumbItem className="shrink-0 md:hidden">
                     <BreadcrumbLink
                       render={<Link to="/" data-cover-return />}
@@ -568,7 +578,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
               </Breadcrumb>
               <div
                 id={PAGE_HEADER_ACTIONS_ID}
-                className="ml-auto hidden min-h-10 min-w-0 flex-auto items-center justify-end gap-2 sm:flex"
+                className="ml-auto flex min-h-10 flex-auto items-center justify-end gap-2 max-sm:empty:hidden"
               />
               {document.fullscreenEnabled && (
                 <Button

@@ -308,7 +308,7 @@ export const RecordCard = memo(function RecordCard({
           {(annotation || record.archiveId) && (
             <RecordAnnotation
               key={record.archiveId}
-              record={record}
+              id={record.archiveId}
               annotation={annotation}
               onRecordReference={onRecordReference}
             />

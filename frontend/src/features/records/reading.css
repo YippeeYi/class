@@ -131,7 +131,11 @@
     min-height: 2.125rem;
   }
 }
-@container topbar (max-width: 38rem) {
+@container topbar (max-width: 42rem) {
+  .record-view-mode-control .record-total {
+    min-width: 0;
+  }
+
   .record-view-controls svg {
     display: none;
   }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
+import { annotationDraftStore } from '@/features/archive/annotation-draft'
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
 import { getSupabase } from '@/services/supabase'
 
@@ -21,6 +22,7 @@ type Submission = {
 
 function annotationSession(full: boolean, invalidate: () => void) {
   const token = getStoredAccessToken()
+  const drafts = annotationDraftStore(token, full)
   const controller = new AbortController()
   const { signal } = controller
   const request = async (wanted: string | null, cancel?: AbortSignal, submission?: Submission) => {
@@ -36,6 +38,7 @@ function annotationSession(full: boolean, invalidate: () => void) {
       .abortSignal(AbortSignal.any([signal, timeout, ...(cancel ? [cancel] : [])]))
     if (!current() || cancel?.aborted) throw Error('请求已取消。')
     if (error?.code === '42501' || (!submission && !error && data === null)) {
+      if (error?.code === '42501') void drafts.revoke()
       controller.abort()
       invalidate()
       throw Error('访问权限已变更。')
@@ -49,6 +52,8 @@ function annotationSession(full: boolean, invalidate: () => void) {
   }
   return {
     signal,
+    full,
+    drafts,
     close: () => controller.abort(),
     counts: () => request(null) as Promise<Counts>,
     read: (id: string, cancel: AbortSignal) =>

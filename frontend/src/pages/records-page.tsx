@@ -12,6 +12,7 @@ import {
 } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
+import { AnnotationAction } from '@/components/archive/annotation-action'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { PageHeading } from '@/components/archive/page-heading'
 import { RecordCard } from '@/components/archive/record-card'
@@ -770,6 +771,16 @@ export function RecordsPage() {
   )
   return (
     <div className={view === 'list' ? 'record-index' : 'record-book'}>
+      <AnnotationAction
+        records={records}
+        preferred={
+          view === 'written'
+            ? stream.find(
+                (group) => group.page === recordPageKey(visiblePages[pageIndex]?.page || ''),
+              )?.records || []
+            : filtered
+        }
+      />
       <PageHeading
         title="记录"
         compact

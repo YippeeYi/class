@@ -9,11 +9,11 @@ import { interactiveSurfaceVariants } from '@/components/archive/interaction'
 import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { RecordChapterTabs } from '@/components/archive/record-chapter-tabs'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
+import { Snippet } from '@/components/archive/search-snippet'
 import { Button } from '@/components/ui/button'
 import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { useAsyncData } from '@/hooks/use-async-data'
-import { normalizeText } from '@/lib/archive'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
 import { recordChapter } from '@/lib/record-stream'
 import {
@@ -33,36 +33,6 @@ const labels: Record<SearchType, string> = {
   material: '资料',
 }
 const icons = { record: BookOpenText, person: Users, quote: MessageSquareQuote, material: FileText }
-
-function Snippet({
-  text,
-  query,
-  excerpt = false,
-}: {
-  text: string
-  query: string
-  excerpt?: boolean
-}) {
-  const plain = text.replace(/\s+/g, ' ').trim()
-  const needle = normalizeText(query)
-  const index = needle ? plain.toLocaleLowerCase('zh-CN').indexOf(needle) : -1
-  const start = excerpt ? Math.max(0, index - 34) : 0
-  const end = excerpt
-    ? Math.min(plain.length, index >= 0 ? index + needle.length + 56 : 96)
-    : plain.length
-  const before = plain.slice(start, index >= 0 ? index : end)
-  const match = index >= 0 ? plain.slice(index, index + needle.length) : ''
-  const after = index >= 0 ? plain.slice(index + needle.length, end) : ''
-  return (
-    <>
-      {start > 0 && '…'}
-      {before}
-      {match && <mark>{match}</mark>}
-      {after}
-      {end < plain.length && '…'}
-    </>
-  )
-}
 
 const actions = {
   record: '跳转到原记录',
