@@ -167,7 +167,7 @@ assert.match(
 )
 assert.match(
   shell,
-  /isPersonPage && personName[\s\S]*render=\{<Link to="\/people" \/>\}[\s\S]*\{personName\}/,
+  /const detailTitle = personName \|\| gameTitle[\s\S]*render=\{<Link to=\{gameTitle \? '\/games' : '\/people'\} \/>\}[\s\S]*\{detailTitle\}/,
   'person breadcrumbs must keep the People parent link before the displayed person name',
 )
 assert.match(shell, /normalized === '\/person' \? '\/people'/, 'person details must remain in the People navigation section')

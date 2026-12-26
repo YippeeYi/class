@@ -5,8 +5,8 @@ import {
   Compass,
   ContactRound,
   Files,
+  Gamepad2,
   Heart,
-  ListChecks,
   LogOut,
   Map as MapIcon,
   Maximize2,
@@ -74,7 +74,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAuth } from '@/features/auth/auth-context'
 import { usePosterPointer } from '@/hooks/use-poster-pointer'
 import { normalizeAppPathname } from '@/lib/app-route'
-import { NAVIGATION_PAGE_NAMES, pageNameForPath } from '@/lib/page-title'
+import { GAME_TITLES, NAVIGATION_PAGE_NAMES, pageNameForPath } from '@/lib/page-title'
 import { completeRecordJump, isRecordJumpActive } from '@/lib/record-navigation'
 import { recordChapter } from '@/lib/record-stream'
 import { preloadRoute } from '@/lib/route-preload'
@@ -95,7 +95,7 @@ const navigation = [
     section: '探索',
   },
   { to: '/search', label: NAVIGATION_PAGE_NAMES['/search'], icon: Search },
-  { to: '/quiz', label: NAVIGATION_PAGE_NAMES['/quiz'], icon: ListChecks },
+  { to: '/games', label: NAVIGATION_PAGE_NAMES['/games'], icon: Gamepad2 },
   { to: '/materials', label: NAVIGATION_PAGE_NAMES['/materials'], icon: Files },
   { to: '/map', label: NAVIGATION_PAGE_NAMES['/map'], icon: MapIcon },
   { to: '/credits', label: NAVIGATION_PAGE_NAMES['/credits'], icon: Heart, section: '附页' },
@@ -109,6 +109,7 @@ function navigationPath(pathname: string) {
   const normalized = normalizeAppPathname(pathname)
   // The sidebar under the cover becomes interactive only after entering the guide.
   if (normalized === '/') return '/guide'
+  if (Object.hasOwn(GAME_TITLES, normalized)) return '/games'
   return normalized === '/person' ? '/people' : normalized
 }
 
@@ -400,6 +401,8 @@ export function AppShell({ cover }: { cover: ReactElement }) {
     isPersonPage && currentRegisteredTitle !== NAVIGATION_PAGE_NAMES['/people']
       ? currentRegisteredTitle
       : ''
+  const gameTitle = Object.hasOwn(GAME_TITLES, pathname) ? pageNameForPath(pathname) : ''
+  const detailTitle = personName || gameTitle
   const pageTitle = isPersonPage
     ? personName || NAVIGATION_PAGE_NAMES['/people']
     : sectionTitle?.label || pageNameForPath(location.pathname)
@@ -506,11 +509,14 @@ export function AppShell({ cover }: { cover: ReactElement }) {
               isViewportLocked && 'h-svh min-h-0 overflow-hidden',
             )}
           >
-            <PosterMotion pathname={pathname} pointer={pointer} />
+            <PosterMotion
+              pathname={gameTitle || pathname === '/games' ? '/quiz' : pathname}
+              pointer={pointer}
+            />
             <header
               className={cn(
                 'app-topbar sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 px-4 lg:gap-3 lg:px-6',
-                isPersonPage && 'max-[360px]:gap-1 max-[360px]:px-3',
+                (isPersonPage || gameTitle) && 'max-[360px]:gap-1 max-[360px]:px-3',
               )}
             >
               <span
@@ -536,7 +542,7 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                 <BreadcrumbList
                   className={cn(
                     'flex-nowrap gap-1.5 sm:gap-2',
-                    isPersonPage && 'max-[360px]:gap-1',
+                    (isPersonPage || gameTitle) && 'max-[360px]:gap-1',
                   )}
                 >
                   <BreadcrumbItem className="shrink-0 md:hidden">
@@ -551,12 +557,12 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                   </BreadcrumbItem>
                   <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70" />
                   <BreadcrumbItem className={isPersonPage ? 'shrink-0' : 'min-w-0'}>
-                    {isPersonPage && personName ? (
+                    {detailTitle ? (
                       <BreadcrumbLink
-                        render={<Link to="/people" />}
+                        render={<Link to={gameTitle ? '/games' : '/people'} />}
                         className="truncate text-sm font-medium sm:text-base"
                       >
-                        {NAVIGATION_PAGE_NAMES['/people']}
+                        {gameTitle ? '游戏' : NAVIGATION_PAGE_NAMES['/people']}
                       </BreadcrumbLink>
                     ) : (
                       <BreadcrumbPage className="truncate text-sm font-medium sm:text-base">
@@ -564,12 +570,12 @@ export function AppShell({ cover }: { cover: ReactElement }) {
                       </BreadcrumbPage>
                     )}
                   </BreadcrumbItem>
-                  {isPersonPage && personName && (
+                  {detailTitle && (
                     <>
                       <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70" />
                       <BreadcrumbItem className="min-w-0">
                         <BreadcrumbPage className="truncate text-sm font-medium sm:text-base">
-                          {personName}
+                          {detailTitle}
                         </BreadcrumbPage>
                       </BreadcrumbItem>
                     </>

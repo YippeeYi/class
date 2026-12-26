@@ -31,6 +31,11 @@ try {
   assert.equal(protectedPaths.has('/qb/unknown'), false)
   assert.equal(pageNameForPath('/qb'), 'QB')
   assert.equal('/qb' in NAVIGATION_PAGE_NAMES, false, 'QB must not become a navigation page')
+  assert.equal('/quiz' in NAVIGATION_PAGE_NAMES,false)
+  for(const [path,name] of Object.entries({'/games':'游戏','/games/links':'人物连线','/games/guess':'同窗猜人','/games/order':'时序挑战','/quiz':'答题'})){
+    assert.ok(protectedPaths.has(path))
+    assert.equal(pageNameForPath(path+'/'),name)
+  }
   const expectedTitles = {
     '/qb': '编日史',
     '/': '编日史',
@@ -57,7 +62,7 @@ try {
   }
   assert.deepEqual(
     Object.values(NAVIGATION_PAGE_NAMES),
-    ['编日史', '导览', '记录', '人物', '名言', '统计', '搜索', '答题', '资料', '地图', '致谢'],
+    ['编日史', '导览', '记录', '人物', '名言', '统计', '搜索', '游戏', '资料', '地图', '致谢'],
   )
   const app = await readFrontend('src/app.tsx')
   const shell = await readFrontend('src/components/layout/app-shell.tsx')

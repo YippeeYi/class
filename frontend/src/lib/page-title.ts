@@ -9,7 +9,7 @@ export const NAVIGATION_PAGE_NAMES = {
   '/quotes': '名言',
   '/timeline': '统计',
   '/search': '搜索',
-  '/quiz': '答题',
+  '/games': '游戏',
   '/materials': '资料',
   '/map': '地图',
   '/credits': '致谢',
@@ -17,7 +17,15 @@ export const NAVIGATION_PAGE_NAMES = {
 
 export type PageName = (typeof NAVIGATION_PAGE_NAMES)[keyof typeof NAVIGATION_PAGE_NAMES]
 
-const ROUTE_PAGE_NAMES: Readonly<Record<string, PageName | '验证' | '错误' | 'QB'>> = {
+export const GAME_TITLES = {
+  '/quiz': '答题',
+  '/games/links': '人物连线',
+  '/games/guess': '同窗猜人',
+  '/games/order': '时序挑战',
+} as const
+
+const ROUTE_PAGE_NAMES: Readonly<Record<string, string>> = {
+  ...GAME_TITLES,
   ...NAVIGATION_PAGE_NAMES,
   '/backgrounds': NAVIGATION_PAGE_NAMES['/'],
   '/person': NAVIGATION_PAGE_NAMES['/people'],
