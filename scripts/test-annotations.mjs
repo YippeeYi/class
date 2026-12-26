@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 
@@ -39,7 +40,7 @@ export async function annotationFixture() {
   return { db, scalar, id, hidden, message, supplement, person, normal, admin, rpc, manage }
 }
 
-if (import.meta.main) {
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { db, scalar, id, hidden, message, supplement, person, normal, admin, rpc, manage } = await annotationFixture()
   try {
     const read = (wanted=null,token=normal,include_hidden=false) => rpc(token,'get_class_annotations',{wanted,include_hidden})

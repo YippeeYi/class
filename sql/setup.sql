@@ -1578,7 +1578,14 @@ begin
   elsif action='withdraw' and note.status='published' then note.status := 'withdrawn';
   else raise exception 'Invalid review transition';
   end if;
-  stamp := clock_timestamp();
+  if action='approve' then
+    -- Preserve approval order even when two reviews share a clock tick.
+    perform pg_advisory_xact_lock(49132,hashtext(note.archive_id::text));
+    select greatest(clock_timestamp(),max(published_at)+interval '1 microsecond') into stamp
+      from class_archive_internal.annotations where archive_id=note.archive_id;
+  else
+    stamp := clock_timestamp();
+  end if;
   update class_archive_internal.annotations set status=note.status, reviewed_at=stamp,
     published_at=case when action='approve' then stamp else note.published_at end,
     body=note.body,signature=note.signature,person_id=note.person_id,byline=note.byline,
