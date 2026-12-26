@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { useAnnotationIndex } from '@/features/archive/use-annotations'
 import { AccessChecking } from '@/features/auth/access-gate'
 import {
   getStoredAccessToken,
@@ -32,6 +33,7 @@ type ArchiveData = { records: RecordItem[]; people: Person[]; quotes: Quote[] }
 type GuideSeed = { data: ArchiveData; version: string }
 type ReadingPositions = Map<string, { key: string; state: unknown; scrollY: number }[]>
 type ArchiveContextValue = {
+  annotations: ReturnType<typeof useAnnotationIndex>
   positions: ReadingPositions
   recordOrder: 'ascending' | 'descending'
   setRecordOrder: (order: 'ascending' | 'descending') => void
@@ -244,6 +246,7 @@ function ScopedArchive({
   changeScope: (value: boolean, seed?: GuideSeed) => void
 }) {
   const version = useDataVersion()
+  const annotations = useAnnotationIndex(full, version)
   const [requested, setRequested] = useState(false)
   const [revision, setRevision] = useState(0)
   const { initial, remember } = useReadingSeed<ArchiveData>('archive', version)
@@ -304,6 +307,7 @@ function ScopedArchive({
   const value = useMemo(
     () => ({
       positions,
+      annotations,
       data: displayed,
       loading: !displayed,
       retrying,
@@ -319,6 +323,7 @@ function ScopedArchive({
     }),
     [
       positions,
+      annotations,
       displayed,
       version,
       data,

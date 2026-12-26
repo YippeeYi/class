@@ -54,7 +54,7 @@
 
 ### 浅色浮动提示框
 
-移除访问权限、手动复制、正文注释、查看注解、记录跳转操作和统计图表提示共用 `tailwind.css` 的浮层规则。Dialog、AlertDialog、HoverCard 和 Popover 由原有插槽接入，业务卡片与图表提示通过 `className` 加入 `app-overlay`。
+移除访问权限、手动复制、正文注释、集注投稿与放弃确认、记录跳转操作和统计图表提示共用 `tailwind.css` 的浮层规则。Dialog、AlertDialog、HoverCard 和 Popover 由原有插槽接入，业务卡片与图表提示通过 `className` 加入 `app-overlay`。
 
 底色和文字分别用 `--popover`、`--popover-foreground`，圆角用 `--radius-control`。`box-shadow` 只绘制 `0 0 0 1px var(--rule), var(--elevation-overlay)`，即一圈细线和向右、向下各 4px 的无模糊投影。原有边框占位可设为透明以保持尺寸，禁止叠加可见边框或卡片外圈。保留按钮的焦点环。深色 Tooltip、页内 Alert、隐藏模式提示和全屏图片查看器维持原样。
 
@@ -69,6 +69,7 @@
 |找人或查资料|人物属性用键值和标签，叙述用正文，列表用索引，结果用摘录|仅关键词做高亮，保留原文链接、人名、来源和数量。搜索框与筛选紧邻结果，不重复显示页标题|
 |比较数据或管理表单|Table、图表、Field、ButtonGroup|表头有单位，数值对齐，窄屏局部横滚。保留管理场景密度、权限说明、保存结果、行级错误恢复和危险操作隔离|
 |检查图片、音视频|媒体占位 + ImageViewer 或原播放器|先预留尺寸再解码，缩略图与原图分开。查看器支持关闭、键盘和触摸。加载失败保留说明和重试，禁止把受保护 URL 写入持久缓存|
+|集注阅读|RecordAnnotation 组合 Collapsible|正文栏下方常显入口，细线和留白分隔。署名与北京时间用界面元信息，正文用书体 text-reading。原注保留完整正文标记|
 |临时说明或操作|Popover、Dialog、Sheet 等现有浮层|锚定内容用浮层，窄屏复杂筛选用抽屉，模态只用于需要集中完成的任务。长内容内部滚动，关闭后焦点可返回|
 
 ## 从动作选择控件

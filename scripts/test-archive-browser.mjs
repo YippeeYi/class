@@ -1,3 +1,4 @@
+import {testAnnotationBrowser} from './test-annotation-browser.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -27,6 +28,7 @@ const fixtureImage='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="1
 const fixturePreview=fixtureImage.replaceAll('"80"','"40"').replaceAll('"120"','"60"')
 const ordinary=[]
 try {
+  await testAnnotationBrowser(browser,origin)
   for(const [admin,width,extra] of [[false,390,false],[false,390,true],[false,1280,true],[true,1280,true],[true,390,true]]) {
     let valid=true
     let adminRole=admin
@@ -54,6 +56,11 @@ try {
         const send=value=>route.fulfill({headers,body:JSON.stringify(value)})
         if(key==='refresh_invite_access') return send(valid)
         if(key==='has_class_record_admin_access') { checks++; return send(valid&&adminRole) }
+        if(key==='get_class_annotations') {
+          const {wanted,include_hidden}=req.postDataJSON()
+          assert.ok(!include_hidden || admin)
+          return send(wanted ? [] : Object.fromEntries(records.filter(r=>!r.hidden || include_hidden).map(r=>[r.archive_id,0])))
+        }
         if(key==='get_class_data_version') {
           return send(expanded?'5':noContinuation?'4':testDatePrecision?'3':'1')
         }
@@ -229,6 +236,11 @@ try {
         await record(3).getByRole('button',{name:/附件 1/}).click()
         const attachment=record(3).getByRole('button',{name:/续篇附件/})
         await attachment.waitFor()
+        const annotationToggle=record(3).getByRole('button',{name:'集注',exact:true})
+        await annotationToggle.click()
+        await record(3).getByText('尚无已发表的集注。').waitFor()
+        assert.ok(await attachment.isVisible())
+        await annotationToggle.click()
         await fits()
         const attachmentDownload=page.waitForEvent('download')
         await attachment.click()

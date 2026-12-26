@@ -16,7 +16,7 @@ session 同时受以下条件约束：90 天未使用失效、`expires_at` 绝�
 
 ## 3. token 泄露后的影响范围
 
-token 是 bearer credential：攻击者取得原始 token 后，可以在另一台设备上以该 session 的权限访问，直到 session 到期或管理员撤销。普通 token 不具备写入、管理或隐藏 Quiz 权限；管理员 token 的泄露影响更大，应更谨慎保管。
+token 是 bearer credential：攻击者取得原始 token 后，可以在另一台设备上以该 session 的权限访问，直到 session 到期或管理员撤销。普通 token 可为有权阅读的原文投稿，不能修改原档案、审核或读取隐藏 Quiz；管理员 token 的泄露影响更大，应更谨慎保管。
 
 档案升级后，受保护扫描和隐藏媒体通过 archive-media Edge Function 逐请求复核邀请码。Range 请求同样复核。普通资源仍使用限时签名。迁移前已签发的链接要等原有效期结束，已经下载的副本由设备持有人控制。生产策略和有效期以切换前实际目录及授权测试为准。
 
@@ -67,7 +67,7 @@ select public.revoke_all_invite_access_sessions();
 
 ## 存储方案结论
 
-当前继续使用 `localStorage` 是合适的工程取舍。改用 HttpOnly Cookie 需要新增同源后端代理、Cookie 会话和 CSRF 防护，会实质改变当前纯前端 + Supabase 架构。本站已通过自托管全部运行时脚本、严格 CSP、系统性 HTML 注入防护和服务端最小权限，将 localStorage 的主要风险收敛到“本站发生 XSS 或用户主动运行恶意代码”这一剩余场景。若未来加入可写用户内容、第三方脚本或复杂后台，再重新评估 HttpOnly Cookie 代理。
+当前继续使用 `localStorage` 是合适的工程取舍。改用 HttpOnly Cookie 需要新增同源后端代理、Cookie 会话和 CSRF 防护，会实质改变当前纯前端 + Supabase 架构。本站已通过自托管全部运行时脚本、严格 CSP、系统性 HTML 注入防护和服务端最小权限，将 localStorage 的主要风险收敛到“本站发生 XSS 或用户主动运行恶意代码”这一剩余场景。集注不解析用户输入的标记，不扩展脚本或嵌入来源。
 
 ## 档案范围与切换验收
 
@@ -76,3 +76,11 @@ select public.revoke_all_invite_access_sessions();
 新策略以媒体目录中的授权和摘要为准。带用户邀请码头的 Edge 请求先调用普通角色 RPC，再由服务端读取已获准对象；每个视频 Range 单独复核。浏览器用同源临时句柄向当前标签页索取此次请求所需凭据，worker 不写 Cache Storage。纸本预览使用本地导出的压缩副本，查看和下载原件时再独立授权读取原始字节。其余敏感媒体不启用额外的付费变换。切换前核对 Edge 限额、CDN 不缓存私有响应、撤销后新 Range、历史签名剩余有效期，以及没有旁路 policy 和公开 bucket。
 
 生产目录由维护者在 Supabase SQL Editor 运行 `sql/archive-production-catalog.sql`，将结果保存在受保护审查目录。另在 Dashboard 读取项目签名、Storage、函数环境及部署设置，只提供脱敏配置和授权测试结果。仓库 SQL 与本地模拟无法证明生产现状。
+
+## 集注边界
+
+私有表启用 RLS 并撤销直接读写。安全定义函数固定搜索路径，显式撤销默认授权。get_class_annotations 和 submit_class_annotation 复用邀请码请求头和服务端权限函数，完整范围必须另有管理员权限。服务端先检查记录、箴言、页补充之间 UUID 的唯一性，再按当前 hidden 和实体类型关联。无权、缺失和重号都不返回集注或计数。manage_class_annotations 仅供 service_role 调用。
+
+写入只接受目标、范围、幂等 UUID、纯文本正文和署名。正文限 1–2000 字，昵称限 1–24 字。每会话每 10 分钟最多新增 5 则，锁定会话行后先检查重复请求，复用同一键不得更改内容。独立保存原稿、投稿时的署名、服务端时间及审核变化。后台保留内部会话 UUID，读者只收到发表的集注 UUID、正文、署名和发表时间。匿名仅指公开署名。
+
+权限由请求时数据库判断。已打开的网页在现有授权复核、范围变更、缓存清理或接口拒绝时卸载相应数据并取消请求。远程撤销到浏览器得知之间仍有复核间隔，无法收回已经阅读的内容。详见[审核与恢复](annotations.md)。

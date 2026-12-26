@@ -161,9 +161,13 @@ try {
       headers:{...apiHeaders,'content-type':'image/svg+xml','cache-control':'private, no-store'}, body,
     }).catch(error => { if (!request.failure()) throw error })
   })
-  const mockVersion = (target) => target.route('**/rest/v1/rpc/get_class_data_version', (route) =>
-    route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: apiHeaders, body: '"1"' }),
-  )
+  const mockVersion = async (target) => {
+    await target.route('**/rest/v1/rpc/get_class_annotations', route =>
+      route.fulfill({ headers: apiHeaders, json: route.request().postDataJSON()?.wanted ? [] : { r1:0, r2:0, r3:0 } }))
+    await target.route('**/rest/v1/rpc/get_class_data_version', (route) =>
+      route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: apiHeaders, body: '"1"' }),
+    )
+  }
   await page.context().route('https://api.github.com/repos/YippeeYi/class', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ stargazers_count: 17 }) }))
   await mockVersion(page)
   await page.route('**/rest/v1/rpc/refresh_invite_access', route => route.fulfill({status:200, headers:apiHeaders,body:'true'}))

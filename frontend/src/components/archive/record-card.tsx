@@ -221,18 +221,8 @@ export const RecordCard = memo(function RecordCard({
               )}
             </div>
           )}
-          {(annotation ||
-            record.attachments.length > 0 ||
-            showSourceAction ||
-            record.archiveId) && (
+          {(record.attachments.length > 0 || showSourceAction || record.archiveId) && (
             <span className="record-actions">
-              {annotation && (
-                <RecordAnnotation
-                  annotation={annotation}
-                  label={recordDisplayTitle(record)}
-                  onRecordReference={onRecordReference}
-                />
-              )}
               {record.attachments.length > 0 && (
                 <CollapsibleTrigger
                   render={
@@ -314,6 +304,14 @@ export const RecordCard = memo(function RecordCard({
                 ))}
               </div>
             </CollapsibleContent>
+          )}
+          {(annotation || record.archiveId) && (
+            <RecordAnnotation
+              key={record.archiveId}
+              record={record}
+              annotation={annotation}
+              onRecordReference={onRecordReference}
+            />
           )}
         </CardContent>
       </Card>

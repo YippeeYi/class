@@ -88,6 +88,12 @@ export function sampleTables({ tables, members }, key, url, body, role) {
   if (key === 'refresh_invite_access') return available && role === body.input_token
   if (!available) return null
   switch (key) {
+    case 'get_class_annotations': {
+      const visible = [...records,...tables.class_page_messages,...tables.class_archive_supplements]
+        .filter(r=>!r.hidden || (admin && body.include_hidden))
+      if (!body.wanted) return Object.fromEntries(visible.map(r=>[r.archive_id,0]))
+      return visible.some(r=>r.archive_id===body.wanted) ? [] : null
+    }
     case 'get_class_data_version': return role === 'DEMO-MAIN' ? '12' : '11'
     case 'has_class_record_admin_access': return admin
     case 'get_class_full_version': return admin ? '13' : null
