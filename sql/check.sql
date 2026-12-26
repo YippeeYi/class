@@ -706,3 +706,15 @@ select 'archive.former_quotes_boundary',
           not has_any_column_privilege('anon',to_regclass('public.class_quotes'),'select')
           and not has_any_column_privilege('authenticated',to_regclass('public.class_quotes'),'select'))
          then 'PASS' else 'FAIL' end;
+
+select 'annotations.private_and_moderated' as check_item,
+  case when (select relrowsecurity from pg_class where oid='class_archive_internal.annotations'::regclass)
+    and has_function_privilege('service_role','public.manage_class_annotations(text,jsonb)','execute')
+    and not exists (select from unnest(array['anon','authenticated']) reader
+      where has_function_privilege(reader,'public.manage_class_annotations(text,jsonb)','execute')
+        or has_table_privilege(reader,'class_archive_internal.annotations','select,insert,update,delete')
+        or has_schema_privilege(reader,'class_archive_internal','usage')
+        or not has_function_privilege(reader,'public.get_class_annotations(uuid,boolean)','execute')
+        or not has_function_privilege(reader,'public.submit_class_annotation(uuid,boolean,uuid,text,text,uuid,text)','execute'))
+    and not exists (select from class_archive_internal.annotation_targets where matches<>1)
+  then 'PASS' else 'FAIL' end as result;

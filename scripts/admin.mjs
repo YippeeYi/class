@@ -41,6 +41,7 @@ import { compileArchive } from './archive-model.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 process.umask(0o077);
 import { privateAssetCacheControl, repairStorageCache } from './storage-cache.mjs';
+import { runAnnotations } from './admin-annotations.mjs';
 import { createAccessAdmin } from './admin-access.mjs';
 import {
     createAdminRequest,
@@ -90,7 +91,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
     process.exit(0);
 }
 
-if (!['audit', 'publish', 'resume', 'rollback', 'invites', 'sessions', 'attempts', 'storage-cache'].includes(command)) {
+if (!['audit', 'publish', 'resume', 'rollback', 'invites', 'sessions', 'attempts', 'annotations', 'storage-cache'].includes(command)) {
     console.error(`Unknown command: ${command}`);
     printAdminUsage();
     process.exit(1);
@@ -678,6 +679,7 @@ try {
     else if (command === 'invites' && commandArgs[0] === 'list') await listInvites();
     else if (command === 'invites' && commandArgs[0] === 'check') await checkInvite();
     else if (command === 'sessions') await runSessions();
+    else if (command === 'annotations') await runAnnotations(request, commandArgs, root, url);
     else if (command === 'attempts') await runAttempts();
     else throw new Error('Use invites generate, invites list, or invites check.');
 } catch (error) {

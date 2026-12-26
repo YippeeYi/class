@@ -45,6 +45,11 @@ for (const name of migrations.slice(1)) {
   assert.ok(rollbackMigrations.has(name), `migration requires a reviewed rollback companion: ${name}`)
 }
 
+const annotations = migrations.find(name => name.endsWith('_collective_annotations.sql'))
+assert.ok(annotations)
+assert.ok((await readFile(path.join(root, 'sql/setup.sql'), 'utf8')).includes(
+  await readFile(path.join(migrationsRoot, annotations), 'utf8')), 'setup must include the annotation migration')
+
 if (migrations.length === 1) {
   const [setup, baseline] = await Promise.all([
     readFile(path.join(root, 'sql', 'setup.sql'), 'utf8'),

@@ -65,6 +65,13 @@ Direct script usage:
   node scripts/admin.mjs sessions revoke --id UUID --confirm-revoke
   node scripts/admin.mjs sessions revoke-all --confirm-revoke-all
   node scripts/admin.mjs attempts cleanup --confirm-cleanup
+  node scripts/admin.mjs annotations list [--status pending|published|rejected|withdrawn]
+  node scripts/admin.mjs annotations show --id UUID
+  node scripts/admin.mjs annotations approve --id UUID [--body-file FILE] [--person UUID|--nickname TEXT|--anonymous] --confirm-approve
+  node scripts/admin.mjs annotations reject --id UUID --confirm-reject
+  node scripts/admin.mjs annotations withdraw --id UUID --confirm-withdraw
+  node scripts/admin.mjs annotations export
+  node scripts/admin.mjs annotations restore --snapshot FILENAME --confirm-restore
 
 The local audit command does not need credentials. Other commands use
 SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Invite generation and single-code
