@@ -5,7 +5,14 @@ import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
 import { recordStableKey } from '@/lib/record-identity'
 import type { RecordItem } from '@/types/domain'
-import { connectionRound, type Graph, moves, type Step } from './graph'
+import {
+  connectionChoices,
+  connectionRound,
+  type Graph,
+  remainingPath,
+  type Step,
+  sharesRecord,
+} from './graph'
 import { Board, Evidence, Excerpt, Feedback, NextRound, PersonLink } from './shared'
 
 function Trail({ graph, path, title }: { graph: Graph; path: Step[]; title: string }) {
@@ -33,22 +40,124 @@ function Trail({ graph, path, title }: { graph: Graph; path: Step[]; title: stri
   )
 }
 
+function ConnectionStep({
+  graph,
+  start,
+  goal,
+  path,
+  onPath,
+  onReveal,
+}: {
+  graph: Graph
+  start: string
+  goal: string
+  path: Step[]
+  onPath: (path: Step[]) => void
+  onReveal: () => void
+}) {
+  const current = path.at(-1)?.to ?? start
+  const [choices] = useState(() => connectionChoices(graph, start, goal, path))
+  const [person, setPerson] = useState<string>()
+  const [record, setRecord] = useState<RecordItem>()
+  const [wrong, setWrong] = useState(false)
+
+  const confirm = () => {
+    if (!person || !record) return
+    if (!sharesRecord(graph, current, person, record)) {
+      setWrong(true)
+      return
+    }
+    onPath([...path, { from: current, to: person, record }])
+  }
+
+  return (
+    <>
+      <div>
+        <h3 className="mb-2 text-control font-semibold">选择下一位人物</h3>
+        <div className="flex flex-wrap gap-2">
+          {choices.people.map((id) => (
+            <Button
+              key={id}
+              variant="outline"
+              className="quiz-option h-auto min-h-11 max-w-full whitespace-normal"
+              aria-pressed={person === id}
+              onClick={() => {
+                setPerson(id)
+                setWrong(false)
+              }}
+            >
+              {graph.names.get(id)?.name}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <h3 className="text-control font-semibold">选择共同记录</h3>
+        {choices.records.map((row) => (
+          <Button
+            key={recordStableKey(row)}
+            variant="outline"
+            className="quiz-option block h-auto min-w-0 px-3 py-2 text-left whitespace-normal"
+            aria-pressed={record === row}
+            onClick={() => {
+              setRecord(row)
+              setWrong(false)
+            }}
+          >
+            <span className="block text-meta text-primary">{row.date || '日期待考'}</span>
+            <span className="font-normal">
+              <Excerpt record={row} />
+            </span>
+          </Button>
+        ))}
+      </div>
+      {wrong && <Feedback correct={false}>回答错误，请重新选择</Feedback>}
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <Button className="min-h-11" disabled={!person || !record} onClick={confirm}>
+          确认
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-11"
+          disabled={!path.length}
+          onClick={() => onPath(path.slice(0, -1))}
+        >
+          <CornerUpLeft />
+          上一步
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-11"
+          disabled={!path.length && !person && !record}
+          onClick={() => {
+            setPerson(undefined)
+            setRecord(undefined)
+            setWrong(false)
+            onPath([])
+          }}
+        >
+          <RotateCcw />
+          重新开始
+        </Button>
+        <Button variant="ghost" className="min-h-11 sm:ml-auto" onClick={onReveal}>
+          给出答案
+        </Button>
+      </div>
+    </>
+  )
+}
+
 export function ConnectionGame({ graph }: { graph: Graph }) {
   const [reference, setReference] = useState(() => connectionRound(graph))
   const [path, setPath] = useState<Step[]>([])
-  const [selected, setSelected] = useState<RecordItem>()
+  const [answer, setAnswer] = useState<Step[]>()
   const start = reference[0]?.from
   const goal = reference.at(-1)?.to
   if (!start || !goal)
     return <EmptyState title="暂无可连线的人物" description="当前范围没有两位共同出现的人物。" />
   const current = path.at(-1)?.to ?? start
   const won = current === goal
-  const choices = won ? new Map<RecordItem, string[]>() : moves(graph, start, goal, path)
   const name = (id: string) => graph.names.get(id)?.name
-  const reset = () => {
-    setSelected(undefined)
-    setPath([])
-  }
   return (
     <>
       <Board label="连线" score={`已走 ${path.length} 步`}>
@@ -66,17 +175,24 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
         <p className="text-meta text-muted-foreground">
           沿原文中的人物标记逐步连线。连线仅表示同一则记录中出现过两人，与现实中的亲疏无关。
         </p>
-        {won ? (
+        {won || answer ? (
           <>
-            <Feedback correct>
-              抵达终点！
-              {path.length === reference.length
-                ? '你走出了最短路径。'
-                : `最短路径只需 ${reference.length} 步。`}
-            </Feedback>
+            {won ? (
+              <Feedback correct>
+                抵达终点！
+                {path.length === reference.length
+                  ? '你走出了最短路径。'
+                  : `最短路径只需 ${reference.length} 步。`}
+              </Feedback>
+            ) : (
+              <p role="status" className="text-primary">
+                已查看答案，本轮不计为自主通关。
+              </p>
+            )}
             <NextRound
               onClick={() => {
-                reset()
+                setAnswer(undefined)
+                setPath([])
                 setReference(connectionRound(graph))
               }}
             />
@@ -86,72 +202,27 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
             <p role="status" className="text-data">
               当前人物　<strong className="text-primary">{name(current)}</strong>
             </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                className="min-h-10"
-                disabled={!path.length && !selected}
-                onClick={() => (selected ? setSelected(undefined) : setPath(path.slice(0, -1)))}
-              >
-                <CornerUpLeft />
-                上一步
-              </Button>
-              <Button
-                variant="outline"
-                className="min-h-10"
-                disabled={!path.length && !selected}
-                onClick={reset}
-              >
-                <RotateCcw />
-                重新开始
-              </Button>
-            </div>
+            <ConnectionStep
+              key={current}
+              graph={graph}
+              start={start}
+              goal={goal}
+              path={path}
+              onPath={setPath}
+              onReveal={() => setAnswer([...path, ...remainingPath(graph, start, goal, path)])}
+            />
           </>
         )}
       </Board>
-      {!won &&
-        (selected ? (
-          <Board label="选择下一位人物" score={`第 ${path.length + 1} 步`}>
-            <div className="flex flex-wrap gap-2">
-              {choices.get(selected)?.map((id) => (
-                <Button
-                  key={id}
-                  className="min-h-11"
-                  onClick={() => {
-                    setPath([...path, { from: current, to: id, record: selected }])
-                    setSelected(undefined)
-                  }}
-                >
-                  {name(id)}
-                  <ArrowRight />
-                </Button>
-              ))}
-            </div>
-            <Evidence key={recordStableKey(selected)} record={selected} expanded />
-          </Board>
-        ) : (
-          <Board label="选择一则共同记录" score={`${choices.size} 则`}>
-            <p className="text-meta text-muted-foreground">
-              只列出无需重访人物、仍能抵达终点的走法。
-            </p>
-            <div className="grid max-h-[42dvh] min-w-0 gap-1 overflow-y-auto overscroll-contain p-1">
-              {[...choices].map(([record, ids]) => (
-                <Button
-                  key={recordStableKey(record)}
-                  variant="ghost"
-                  className="block h-auto min-h-11 w-full min-w-0 border-b px-2 py-3 text-left font-normal whitespace-normal"
-                  onClick={() => setSelected(record)}
-                >
-                  <span className="mb-1 block text-meta font-medium text-primary">
-                    {record.date || '日期待考'} · {ids.map(name).join('、')}
-                  </span>
-                  <Excerpt record={record} />
-                </Button>
-              ))}
-            </div>
-          </Board>
-        ))}
-      <Trail graph={graph} path={path} title={won ? '你的路径' : '已经过'} />
+      {answer ? (
+        <Trail
+          graph={graph}
+          path={answer}
+          title={path.length ? '已走路径与后续答案' : '参考最短路径'}
+        />
+      ) : (
+        <Trail graph={graph} path={path} title={won ? '你的路径' : '已经过'} />
+      )}
       {won && <Trail graph={graph} path={reference} title="参考最短路径" />}
     </>
   )

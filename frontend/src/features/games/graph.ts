@@ -1,4 +1,5 @@
 import { extractParticipantIds } from '../../lib/markup.ts'
+import { recordStableKey } from '../../lib/record-identity.ts'
 import { visibleRecords } from '../../lib/record-stream.ts'
 import type { Person, RecordItem } from '../../types/domain.ts'
 
@@ -55,6 +56,17 @@ export function explore(graph: Graph, start: string, blocked = new Set<string>()
   return { distances, parents }
 }
 
+function pathTo(parents: Map<string, Step>, goal: string) {
+  const path: Step[] = []
+  for (let edge = parents.get(goal); edge; edge = parents.get(edge.from)) path.unshift(edge)
+  return path
+}
+
+export function remainingPath(graph: Graph, start: string, goal: string, path: Step[]) {
+  const current = path.at(-1)?.to ?? start
+  return pathTo(explore(graph, current, new Set(path.map((step) => step.from))).parents, goal)
+}
+
 export function connectionRound(graph: Graph, random = Math.random) {
   const starts = [...graph.edges.keys()]
   const offset = Math.floor(random() * starts.length)
@@ -71,9 +83,7 @@ export function connectionRound(graph: Graph, random = Math.random) {
     }
     const goal = best[Math.floor(random() * best.length)]?.[0]
     if (!goal) continue
-    const path: Step[] = []
-    for (let edge = parents.get(goal); edge; edge = parents.get(edge.from)) path.unshift(edge)
-    return path
+    return pathTo(parents, goal)
   }
   return fallback
 }
@@ -92,4 +102,75 @@ export function moves(graph: Graph, start: string, goal: string, path: Step[]) {
     }
   }
   return choices
+}
+
+function shuffled<T>(values: Iterable<T>, random: () => number) {
+  const items = [...values]
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1))
+    const a = items[i]
+    const b = items[j]
+    if (a === undefined || b === undefined) continue
+    items[i] = b
+    items[j] = a
+  }
+  return items
+}
+
+export function connectionChoices(
+  graph: Graph,
+  start: string,
+  goal: string,
+  path: Step[],
+  random = Math.random,
+) {
+  const first = remainingPath(graph, start, goal, path)[0]
+  if (!first) return { people: [], records: [] }
+  const current = first.from
+  const options = moves(graph, start, goal, path)
+  const reachable = new Set([...options.values()].flat())
+  const people = new Set([first.to])
+  const records = new Map<string, RecordItem>()
+  // Always offer a shortest continuation, and a second route when one exists.
+  for (const id of shuffled(reachable, random)) {
+    if (people.size >= 2) break
+    people.add(id)
+  }
+  const adjacent = graph.edges.get(current)
+  for (const id of people) {
+    const evidence = adjacent?.get(id) ?? []
+    const record = evidence[Math.floor(random() * evidence.length)]
+    if (record) records.set(recordStableKey(record), record)
+  }
+
+  // A distractor must never make a real co-occurrence lead into a dead end.
+  const visited = new Set([start, ...path.map((step) => step.to)])
+  for (const id of shuffled(graph.appearances.keys(), random)) {
+    if (people.size >= 4) break
+    if (!visited.has(id) && (!adjacent?.has(id) || reachable.has(id))) people.add(id)
+  }
+  const addRecords = (rows: RecordItem[]) => {
+    for (const row of shuffled(rows, random)) {
+      if (records.size >= 3) break
+      records.set(recordStableKey(row), row)
+    }
+  }
+  addRecords(graph.appearances.get(current) ?? [])
+  if (records.size < 3) {
+    for (const id of shuffled(graph.appearances.keys(), random)) {
+      addRecords(graph.appearances.get(id) ?? [])
+      if (records.size >= 3) break
+    }
+  }
+  return { people: shuffled(people, random), records: shuffled(records.values(), random) }
+}
+
+export function sharesRecord(graph: Graph, from: string, to: string, record: RecordItem) {
+  const key = recordStableKey(record)
+  return (
+    graph.edges
+      .get(from)
+      ?.get(to)
+      ?.some((row) => recordStableKey(row) === key) ?? false
+  )
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildGraph, connectionRound, explore, moves } from '../frontend/src/features/games/graph.ts'
+import { buildGraph, connectionChoices, connectionRound, explore, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
 import { compareGuess, guessRound, roster } from '../frontend/src/features/games/guess.ts'
 import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
 
@@ -33,6 +33,49 @@ for(let i=0;i<50;i++){
   assert.equal(explore(graph,start).distances.get(goal),path.length)
   path.forEach(({to,record},j)=>assert.ok(moves(graph,start,goal,path.slice(0,j)).get(record).includes(to)))
 }
+
+const bridge = row('bridge',['a','b','e'])
+const fork = buildGraph([...records,bridge,row('ec',['e','c'])],people,false)
+const initial = connectionChoices(fork,'a','d',[],()=>0.99)
+assert.ok(initial.people.includes('b') && initial.people.includes('e'))
+assert.ok(initial.records.includes(bridge))
+assert.ok(sharesRecord(fork,'a','b',{...bridge}))
+assert.ok(sharesRecord(fork,'a','e',bridge))
+assert.ok(!sharesRecord(fork,'a','e',ab))
+assert.ok(!sharesRecord(fork,'a','b',records[2]))
+assert.deepEqual(remainingPath(graph,'a','d',[]).map(step=>step.to),['b','c','d'])
+assert.deepEqual(remainingPath(full,'a','d',[]).map(step=>step.to),['d'])
+assert.deepEqual(remainingPath(graph,'a','d',[{from:'a',to:'f',record:records[5]}]),[])
+assert.equal(connectionChoices(buildGraph([ab],people,false),'a','b',[]).records.length,1)
+assert.deepEqual(connectionChoices(buildGraph([],people,false),'a','b',[]),{people:[],records:[]})
+
+// Exercise every offered pair recursively, including alternative evidence and detours.
+function checkTurns(g,path,random) {
+  const current=path.at(-1)?.to ?? 'a'
+  if(current==='d')return
+  const choices=connectionChoices(g,'a','d',path,random)
+  assert.ok(choices.people.length<=4 && choices.records.length<=3)
+  assert.equal(new Set(choices.people).size,choices.people.length)
+  assert.equal(new Set(choices.records.map(r=>r.id)).size,choices.records.length)
+  assert.ok(choices.records.every(r=>!r.hidden))
+  const visited=new Set(['a',...path.map(step=>step.to)])
+  const answer=remainingPath(g,'a','d',path)
+  assert.equal(answer.at(-1)?.to,'d')
+  assert.ok(choices.people.includes(answer[0].to))
+  let accepted=0
+  for(const to of choices.people){
+    assert.ok(!visited.has(to) && to!=='g')
+    for(const record of choices.records){
+      const pair=sharesRecord(g,current,to,record)
+      assert.equal(pair,g.appearances.get(current).includes(record) && g.appearances.get(to).includes(record))
+      if(!pair)continue
+      accepted++
+      checkTurns(g,[...path,{from:current,to,record}],random)
+    }
+  }
+  assert.ok(accepted>0)
+}
+for(const g of [graph,fork])for(const n of [0,0.2,0.5,0.99])checkTurns(g,[],()=>n)
 
 const students=roster(graph)
 assert.deepEqual(students.map(s=>s.person.id),['a','b','c','d','e'])

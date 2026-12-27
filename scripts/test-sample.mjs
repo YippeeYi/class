@@ -277,7 +277,7 @@ async function assertReaderStability() {
   await reader.setViewportSize({width:1280,height:820})
   await openSection('games')
   await openSection('games/links')
-  await reader.getByRole('heading',{name:'选择一则共同记录'}).waitFor()
+  await reader.getByRole('heading',{name:'选择共同记录'}).waitFor()
   await reader.locator('.app-topbar a[href$="/games"]').click()
   await openSection('quiz')
   await reader.locator('.quiz-question-prompt').waitFor()
