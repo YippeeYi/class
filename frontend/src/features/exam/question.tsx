@@ -1,0 +1,142 @@
+import { PersonPicker } from '@/components/archive/person-picker'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { useFilteredText } from '@/features/preferences/content-preferences'
+import type { Answer, Question } from './model'
+
+function Text({ text }: { text: string }) {
+  return <span className="font-book text-reading whitespace-pre-wrap">{useFilteredText(text)}</span>
+}
+
+export function ExamQuestion({
+  q,
+  value,
+  onChange,
+}: {
+  q: Question
+  value: Answer
+  onChange?: (a: Answer) => void
+}) {
+  if (q.type === 'links') {
+    const name = (id: string) => q.people.find((p) => p.id === id)?.name
+    const ids = Array.isArray(value) ? value : Array<string>(q.steps * 2 - 1).fill('')
+    const update = (i: number, v: string) => onChange?.(ids.map((x, j) => (i === j ? v : x)))
+    return (
+      <>
+        <h3 className="text-section-title font-semibold">
+          {name(q.start)} → {name(q.end)} · {q.steps} 步
+        </h3>
+        <p className="text-meta text-muted-foreground">
+          逐步填写共同记录和中间人物。人物不可重复，所有连线有效得满分。
+        </p>
+        <ol className="divide-y">
+          {q.records.map((record, i) => (
+            <li key={record.number} className="py-2">
+              <span className="block text-meta font-medium text-primary">
+                第 {i + 1} 则　{record.date || '日期待考'}
+              </span>
+              <Text text={record.body} />
+            </li>
+          ))}
+        </ol>
+        {onChange && (
+          <div className="grid gap-3">
+            {Array.from({ length: q.steps }, (_, i) => i).map((i) => (
+              <div
+                key={`edge-${i + 1}`}
+                className="grid grid-cols-[auto_1fr_1fr] items-center gap-2"
+              >
+                <span className="text-control">第 {i + 1} 步</span>
+                <NativeSelect
+                  className="w-full min-w-0 [&_select]:h-11"
+                  aria-label={`第 ${i + 1} 步共同记录`}
+                  value={ids[2 * i]}
+                  onChange={(e) => update(2 * i, e.target.value)}
+                >
+                  <NativeSelectOption value="">共同记录</NativeSelectOption>
+                  {q.records.map((r, j) => (
+                    <NativeSelectOption key={r.number} value={j}>
+                      第 {j + 1} 则
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                {i === q.steps - 1 ? (
+                  <strong className="text-center text-primary">{name(q.end)}</strong>
+                ) : (
+                  <NativeSelect
+                    className="w-full min-w-0 [&_select]:h-11"
+                    aria-label={`第 ${i + 1} 步到达人物`}
+                    value={ids[2 * i + 1]}
+                    onChange={(e) => update(2 * i + 1, e.target.value)}
+                  >
+                    <NativeSelectOption value="">到达人物</NativeSelectOption>
+                    {q.people
+                      .filter((p) => p.id !== q.start && p.id !== q.end)
+                      .map((p) => (
+                        <NativeSelectOption key={p.id} value={p.id}>
+                          {p.name}
+                        </NativeSelectOption>
+                      ))}
+                  </NativeSelect>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    )
+  }
+  if (q.type === 'guess')
+    return (
+      <>
+        <h3 className="font-semibold">根据往事，找出方框中的同一位同学。</h3>
+        {q.clues.map((text) => (
+          <p className="border-l-2 border-primary/40 pl-3" key={text}>
+            <Text text={text} />
+          </p>
+        ))}
+        {onChange && (
+          <PersonPicker
+            label="选择同学"
+            value={String(value || '')}
+            people={q.people.map((p) => ({ value: p.id, label: p.name }))}
+            onChange={onChange}
+          />
+        )}
+      </>
+    )
+  return (
+    <>
+      <h3 className="font-semibold">{q.prompt}</h3>
+      <p>
+        <Text text={q.body} />
+      </p>
+      {onChange &&
+        (q.type === 'fill' ? (
+          <Input
+            aria-label="填写答案"
+            autoComplete="off"
+            className="min-h-11"
+            maxLength={64}
+            value={String(value ?? '')}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {q.options.map((option, i) => (
+              <Button
+                key={option}
+                variant="outline"
+                aria-pressed={value === String(i)}
+                className="quiz-option h-auto min-h-11 justify-start px-3 py-2 text-left whitespace-normal"
+                onClick={() => onChange(String(i))}
+              >
+                {String.fromCharCode(65 + i)}　<Text text={option} />
+              </Button>
+            ))}
+          </div>
+        ))}
+    </>
+  )
+}

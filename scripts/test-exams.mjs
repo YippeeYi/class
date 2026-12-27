@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {readFile} from 'node:fs/promises'
+import {fileURLToPath} from 'node:url'
+import {annotationFixture} from './test-annotations.mjs'
+import {compileBank} from './exam-bank.mjs'
+
+const migration='20261228001600_archive_exams'
+export async function examFixture(){
+  const fixture=await annotationFixture()
+  const {db,scalar,rpc}=fixture
+  if(!await scalar("to_regprocedure('public.class_exam(text,uuid,jsonb)') is not null"))
+    await db.exec(await readFile('supabase/migrations/'+migration+'.sql','utf8'))
+  const names=Array.from('甲乙丙丁戊己庚辛',letter=>'小'+letter)
+  for(const [i,name] of names.entries()){
+    await db.query('insert into public.class_people(id,name,role,archive_id) values ($1,$2,$3,$4)',['s'+i,name,'student',randomUUID()])
+  }
+  for(let i=0;i<40;i++){
+    const a=i%8,b=(i+1)%8
+    const content='[[person:s'+a+'|'+names[a]+']]和[[person:s'+b+'|'+names[b]+']]在第'+(i+1)+'场运动会接力赛中交换了接力棒。[[hide:遮蔽样例]]'
+    await db.query('insert into public.class_records(archive_id,record_date,author,file_name,content,chapter,hidden) values ($1,$2,$3,$4,$5,$6,$7)',
+      [randomUUID(),'2025-03-'+String(i%28+1).padStart(2,'0'),'abc'+String.fromCharCode(97+a),'fixture-'+i,content,i===39?'continuation':'main',i===38])
+  }
+  const install=bank=>rpc('','manage_exam_bank',{bank},'service_role')
+  const source=await install(null)
+  const bank=compileBank(source)
+  assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例/)
+  assert.equal(await install(bank),bank.version)
+  const call=(token,action,paper_id=null,payload={})=>rpc(token,'class_exam',{action,paper_id,payload})
+  const closeDay=()=>db.exec("update class_archive_internal.exam_papers set exam_day=exam_day-1 where exam_day is not null")
+  await db.exec("insert into invite_codes(code_hash,access_level) values (hash_invite_secret('FIXTURE-MAIN'),'normal')")
+  const main=(await scalar("verify_invite_code('FIXTURE-MAIN')")).accessToken
+  return {...fixture,main,call,closeDay,bank,source,install}
+}
+
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const {db,normal,admin,scalar,call,closeDay,bank,source,install,rpc}=await examFixture()
+ try{
+  assert.equal(await scalar("class_archive_internal.exam_day('2026-12-27 15:59:59.999+00')::text"),'2026-12-27')
+  assert.equal(await scalar("class_archive_internal.exam_day('2026-12-27 16:00:00+00')::text"),'2026-12-28')
+  const audit=await db.exec(await readFile('sql/check.sql','utf8'))
+  assert.equal(audit.at(-1).rows[0].result,'PASS')
+  for(const token of ['', '0'.repeat(64)])await assert.rejects(call(token,'today'))
+  await assert.rejects(rpc(admin,'manage_exam_bank',{bank:null}))
+  for(const table of ['exam_bank','exam_papers','exam_attempts']){
+    assert.equal(await scalar("has_table_privilege('anon','class_archive_internal."+table+"','select,insert,update,delete')"),false)
+  }
+  const [paper,other]=await Promise.all([call(normal,'today'),call(admin,'today')])
+  assert.deepEqual(other,paper)
+  assert.equal(paper.questions.length,16)
+  assert.equal(paper.questions.reduce((n,q)=>n+q.points,0),100)
+  assert.doesNotMatch(JSON.stringify(paper),/"(solution|answer|key|marks|score|seed|members|board|sources)"|第39场|第40场|遮蔽样例/)
+  const id=paper.id
+  const items=await scalar('(select items from class_archive_internal.exam_papers where id=$1)',[id])
+  const answers=items.map(x=>x.answer)
+  assert.equal(new Set(items.slice(0,12).map(i=>i.group)).size,12)
+  for(const item of items.filter(i=>i.question.type==='guess')){
+    const name=source.people.find(p=>p.id===item.answer).name
+    assert(!item.question.clues.join('').includes(name))
+  }
+  const multi=bank.items.find(i=>i.question.type==='links'&&i.question.steps===4)
+  assert(multi,'ring has two shortest routes')
+  const q=multi.question
+  const alternate=[]
+  const direction=+multi.answer[1].slice(1)===(+q.start.slice(1)+1)%8?-1:1
+  for(let i=0,from=q.start;i<4;i++){
+    const to='s'+((+from.slice(1)+direction+8)%8)
+    const edge=multi.members.findIndex(m=>m.includes(from)&&m.includes(to))
+    assert(edge>=0)
+    alternate.push(String(edge))
+    if(i<3)alternate.push(to)
+    from=to
+  }
+  const grade=a=>scalar('class_archive_internal.exam_marks_v1($1::jsonb,$2::jsonb)',[JSON.stringify([{...multi,question:{...q,points:10}}]),JSON.stringify([a])])
+  assert.deepEqual(await grade(alternate),[10])
+  assert.deepEqual(await grade(multi.answer),[10])
+  assert.deepEqual(await grade([alternate[2],...alternate.slice(1)]),[0])
+  await db.exec("update class_records set content='归档后修订' where file_name='fixture-0'")
+  await install(compileBank(source))
+  assert.deepEqual(await call(normal,'today'),paper)
+  const send=(token,values,nickname)=>call(token,'submit',id,{answers:values,nickname})
+  await assert.rejects(send(normal,answers,'<script>'))
+  await assert.rejects(send(normal,['1'],'匿名'))
+  await assert.rejects(send(normal,['99',...answers.slice(1)],'匿名'))
+  const [saved,retry]=await Promise.all([send(normal,answers,'同名'),send(normal,answers,'同名')])
+  assert.deepEqual(saved,retry)
+  assert.deepEqual(Object.keys(saved).sort(),['closed','date','id','releaseAt','submitted'])
+  assert.equal(saved.submitted,true)
+  assert.deepEqual(saved,await call(normal,'read',id))
+  assert.deepEqual(saved,await send(normal,answers.map(()=>null),'改名'))
+  assert.equal((await call(normal,'history')).days.length,0)
+  assert.deepEqual(saved,await send(admin,answers,'同名'))
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),2)
+  await db.exec("insert into invite_codes(code_hash,access_level) values (hash_invite_secret('FIXTURE-LATE'),'normal')")
+  const late=(await scalar("verify_invite_code('FIXTURE-LATE')")).accessToken
+  await assert.rejects(call(late,'practice',id,{answers}))
+  await closeDay()
+  const released=await call(normal,'read',id)
+  assert.equal(released.result.score,100)
+  assert.equal(released.result.key.length,16)
+  assert.deepEqual(released.board.map(row=>[row.nickname,row.rank]),[['同名',1],['同名',1]])
+  assert.deepEqual(released.questions,paper.questions)
+  assert.equal((await call(admin,'history')).days[0].id,id)
+  assert.notEqual((await call(admin,'today')).id,id)
+  await assert.rejects(call(late,'submit',id,{answers}))
+  const practice=await call(late,'practice',id,{answers})
+  assert(practice.result.practice && practice.board.length===2)
+  const request=randomUUID()
+  const challenge=await call(normal,'challenge',null,{request})
+  assert.deepEqual(await call(normal,'challenge',null,{request}),challenge)
+  assert.deepEqual(await call(admin,'read',challenge.id),challenge)
+  const host=await call(normal,'submit',challenge.id,{answers:answers.map(()=>null)})
+  assert.equal(host.result.score,0)
+  assert(!host.board)
+  assert(!(await call(admin,'read',challenge.id)).result)
+  const friend=await call(admin,'submit',challenge.id,{answers:answers.map(()=>null)})
+  assert.equal(friend.result.hostScore,0)
+  for(let i=0;i<5;i++)await call(normal,'challenge',null,{request:randomUUID()})
+  await assert.rejects(call(normal,'challenge',null,{request:randomUUID()}),e=>e.code==='PT429')
+  await db.query('update class_records set hidden=true where archive_id=$1',[items[0].sources[0]])
+  await assert.rejects(call(admin,'read',id))
+  await db.exec('update invite_access_sessions set revoked_at=now()')
+  await assert.rejects(call(normal,'read',challenge.id))
+  await assert.rejects(call(normal,'history'))
+  await db.exec(await readFile('supabase/rollbacks/'+migration+'.down.sql','utf8'))
+  assert.equal(await scalar("has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),false)
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),5)
+  console.log('Exams passed: permissions, frozen daily, alternative paths, duplicate submissions, delayed release, ties, practice, challenges, limits and rollback.')
+ }finally{await db.close()}
+}

@@ -589,7 +589,7 @@ assert.doesNotMatch(people, /<Badge[\s\S]*主要/, 'main-teacher names must not 
 assert.match(shell, /function RouteScrollManager/, 'route-level scroll behavior must have one owner')
 assert.match(shell, /navigationType !== 'POP'/, 'forward navigation must reset without breaking browser back scroll restoration')
 assert.match(shell, /const pathname = normalizeAppPathname\(location\.pathname\)[\s\S]*last\?\.pathname !== pathname[\s\S]*pathname === '\/person' && last\?\.search !== location\.search/, 'compare normalized pages while still resetting person-to-person navigation')
-for (const route of ['records', 'people', 'person', 'quotes', 'timeline', 'search', 'games', 'games/links', 'games/guess', 'quiz', 'materials', 'map', 'backgrounds', 'credits']) {
+for (const route of ['records', 'people', 'person', 'quotes', 'timeline', 'search', 'games', 'games/links', 'games/guess', 'games/exam', 'quiz', 'materials', 'map', 'backgrounds', 'credits']) {
   assert.match(app, new RegExp(`path="${route}"`), `${route} route is missing`)
 }
 assert.match(pagesWorkflow, /pull_request:[\s\S]*branches:[\s\S]*- main/, 'PR checks must run for main')

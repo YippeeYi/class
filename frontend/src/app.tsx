@@ -39,6 +39,9 @@ const PersonPage = lazy(() =>
 const GamesPage = lazy(() =>
   routeModuleLoaders.games().then((module) => ({ default: module.GamesPage })),
 )
+const ExamPage = lazy(() =>
+  routeModuleLoaders.exam().then((module) => ({ default: module.ExamPage })),
+)
 const PlayPage = lazy(() =>
   routeModuleLoaders.play().then((module) => ({ default: module.PlayPage })),
 )
@@ -142,6 +145,7 @@ function ArchiveRoutes() {
           <Route path="search" element={<SearchPage />} />
           <Route path="games" element={<GamesPage />} />
           <Route path="games/links" element={<PlayPage game="links" />} />
+          <Route path="games/exam" element={<ExamPage />} />
           <Route path="games/guess" element={<PlayPage game="guess" />} />
           <Route path="quiz" element={<QuizPage />} />
           <Route path="materials" element={<MaterialsPage />} />

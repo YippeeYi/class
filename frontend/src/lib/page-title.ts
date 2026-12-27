@@ -21,6 +21,7 @@ export const GAME_TITLES = {
   '/quiz': '答题',
   '/games/links': '连线',
   '/games/guess': '猜人',
+  '/games/exam': '考试',
 } as const
 
 type GameTitle = (typeof GAME_TITLES)[keyof typeof GAME_TITLES]

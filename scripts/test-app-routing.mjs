@@ -32,7 +32,7 @@ try {
   assert.equal(pageNameForPath('/qb'), 'QB')
   assert.equal('/qb' in NAVIGATION_PAGE_NAMES, false, 'QB must not become a navigation page')
   assert.equal('/quiz' in NAVIGATION_PAGE_NAMES,false)
-  for(const [path,name] of Object.entries({'/games':'游戏','/games/links':'连线','/games/guess':'猜人','/quiz':'答题'})){
+  for(const [path,name] of Object.entries({'/games':'游戏','/games/links':'连线','/games/guess':'猜人','/games/exam':'考试','/quiz':'答题'})){
     assert.ok(protectedPaths.has(path))
     assert.equal(pageNameForPath(path+'/'),name)
   }

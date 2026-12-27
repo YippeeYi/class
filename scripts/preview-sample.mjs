@@ -72,7 +72,7 @@ function sendMedia(request, response, item) {
   response.writeHead(range ? 206 : 200).end(data.subarray(start, end + 1))
 }
 
-export async function startSample(port = 0, date = undefined) {
+export async function startSample(port = 0, date = undefined, exams = null) {
   const server = createServer()
   await new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -86,6 +86,13 @@ export async function startSample(port = 0, date = undefined) {
       makeMovie().catch(() => null),
     ])
     const archive = sampleArchive(Boolean(film), date)
+    if (exams) {
+      const { records, people } = exams.source
+      archive.tables.class_people = [...archive.tables.class_people, ...people.map(p=>({...p,archive_id:p.archiveId}))]
+      archive.tables.class_archive_records.push(...records.map((r,i)=>({
+        ...r, archive_id:r.archiveId, record_date:r.date, visible_order:100+i, record_kind:'entry',source_kind:'digital',
+      })))
+    }
     const media = sampleMedia(film)
     server.on('request', async (request, response) => {
       response.setHeader('Cache-Control', 'no-store')
@@ -101,6 +108,15 @@ export async function startSample(port = 0, date = undefined) {
           for await (const chunk of request) {
             body += chunk
             if (body.length > 8192) return response.writeHead(413).end()
+          }
+          if (exams && url.pathname === '/rest/v1/rpc/class_exam') {
+            const {action,paper_id,payload}=JSON.parse(body)
+            const token=role==='DEMO-ADMIN'?exams.admin:role==='DEMO'?exams.normal:role==='DEMO-MAIN'?exams.main:''
+            try {
+              return json(await exams.call(token,action,paper_id,payload))
+            } catch(error) {
+              return response.writeHead(error.code==='42501'?403:400,{'Content-Type':'application/json'}).end(JSON.stringify({code:error.code}))
+            }
           }
           return json(sampleTables(archive, url.pathname.split('/').pop(), url, body ? JSON.parse(body) : {}, role))
         }
@@ -128,7 +144,8 @@ export async function startSample(port = 0, date = undefined) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { url, video } = await startSample(Number(process.argv[2] || 4178))
+  const exams = process.argv[2]==='--exam' ? await (await import('./test-exams.mjs')).examFixture() : null
+  const { url, video } = await startSample(exams ? 4179 : Number(process.argv[2] || 4178), undefined, exams)
   console.log('编日史本机合成样例  ' + url)
   console.log('仅使用以下演示码。普通 DEMO，管理员 DEMO-ADMIN，仅正篇 DEMO-MAIN。请勿输入真实邀请码。')
   if (!video) console.log('当前浏览器不支持生成样例影片，已省略影片。')

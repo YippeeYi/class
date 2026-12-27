@@ -104,7 +104,7 @@ export function moves(graph: Graph, start: string, goal: string, path: Step[]) {
   return choices
 }
 
-function shuffled<T>(values: Iterable<T>, random: () => number) {
+export function shuffled<T>(values: Iterable<T>, random: () => number) {
   const items = [...values]
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1))

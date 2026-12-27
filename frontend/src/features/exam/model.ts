@@ -1,0 +1,89 @@
+import { getStoredAccessToken } from '@/features/auth/auth-storage'
+import { getSupabase } from '@/services/supabase'
+
+export const titles = { choice: '选择', judge: '判断', fill: '填空', links: '连线', guess: '猜人' }
+type PersonOption = { id: string; name: string }
+type Ordinary = {
+  type: 'choice' | 'judge' | 'fill'
+  prompt: string
+  body: string
+  options: string[]
+}
+type Links = {
+  type: 'links'
+  start: string
+  end: string
+  steps: number
+  people: PersonOption[]
+  records: { number: number; date: string; body: string }[]
+}
+type Guess = { type: 'guess'; clues: string[]; people: PersonOption[] }
+export type Question = (Ordinary | Links | Guess) & { points: number; number: number }
+export type Answer = string | string[] | null
+export type Result = {
+  score: number
+  marks: number[]
+  answers: Answer[]
+  key: { answer: Answer; sources: string[] }[]
+  practice: boolean
+  nickname: string | null
+  hostScore: number | null
+}
+export type Paper = {
+  id: string
+  date: string | null
+  releaseAt: string | null
+  closed: boolean
+  submitted: boolean
+  questions?: Question[]
+  result?: Result
+  board?: { rank: number; nickname: string; score: number; mine: boolean }[]
+}
+
+export function complete(q: Question, a: Answer | undefined) {
+  if (q.type === 'links')
+    return Array.isArray(a) && a.length === q.steps * 2 - 1 && a.every(Boolean)
+  return typeof a === 'string' && a.trim() !== ''
+}
+
+export function describe(q: Question, a: Answer) {
+  if (!a) return '未答'
+  if (q.type === 'links') {
+    if (!Array.isArray(a)) return '未答'
+    const name = (id: string) => q.people.find((p) => p.id === id)?.name
+    return [
+      name(q.start),
+      ...a.map((v, i) => (i % 2 ? name(v) : `第 ${Number(v) + 1} 则`)),
+      name(q.end),
+    ].join(' → ')
+  }
+  if (q.type === 'guess') return q.people.find((p) => p.id === a)?.name || '未答'
+  return q.type === 'fill' ? String(a) : q.options[Number(a)] || '未答'
+}
+
+export async function examRequest(
+  token: string,
+  clear: () => Promise<void>,
+  action: string,
+  id: string | null = null,
+  payload: object = {},
+  signal?: AbortSignal,
+) {
+  const active = () => token && getStoredAccessToken() === token && !signal?.aborted
+  if (!active()) throw Error('访问权限已变更。')
+  const timeout = AbortSignal.timeout(25000)
+  const { data, error } = await getSupabase(token)
+    .rpc('class_exam', { action, paper_id: id, payload })
+    .abortSignal(signal ? AbortSignal.any([signal, timeout]) : timeout)
+  if (!active()) throw Error('访问权限已变更。')
+  if (error?.code === '42501') {
+    await clear()
+    throw Error('访问权限已变更。')
+  }
+  if (error?.code === 'PT409') throw Error('考试时间已变更，请刷新试卷。')
+  if (error?.code === 'PT429') throw Error('操作过于频繁，请稍后重试。')
+  if (error?.code === 'P0002') throw Error('试卷暂不可用，请稍后重试。')
+  if (error?.code === '22023') throw Error('请检查答案或昵称。')
+  if (error || !data) throw Error('暂时无法连接考试服务，请重试。')
+  return data as Paper
+}

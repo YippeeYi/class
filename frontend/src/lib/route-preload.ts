@@ -10,6 +10,7 @@ export const routeModuleLoaders = {
   people: () => import('@/pages/people-page'),
   person: () => import('@/pages/person-page'),
   games: () => import('@/pages/games-page'),
+  exam: () => import('@/pages/exam-page'),
   play: () => import('@/pages/play-page'),
   quiz: () => import('@/pages/quiz-page'),
   quotes: () => import('@/pages/quotes-page'),

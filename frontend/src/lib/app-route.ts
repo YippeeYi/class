@@ -15,6 +15,7 @@ export const protectedPaths = new Set([
   '/games',
   '/games/links',
   '/games/guess',
+  '/games/exam',
   '/quiz',
   '/materials',
   '/map',

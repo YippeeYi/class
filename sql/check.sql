@@ -701,3 +701,16 @@ select 'annotations.private_and_moderated' as check_item,
         or not has_function_privilege(reader,'public.submit_class_annotation(uuid,boolean,uuid,text,text,uuid,text)','execute'))
     and not exists (select from class_archive_internal.annotation_targets where matches<>1)
   then 'PASS' else 'FAIL' end as result;
+
+select 'exams.private_and_server_graded' as check_item,
+  case when (select count(*)=3 and bool_and(relrowsecurity) from pg_class
+     where relnamespace='class_archive_internal'::regnamespace and relname in ('exam_bank','exam_papers','exam_attempts'))
+    and has_function_privilege('service_role','public.manage_exam_bank(jsonb)','execute')
+    and not exists (select from unnest(array['anon','authenticated']) reader
+      where has_schema_privilege(reader,'class_archive_internal','usage')
+        or has_function_privilege(reader,'public.manage_exam_bank(jsonb)','execute')
+        or not has_function_privilege(reader,'public.class_exam(text,uuid,jsonb)','execute')
+        or has_table_privilege(reader,'class_archive_internal.exam_papers','select,insert,update,delete')
+        or has_table_privilege(reader,'class_archive_internal.exam_attempts','select,insert,update,delete')
+        or has_table_privilege(reader,'class_archive_internal.exam_bank','select,insert,update,delete'))
+  then 'PASS' else 'FAIL' end as result;

@@ -1,7 +1,7 @@
-import { unique } from '@/lib/archive'
-import { extractMarkupReferences, stripMarkup } from '@/lib/markup'
-import { recordDisplayTitle, recordStableKey } from '@/lib/record-identity'
 import type { Person, QuizQuestion, Quote, RecordItem } from '@/types/domain'
+import { unique } from '../../lib/archive.ts'
+import { extractMarkupReferences, stripMarkup } from '../../lib/markup.ts'
+import { recordDisplayTitle, recordStableKey } from '../../lib/record-identity.ts'
 
 export type QuizCorrection = {
   index: number
