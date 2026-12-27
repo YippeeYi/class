@@ -59,6 +59,8 @@ export function guessRound(students: Student[], previous?: Student, random = Mat
         (o) =>
           o !== s &&
           (o.person.name === s.person.name ||
+            (o.records.length === s.records.length &&
+              s.records.every((r, i) => r === o.records[i])) ||
             (o.facts.size === s.facts.size && [...s.facts.keys()].every((k) => o.facts.has(k)))),
       ),
   )

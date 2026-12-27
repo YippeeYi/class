@@ -150,6 +150,8 @@ export function GuessGame({ graph }: { graph: Graph }) {
             {[
               ...new Set([
                 evidence,
+                target.records.find((r) => r.date === target.first),
+                target.records.find((r) => r.date === target.last),
                 ...hints.map((h) => h.record),
                 ...history.map((h) => h.commonRecord),
               ]),
@@ -160,6 +162,8 @@ export function GuessGame({ graph }: { graph: Graph }) {
                     <p className="text-meta text-primary">
                       {[
                         record === evidence ? '初始线索' : '',
+                        record.date === target.first ? '已知首次' : '',
+                        record.date === target.last ? '已知末次' : '',
                         ...hints.filter((h) => h.record === record).map((h) => h.text),
                         ...history
                           .filter((h) => h.commonRecord === record)

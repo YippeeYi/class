@@ -57,7 +57,6 @@ for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   const preview=buildGraph(rows,samplePeople,false)
   for(let i=0;i<20;i++)assert.ok(connectionRound(preview,()=>i/20).length>=2)
 }
-console.log('Game rules passed: scoped evidence, solvable paths and deductions.')
 
 const facts=roster(buildGraph(sample.map(r=>({...r,date:r.record_date||''})),samplePeople,false))
 for(let i=0;i<4;i++){
@@ -83,3 +82,7 @@ assert.equal(pair.common,'合成b')
 assert.equal(pair.last,'更晚')
 assert.ok(pair.surname && pair.length && pair.letter)
 assert.ok(!JSON.stringify([...students[0].facts.keys()]).includes('2025-12'))
+
+const twins=roster(buildGraph([row('both',['a','b']),row('again',['a','b'],'2024-04')],people,false))
+assert.equal(guessRound(twins),null,'sharing every record cannot set a fair target')
+console.log('Game rules passed: scoped evidence, solvable paths and deductions.')
