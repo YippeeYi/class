@@ -66,6 +66,11 @@ const blankAnswers = (nodes) =>
     return []
   })
 assert.deepEqual(blankAnswers(redactedIdentityTree), ['乙', '乙'])
+const quotedPerson = '[[quote:q2|甲说[[red:[[person:p2|乙]]]]来了]]'
+assert.deepEqual(markup.extractMarkupReferences(quotedPerson).participantIds, ['p2'])
+assert.equal(markup.extractMarkupReferences(quotedPerson).quoteMarkers[0].quote, '甲说[[red:[[person:p2|乙]]]]来了')
+assert.equal(markup.stripMarkup(quotedPerson), '甲说乙来了')
+assert.deepEqual(blankAnswers(markup.parseQuizMarkup(quotedPerson, { kind: 'person', id: 'p2', label: '乙' })), ['乙'])
 assert.equal(quizVisibleText(redactedIdentityTree), '＿和普通文字乙以及＿小乙乙')
 assert.doesNotMatch(JSON.stringify(redactedIdentityTree), /p1|p2/)
 const redactedQuoteTree = markup.parseQuizMarkup(

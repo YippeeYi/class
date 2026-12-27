@@ -23,6 +23,9 @@ const waitQbContent = async (page) => {
 const annotation = '普通注解 [[person:p1|人物一]] [[author:p2|额外记录人]] [[record:r2|跳转记录]] [[material:m1|查看资料]] [[anno:嵌套 [[red:说明]]|注解提示]] [[illu:test.png]] [[latex:\\mathrm{H}_{2}\\mathrm{O}]] [[latex:\\frac{2}{3}]] [[latex:\\xrightarrow[\\text{催化}]{\\text{加热}}]] [[table:2x2|甲|乙|[[under:丙]]|[[del:丁]]]] [[hide:黑幕]] [[center:居中]] [[right:右对齐]]'
 const row = (id, hidden, annotation = null) => ({ record_id: id, file_name: `${id}.json`, record_index: Number(id.slice(1)), record_date: '2025-01-01', record_time: '', author: 'p1', content: `正文 ${id} [[person:p1|人物一]] [[quote:q${id}|原话${id}]]`, hidden, attachments: [], importance: 'normal', annotation })
 const records = [row('r1', false, annotation), row('r2', false), row('r3', true, '   ')]
+records[0].content = records[0].content.replace('原话r1', '原话r1[[red:[[under:[[person:p1|人物甲]]]]]]说[[latex:x+[[person:p2|y]]]]。')
+records[0].content += ' [[latex:z+[[quote:math|a+[[person:p2|b]]]]]]'
+records[0].content += ' [[quote:covered|[[hide:[[red:[[person:p2|幕内人名]]]]]]]]'
 records[1].content = records[1].content.replace('原话r2', '原话r2[[hide:[[red:幕中文字]]]][[del:甲[[anno:说明|删文注释]][[person:p2|姓名]]乙]][[del:甲[[anno:上方|①]][[anno:下方|[[sub:下注]]]]乙]][[anno:人物注释|[[person:p1|同学]]]]')
 const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '人物一' : `人物${id}`, aliases: [], alias: '', role: 'student', subject: '', main: false, bio: '人物简介', avatar_url: '' }))
 people[0].archive_id = 'archive-p1'
@@ -755,6 +758,21 @@ try {
       assert.equal(await jumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
       assert.deepEqual(await overlayPaint(jumpPanel), paper, 'jump actions share the annotation outline and shadow')
       const pieces = page.locator('#record-r2 .quote-link[href$="#quote-qr2"]')
+      const body = page.locator('#record-r2 .record-body')
+      assert.deepEqual(await body.locator('.person-link').allTextContents(), ['人物一'])
+      assert.match(await body.locator('.person-link').getAttribute('href'), /person\?id=p1$/)
+      assert.equal(await body.locator('a a, [role="button"] a, a [role="button"]').count(), 0)
+      assert.equal(await pieces.filter({hasText:'姓名'}).count(), 1)
+      assert.equal(await pieces.filter({hasText:'同学'}).count(), 1)
+      await body.getByRole('button', {name:'查看注释'}).waitFor()
+      const firstBody = page.locator('#record-r1 .record-body')
+      const unified = firstBody.locator('a[href$="#quote-qr1"]')
+      await unified.locator('.katex-html').waitFor()
+      assert.equal(await unified.count(), 1)
+      assert.equal(await unified.locator('.record-red .record-underline').innerText(), '人物甲')
+      await firstBody.locator('.katex-html a[href$="#quote-math"]').waitFor()
+      assert.equal(await firstBody.locator('.record-redacted .record-red a[href$="#quote-covered"]').innerText(), '幕内人名')
+      assert.equal(await firstBody.locator('a a, .katex-html .person-link').count(), 0)
       const covered = page.locator('#record-r2 .record-redacted .quote-link')
       const assertLines = async (outside, inside) => {
         const lines = await pieces.evaluateAll(links => links.map(link => [
@@ -777,6 +795,9 @@ try {
       await jumpPanel.waitFor()
       await jumpPanel.getByRole('button', { name: '返回' }).click()
       await quote.waitFor()
+      await ordinary.locator('.person-link').click()
+      await page.waitForURL(/person\?id=p2$/)
+      await page.getByRole('heading', {level:1, name:'人物p2'}).waitFor()
     }
     if (route === 'timeline') {
       const summary = page.locator('main section[aria-label="篇章统计摘要"]')
@@ -1029,6 +1050,11 @@ try {
       await touch.locator('#quote-qr2 .record-redacted').tap()
       await mobileJumpPanel.waitFor()
       assert.equal(await mobileJumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
+      await touch.locator('#record-r2 del .quote-link').filter({hasText:'姓名'}).tap()
+      await touch.waitForURL(/quotes#quote-qr2$/)
+      await touch.locator('#quote-qr2 del .person-link').tap()
+      await touch.waitForURL(/person\?id=p2$/)
+      await touch.getByRole('heading', {level:1, name:'人物p2'}).waitFor()
     }
   }
   assert.notEqual(await touch.locator('main').evaluate((main) => getComputedStyle(main).userSelect), 'none', 'other pages retain text selection')

@@ -289,7 +289,11 @@ export const RecordCard = memo(function RecordCard({
           {record.title && (
             <h3 className="record-title font-heading wrap-anywhere">{record.title}</h3>
           )}
-          <MarkupContent content={record.content} onRecordReference={onRecordReference} />
+          <MarkupContent
+            recordBody
+            content={record.content}
+            onRecordReference={onRecordReference}
+          />
           {(record.writtenDate || record.sourceNote) && (
             <div className="mt-3 border-t pt-2 text-sm leading-6 wrap-anywhere text-muted-foreground">
               {record.writtenDate && <p>编写于 {record.writtenDate}</p>}

@@ -378,9 +378,58 @@ function tableGeometry(rows: MarkupNode[][][] | QuizMarkupNode[][][]): TableGeom
   return geometry
 }
 
+// The cached parse tree is shared with quote extraction, search and quiz generation.
+function recordQuoteLayout(nodes: MarkupNode[]) {
+  const plainMath = new Set<MarkupNode>()
+  // KaTeX portals use a flat list, but retain the original child identities.
+  const markPeople = (children: MarkupNode[]) => {
+    for (const child of children) {
+      if (child.type === 'reference' && child.kind === 'person') plainMath.add(child)
+      if ('children' in child) markPeople(child.children)
+    }
+  }
+  const visit = (items: MarkupNode[], quoteId?: string, insideControl = false): MarkupNode[] =>
+    items.flatMap<MarkupNode>((node) => {
+      if (node.type === 'style')
+        return { ...node, children: visit(node.children, quoteId, insideControl) }
+      if (node.type === 'reference' && node.kind === 'quote')
+        return { ...node, children: visit(node.children, node.id) }
+      if (quoteId && node.type === 'reference' && node.kind === 'person') {
+        const children = visit(node.children, quoteId)
+        // A nested annotation must keep its own trigger beside the quote link.
+        return insideControl ? { ...node, kind: 'quote', id: quoteId, children } : children
+      }
+      if (node.type === 'annotation' || node.type === 'reference')
+        return { ...node, children: visit(node.children, quoteId, true) }
+      if (node.type === 'table')
+        return {
+          ...node,
+          rows: node.rows.map((row) => row.map((cell) => visit(cell, quoteId, true))),
+        }
+      if (node.type === 'latex' && node.markers) {
+        for (const { node: marker } of node.markers) {
+          if (quoteId && marker.type === 'reference' && marker.kind === 'person')
+            plainMath.add(marker)
+          if (marker.type === 'reference' && marker.kind === 'quote') markPeople(marker.children)
+        }
+        if (
+          quoteId &&
+          node.markers.some(({ node }) => plainMath.has(node)) &&
+          node.markers.every(({ node }) => plainMath.has(node) || node.type === 'style')
+        )
+          plainMath.add(node)
+      }
+      return node
+    })
+  return { layout: normalizeMarkup(visit(nodes)), plainMath }
+}
+
 // Keep nested links and annotation buttons as siblings. Style wrappers still
 // cover the entire phrase, including the inner control.
-function splitInteractive(outer: Extract<MarkupNode, { type: 'reference' | 'annotation' }>) {
+function splitInteractive(
+  outer: Extract<MarkupNode, { type: 'reference' | 'annotation' }>,
+  plainMath?: ReadonlySet<MarkupNode>,
+) {
   if (outer.children.every((node) => node.type === 'text')) return null
   let nested = false
   let redacted = false
@@ -390,7 +439,10 @@ function splitInteractive(outer: Extract<MarkupNode, { type: 'reference' | 'anno
       if (node.style === 'hide') redacted = true
       return { ...node, children: node.children.map(wrap) }
     }
-    if (node.type === 'text' || (node.type === 'latex' && !node.markers?.length)) {
+    if (
+      node.type === 'text' ||
+      (node.type === 'latex' && (!node.markers?.length || plainMath?.has(node)))
+    ) {
       if (node.type === 'text' && !node.value.trim()) return node
       linked = true
       return { ...outer, children: [node] }
@@ -404,20 +456,23 @@ function splitInteractive(outer: Extract<MarkupNode, { type: 'reference' | 'anno
 
 export function MarkupContent({
   content,
+  recordBody = false,
   className = '',
   onRecordReference,
   interactionMode = 'full',
 }: {
   content: string
+  recordBody?: boolean
   className?: string
   onRecordReference?: (recordId: string, source: HTMLElement) => void
   interactionMode?: 'full' | 'references' | 'plain' | 'preview'
 }) {
   const preview = interactionMode === 'preview'
-  const layout = useMemo(
-    () => (preview ? [] : normalizeMarkup(parseMarkup(content))),
-    [preview, content],
-  )
+  const { layout, plainMath } = useMemo(() => {
+    if (!preview && recordBody && content.includes('[[quote:') && content.includes('[[person:'))
+      return recordQuoteLayout(parseMarkup(content))
+    return { layout: preview ? [] : normalizeMarkup(parseMarkup(content)), plainMath: undefined }
+  }, [preview, content, recordBody])
   const navigate = useNavigate()
   const { hideProfanity } = useContentPreferences()
 
@@ -477,8 +532,12 @@ export function MarkupContent({
                     ? `/quotes#quote-${node.id}`
                     : ''
         if (mathContent === undefined) {
-          const parts = splitInteractive(node)
-          if (parts?.redacted && parts.linked && node.kind === 'quote')
+          const parts = splitInteractive(node, node.kind === 'quote' ? plainMath : undefined)
+          if (
+            parts?.linked &&
+            node.kind === 'quote' &&
+            (parts.redacted || (recordBody && node.labelSource.includes('[[person:')))
+          )
             return (
               <span key={key} className="quote-fragments">
                 {renderNodes(parts.nodes, key)}
@@ -566,7 +625,9 @@ export function MarkupContent({
               displayMode={!preview && node.displayMode === 'block'}
               renderMarker={(className, content) => {
                 const marker = node.markers?.find((item) => item.className === className)
-                return marker ? renderNodes([marker.node], `${key}-math`, content) : content
+                return marker && !plainMath?.has(marker.node)
+                  ? renderNodes([marker.node], `${key}-math`, content)
+                  : content
               }}
             />
           </Suspense>
