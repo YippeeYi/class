@@ -88,7 +88,42 @@ try {
     assert.equal(await main.locator('a').count(),3)
     assert.equal(await page.locator('.app-sidebar-navigation a[href$="/quiz"]').count(),0)
     await capture('hub')
-    await game('quiz')
+    const cards=main.locator('a > [data-slot="card"]')
+    assert.deepEqual(await cards.locator('h2').allTextContents(),['答题','连线','猜人'])
+    assert.deepEqual(await cards.locator('p').allTextContents(),['重温往事中的细节。','沿共同记录连接人物。','根据线索推理人物。'])
+    const boxes=await cards.evaluateAll(items=>items.map(card=>{
+      const rect=card.getBoundingClientRect(), note=card.querySelector('p')
+      const offsets=[...card.querySelectorAll('svg,h2,p')].map(el=>{
+        const box=el.getBoundingClientRect()
+        return [Math.round(box.left-rect.left),Math.round(box.top-rect.top)]
+      })
+      return {top:rect.top,height:rect.height,width:Math.round(rect.width),offsets,
+        lines:Math.round(note.offsetHeight/parseFloat(getComputedStyle(note).lineHeight))}
+    }))
+    for(const box of boxes){
+      assert.equal(box.lines,1)
+      assert.equal(box.offsets.length,4)
+      assert.deepEqual({...box,top:0},{...boxes[0],top:0})
+    }
+    assert.equal(new Set(boxes.map(box=>box.top)).size,width===1280?1:3)
+    if(width===1280){
+      const color=card=>card.evaluate(el=>getComputedStyle(el).backgroundColor)
+      const paper=await color(cards.first())
+      for(let i=0;i<3;i++){
+        await cards.nth(i).hover()
+        await page.waitForFunction(({i,paper})=>getComputedStyle(document.querySelectorAll('#page-content a > [data-slot="card"]')[i]).backgroundColor!==paper,{i,paper})
+        await capture('hover'+i)
+      }
+      await page.mouse.move(0,0)
+      const links=main.locator('a')
+      await links.first().focus()
+      // macOS WebKit uses Option-Tab to include links in keyboard traversal.
+      const tab=engine===webkit && process.platform==='darwin'?'Alt+Tab':'Tab'
+      await page.keyboard.press(tab)
+      assert.ok(await links.nth(1).evaluate(el=>el.matches(':focus-visible')))
+      await page.keyboard.press('Shift+'+tab)
+      await page.keyboard.press('Enter')
+    }else await game('quiz')
     await page.locator('.quiz-question-prompt').waitFor()
     await back()
     await game('links')
