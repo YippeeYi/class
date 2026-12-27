@@ -16,7 +16,6 @@ const records=people.map((person,i)=>{
     content:date+'，[[person:'+person.id+'|'+person.name+']]和[[person:'+next.id+'|'+next.name+']]'+
       (i===8?'受限事件':'参加第'+(i+1)+'场接力。')}
 })
-records.push({...records[0],archive_id:uuid(20),content:'事件日期不明',record_date:'2024-05',written_date:'2024-05-04'})
 const root=path.resolve('frontend')
 const site=await preview({root,configFile:path.join(root,'vite.config.ts'),logLevel:'error',preview:{host:'127.0.0.1',port:0}})
 const origin=site.resolvedUrls.local[0]
@@ -35,7 +34,7 @@ try {
       localStorage.setItem('classRecord:inviteAccess',JSON.stringify({type:'invite',token:'game-sample',authorizedAt:t}))
       localStorage.setItem('classRecord:lastVisitAt',t)
       if(location.search.includes('full'))sessionStorage.setItem('classRecord:fullRequested',t)
-      // Fixed first choices make the same graph and chronology reproducible in both engines.
+      // Fixed first choices make the same graph reproducible in both engines.
       Math.random=()=>0
     })
     await ctx.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort())
@@ -86,7 +85,7 @@ try {
     }
     await page.goto(origin+'games/')
     await main.getByRole('heading',{name:'游戏',exact:true}).waitFor()
-    assert.equal(await main.locator('a').count(),4)
+    assert.equal(await main.locator('a').count(),3)
     assert.equal(await page.locator('.app-sidebar-navigation a[href$="/quiz"]').count(),0)
     await capture('hub')
     await game('quiz')
@@ -141,26 +140,9 @@ try {
     await pick(1)
     await main.getByText(/第 1 次猜中/).waitFor()
     assert.ok(await main.locator('a[href*="person?id="]').count())
-    await back()
-    await game('order')
-    const prompt=main.getByLabel('待排序记录')
-    assert.match(await prompt.innerText(),/〔日期〕/)
-    assert.doesNotMatch(await prompt.innerText(),/2024|05-02/)
-    await capture('order')
-    for(let i=1;i<8;i++){
-      const slots=main.getByRole('button',{name:/^位置/})
-      assert.equal(await slots.count(),i+1)
-      await click(i===1?slots.first():slots.last())
-      await main.getByText(i===1?/顺序有误，已归位/:/顺序正确/).waitFor()
-      if(i<7)await click(button('下一则'))
-    }
-    await main.getByText('本轮结束 · 最长连续答对 6 次').waitFor()
-    assert.equal(await main.getByRole('link',{name:'读原文'}).count(),8)
-    assert.equal(await main.getByText('事件日期不明').count(),0)
-    await capture('timeline')
     assert.equal(hiddenReads,0)
     await click(main.getByRole('link',{name:'读原文'}).first())
-    await page.locator('#record-'+uuid(0)).waitFor()
+    await page.locator('[id^=record-]').first().waitFor()
     full=true
     await page.goto(origin+'games/guess/?full')
     await pick(8)
@@ -186,7 +168,7 @@ try {
     await page.locator('#invite-code').waitFor()
     assert.equal(await main.getByText(/剩余 5 次/).count(),0)
     assert.deepEqual(errors,[])
-    console.log(engine.name(),width,'navigation, paths, six guesses, order, scope change, revocation passed')
+    console.log(engine.name(),width,'navigation, paths, six guesses, scope change, revocation passed')
   } finally {await ctx.close()}
  }
 } finally {await browser.close();site.httpServer.close()}

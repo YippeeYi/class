@@ -77,7 +77,7 @@ export function GuessGame({ graph }: { graph: Graph }) {
   }
   return (
     <>
-      <Board label="同窗猜人" score={`剩余 ${guessLimit - history.length} 次`}>
+      <Board label="猜人" score={`剩余 ${guessLimit - history.length} 次`}>
         <div className="flex gap-1.5" aria-hidden="true">
           {Array.from({ length: guessLimit }, (_, i) => i + 1).map((n) => (
             <span

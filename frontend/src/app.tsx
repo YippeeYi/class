@@ -143,7 +143,6 @@ function ArchiveRoutes() {
           <Route path="games" element={<GamesPage />} />
           <Route path="games/links" element={<PlayPage game="links" />} />
           <Route path="games/guess" element={<PlayPage game="guess" />} />
-          <Route path="games/order" element={<PlayPage game="order" />} />
           <Route path="quiz" element={<QuizPage />} />
           <Route path="materials" element={<MaterialsPage />} />
           <Route path="map" element={<MealMapPage />} />

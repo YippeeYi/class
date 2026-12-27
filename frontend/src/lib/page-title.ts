@@ -19,9 +19,8 @@ export type PageName = (typeof NAVIGATION_PAGE_NAMES)[keyof typeof NAVIGATION_PA
 
 export const GAME_TITLES = {
   '/quiz': '答题',
-  '/games/links': '人物连线',
-  '/games/guess': '同窗猜人',
-  '/games/order': '时序挑战',
+  '/games/links': '连线',
+  '/games/guess': '猜人',
 } as const
 
 type GameTitle = (typeof GAME_TITLES)[keyof typeof GAME_TITLES]

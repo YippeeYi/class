@@ -51,7 +51,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
   }
   return (
     <>
-      <Board label="人物连线" score={`已走 ${path.length} 步`}>
+      <Board label="连线" score={`已走 ${path.length} 步`}>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 text-center">
           <div>
             <p className="text-meta text-muted-foreground">起点</p>

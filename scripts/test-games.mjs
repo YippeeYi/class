@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { buildGraph, connectionRound, explore, moves } from '../frontend/src/features/games/graph.ts'
 import { compareGuess, guessRound, roster } from '../frontend/src/features/games/guess.ts'
-import { insertEvent, maskedText, timelineRound } from '../frontend/src/features/games/chronology.ts'
+import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
 
 const people = Array.from('abcdefg', id=>({id,archiveId:'uuid-'+id,name:'合成'+id,role:id==='f'?'teacher':'student'}))
 const row = (id,ids,date='2024-01-10',hidden=false)=>({
@@ -51,19 +51,10 @@ for(let i=0;i<students.length;i++){
 }
 const feedback=compareGuess(graph,students[0],students[3],students)
 assert.deepEqual([feedback.distance,feedback.overlap,feedback.direction],[3,0,-1])
-const undated=['','2024','2024-04','2025-02-29','2024-04-31','2024-13-03'].map(date=>({...ab,date,writtenDate:'2024-01-01'}))
-assert.equal(timelineRound(undated,false).length,0)
-assert.equal(timelineRound(records,false).some(r=>r.hidden),false)
-assert.equal(timelineRound(records,true).some(r=>r.hidden),true)
-const many=Array.from({length:25},(_,i)=>row(i,[],'2024-02-29'))
-assert.equal(new Set(timelineRound(many,false)).size,10)
-const first=row('1',[],'2024-01-01'),last=row('3',[],'2024-12-31')
-for(const position of [0,1,2,3,4]){
-  const result=insertEvent([first,ab,ab,last],row('new',[]),position)
-  assert.equal(result.correct,position>=1 && position<=3)
-  assert.deepEqual(result.timeline.map(r=>r.date),[first.date,ab.date,ab.date,ab.date,last.date])
+
+const sample=sampleArchive(false).tables.class_archive_records
+for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
+  const preview=buildGraph(rows,samplePeople,false)
+  for(let i=0;i<20;i++)assert.ok(connectionRound(preview,()=>i/20).length>=2)
 }
-for(const date of ['2024年1月10日','2024 年 1 月 10 日','2024 / 01 / 10','二〇二四年一月十号','2024-01-10','1/10','１月１０日','周三','星期四']){
-  assert.equal(maskedText({content:'[[red:'+date+']]活动'}),'〔日期〕活动')
-}
-console.log('Game rules passed: scoped evidence, solvable paths, deductions, date masking, exact days and ties.')
+console.log('Game rules passed: scoped evidence, solvable paths and deductions.')
