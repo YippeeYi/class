@@ -1,3 +1,4 @@
+import { PreviewCard } from '@base-ui/react/preview-card'
 import { Quote } from 'lucide-react'
 import {
   type CSSProperties,
@@ -16,7 +17,7 @@ import { Link, useNavigate } from 'react-router'
 
 import { MediaRenderer } from '@/components/archive/media-renderer'
 import { Button } from '@/components/ui/button'
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
+import { HoverCard, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { useDismissOnVerticalScroll } from '@/hooks/use-dismiss-on-vertical-scroll'
@@ -67,16 +68,40 @@ function AnnotationLabel({ children }: { children: ReactNode }) {
   )
 }
 
+function annotationPlacement(trigger: HTMLElement, pointer: { x: number; y: number } | null) {
+  const focused = trigger.ownerDocument.activeElement
+  const target = !pointer && focused && trigger.contains(focused) ? focused : trigger
+  const fragments = Array.from(target.getClientRects()).filter((rect) => rect.width && rect.height)
+  // Interline leading and tall formula glyphs can fall just outside the inline boxes.
+  let bounds = fragments[0] ?? target.getBoundingClientRect()
+  if (pointer) {
+    let nearest = Infinity
+    for (const rect of fragments) {
+      const dx = Math.max(0, rect.left - pointer.x, pointer.x - rect.right)
+      const dy = Math.max(0, rect.top - pointer.y, pointer.y - rect.bottom)
+      const distance = dx * dx + dy * dy
+      if (distance < nearest) {
+        bounds = rect
+        nearest = distance
+      }
+      if (!distance) break
+    }
+  }
+  const pointerX = pointer?.x
+  return {
+    anchor: { contextElement: trigger, getBoundingClientRect: () => bounds },
+    side: trigger.closest('.record-annotation-popup') ? ('bottom' as const) : ('top' as const),
+    alignOffset: pointerX === undefined ? 0 : pointerX - (bounds.left + bounds.width / 2),
+  }
+}
+
 function Annotation({ note, children }: { note: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const [{ side, alignOffset: lockedAlignOffset }, setPlacement] = useState<{
-    side: 'top' | 'bottom'
-    alignOffset: number
-  }>({ side: 'top', alignOffset: 0 })
+  const [placement, setPlacement] = useState<ReturnType<typeof annotationPlacement>>()
+  const lockedAlignOffset = placement?.alignOffset ?? 0
   const pointerType = useRef('')
   const popupRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLSpanElement | null>(null)
-  const pointerClientX = useRef<number | null>(null)
   const lastPointerPosition = useRef<{ x: number; y: number } | null>(null)
   const openRef = useRef(false)
   const dismissedByScroll = useRef(false)
@@ -94,22 +119,14 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
     if (moved) dismissedByScroll.current = false
     lastPointerPosition.current = { x: event.clientX, y: event.clientY }
     if (event.pointerType === 'touch' || openRef.current) return
-    pointerClientX.current = event.clientX
     if (resumedAfterScroll) changeOpen(true)
   }
 
   const changeOpen = (nextOpen: boolean) => {
     if (nextOpen) {
       if (dismissedByScroll.current) return
-      if (!openRef.current) {
-        const bounds = triggerRef.current?.getBoundingClientRect()
-        const pointerX = pointerClientX.current
-        // Open below an embedded note so the parent popover's close button stays reachable.
-        setPlacement({
-          side: triggerRef.current?.closest('.record-annotation-popup') ? 'bottom' : 'top',
-          alignOffset:
-            bounds && pointerX !== null ? pointerX - (bounds.left + bounds.width / 2) : 0,
-        })
+      if (!openRef.current && triggerRef.current) {
+        setPlacement(annotationPlacement(triggerRef.current, lastPointerPosition.current))
       }
       openRef.current = true
       setOpen(true)
@@ -131,14 +148,14 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
         onPointerDown={(event) => {
           dismissedByScroll.current = false
           pointerType.current = event.pointerType
-          if (event.pointerType === 'touch') pointerClientX.current = null
+          lastPointerPosition.current = { x: event.clientX, y: event.clientY }
         }}
         onPointerEnter={rememberPointerPosition}
         onPointerMove={rememberPointerPosition}
-        onFocus={(event) => {
+        onFocusCapture={(event) => {
           if (event.target.matches(':focus-visible')) {
             dismissedByScroll.current = false
-            pointerClientX.current = null
+            lastPointerPosition.current = null
           }
         }}
         onKeyDown={(event) => {
@@ -150,6 +167,7 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
         <ActivateAnnotation.Provider
           value={(keyboard) => {
             if (keyboard) {
+              lastPointerPosition.current = null
               dismissedByScroll.current = false
               changeOpen(true)
               focusFirstReference()
@@ -159,17 +177,31 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
           {children}
         </ActivateAnnotation.Provider>
       </HoverCardTrigger>
-      <HoverCardContent
-        ref={popupRef}
-        side={side}
-        align="center"
-        alignOffset={lockedAlignOffset}
-        sideOffset={6}
-        className="record-annotation-popup block w-max px-3 py-2 text-left text-sm leading-6 transition-[opacity,transform,filter]"
-        style={{ maxWidth: 'min(22rem, calc(100vw - 3rem))', minWidth: 0 }}
-      >
-        <MarkupContent content={note} className="annotation-content" interactionMode="references" />
-      </HoverCardContent>
+      {/* HoverCardContent does not forward a virtual anchor to its Positioner. */}
+      <PreviewCard.Portal data-slot="hover-card-portal">
+        <PreviewCard.Positioner
+          anchor={placement?.anchor}
+          positionMethod="fixed"
+          side={placement?.side ?? 'top'}
+          align="center"
+          alignOffset={lockedAlignOffset}
+          sideOffset={6}
+          className="isolate z-50"
+        >
+          <PreviewCard.Popup
+            ref={popupRef}
+            data-slot="hover-card-content"
+            className="record-annotation-popup z-50 block w-max origin-(--transform-origin) px-3 py-2 text-left text-sm leading-6 outline-hidden transition-[opacity,transform,filter] duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            style={{ maxWidth: 'min(22rem, calc(100vw - 3rem))', minWidth: 0 }}
+          >
+            <MarkupContent
+              content={note}
+              className="annotation-content"
+              interactionMode="references"
+            />
+          </PreviewCard.Popup>
+        </PreviewCard.Positioner>
+      </PreviewCard.Portal>
     </HoverCard>
   )
 }

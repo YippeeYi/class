@@ -2322,6 +2322,55 @@ try {
   await page.mouse.move(0,0)
   await shared.waitFor({state:'hidden'})
 
+  const checkLine = async (popup, top, x, edge = false) => {
+    await popup.getByText('整段说明').waitFor()
+    const box = await popup.evaluate(el => {
+      const {left,right,bottom,width} = el.parentElement.getBoundingClientRect()
+      return {left,right,bottom,center:left+width/2,viewport:innerWidth}
+    })
+    assert.ok(Math.abs(top-box.bottom-6)<=1.5, `wrong annotation line at ${top}: ${JSON.stringify(box)}`)
+    assert.ok(box.left>=0 && box.right<=box.viewport)
+    if (!edge) assert.ok(Math.abs(box.center-x)<=2, 'popup aligns to the pointer within this line')
+  }
+  const closeRange = async () => {
+    await page.mouse.move(0,0)
+    await page.locator('.record-annotation-popup').waitFor({state:'hidden'})
+  }
+  for (const width of [320,1280]) {
+    await page.setViewportSize({width,height:1000})
+    await range.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+    const lines = await geometry()
+    const [left,top,w,h] = lines.at(-1)
+    const x = left + Math.min(8,w/2)
+    await page.mouse.move(x,top+h/2)
+    await checkLine(shared,top,x,width===320)
+    await closeRange()
+    const formula = await names.nth(1).boundingBox()
+    const y = formula.y+formula.height/2
+    const row = lines.find(([,t,,height])=>t<=y && t+height>=y)
+    const formulaX = formula.x+formula.width/2
+    await page.mouse.move(formulaX,y)
+    await checkLine(shared,row[1],formulaX)
+    await closeRange()
+  }
+
+  const tailLabel = range.locator('.record-annotation').last()
+  await tailLabel.focus()
+  await page.keyboard.press('Enter')
+  const focusedFragment = await tailLabel.evaluate(el=>el.getClientRects()[0].toJSON())
+  await checkLine(shared,focusedFragment.top,focusedFragment.left+focusedFragment.width/2)
+  await page.keyboard.press('Escape')
+  await page.locator('.record-annotation-popup').waitFor({state:'hidden'})
+
+  // A note embedded in another preview must leave its parent's controls clear.
+  const container = page.locator('[data-case="annotation-range"]')
+  await container.evaluate(el=>el.classList.add('record-annotation-popup'))
+  await names.first().hover()
+  await shared.getByText('整段说明').waitFor()
+  assert.equal(await shared.getAttribute('data-side'),'bottom')
+  await container.evaluate(el=>el.classList.remove('record-annotation-popup'))
+  await closeRange()
+
   const shortTrigger = page.getByRole('button', { name: '短注触发' })
   await shortTrigger.scrollIntoViewIfNeeded()
   const shortTriggerBox = await shortTrigger.boundingBox()
@@ -2557,6 +2606,14 @@ try {
   touchPage.on('pageerror', (error) => touchErrors.push(error.message))
   await touchPage.goto(harnessUrl, { waitUntil: 'domcontentloaded' })
   await waitForMarkupLayoutReady(touchPage, { pageErrors: touchErrors })
+  const touchRange = touchPage.locator('[data-case="annotation-range"] .annotation-range').first()
+  await touchRange.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+  const lastLine = await touchRange.evaluate(el=>Array.from(el.getClientRects()).at(-1).toJSON())
+  const tapX = lastLine.left+lastLine.width/2
+  await touchPage.touchscreen.tap(tapX,lastLine.top+lastLine.height/2)
+  await checkLine(touchPage.locator('.record-annotation-popup[data-open]'), lastLine.top, tapX)
+  await touchPage.keyboard.press('Escape')
+  await touchPage.locator('.record-annotation-popup').waitFor({state:'hidden'})
   const touchLongTrigger = touchPage.getByRole('button', { name: '长注触发' })
   await touchLongTrigger.scrollIntoViewIfNeeded()
   await touchPage.waitForTimeout(80)
