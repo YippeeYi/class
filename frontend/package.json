@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
-    "lint": "biome check src vite.config.ts",
+    "lint": "biome check src console vite.config.ts",
     "format": "biome format --write src vite.config.ts"
   },
   "dependencies": {

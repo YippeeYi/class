@@ -14,7 +14,7 @@ export function fields(value, allowed) {
     Object.keys(value).every(k => allowed.includes(k)))
 }
 export const uuid = id => typeof id === 'string' && uuidPattern.test(id)
-const editable = ['title','content','annotation','author','record_date','written_date','time',
+const editable = ['importance','title','content','annotation','author','record_date','written_date','time',
   'within_day_order','chapter','record_kind','source_kind','source_note','hidden']
 function validate(row, saving) {
   const {record_date, written_date, time, within_day_order:order} = row
@@ -40,7 +40,7 @@ export function localRecords(root) {
   function catalog() {
     const aliases=new Map(readJson(path.join(metadata,'legacy/aliases.json')).map(r=>[r.id,r.alias]))
     const people=load('people').map(({id,name,alias,aliases:names})=>({
-      id,name,labels:[aliases.get(id),alias,...(names||[])].filter(Boolean),
+      id,name,legacy:aliases.get(id),labels:[aliases.get(id),alias,...(names||[])].filter(Boolean),
     }))
     const ids=new Map(people.flatMap(p=>[[p.id,p.id],[aliases.get(p.id),p.id]]))
     const records=load('records').map(r=>{
@@ -79,6 +79,7 @@ export function localRecords(root) {
     const {base,previous}=current
     const row={...current.row,...input.row}
     validate(row,saving)
+    check(row.importance===current.row.importance || ['normal','important'].includes(row.importance))
     if (row.author && row.author!==current.row.author)
       check(load('people').some(p=>p.id===row.author),'请从已有的人物中选择记录人。')
     const active=base.folder ? editor.open('resume',path.basename(base.folder)) :

@@ -18,11 +18,11 @@ const preload = path.join(temp, 'mock.mjs')
 const snapshots = path.join(temp, 'private-exports/publish-snapshots')
 const admin = fileURLToPath(new URL('./admin.mjs', import.meta.url))
 const editor = fileURLToPath(new URL('./archive-content.mjs', import.meta.url))
-const run = (script, args, expected = 0) => {
+const run = (script, args, expected = 0, reviewed = '') => {
   const result = spawnSync(process.execPath, ['--import', preload, script, ...args], {
     cwd: temp,
     encoding: 'utf8',
-    env: { ...process.env, SUPABASE_URL: 'https://archive-fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture', CLASS_RECORD_BUCKET: 'classrecord-private' },
+    env: { ...process.env, CLASS_REVIEWED_PLAN:reviewed, SUPABASE_URL: 'https://archive-fixture.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture', CLASS_RECORD_BUCKET: 'classrecord-private' },
   })
   assert.equal(result.status, expected, result.stderr || result.stdout)
   return expected ? result.stderr : result.stdout
@@ -131,9 +131,12 @@ try {
     definitions: definition, paths: Object.fromEntries(['get_class_paper_members','apply_class_archive_patch_v2','get_class_archive_write_contract'].map(rpc => ['/rpc/'+rpc, {post:{}}])),
   } }
   put(stateFile, fixture)
-  run(admin, ['publish'])
+  const review=JSON.parse(run(admin,['publish','--json']))
+  assert.match(review.fingerprint,/^[a-f0-9]{64}$/)
+  assert.match(run(admin,['publish','--confirm-publish'],1,'wrong'),/Console review expired/)
+  assert.equal(fs.existsSync(snapshots),false)
   assert.deepEqual(readJson(stateFile), fixture)
-  run(admin, ['publish','--confirm-publish'], 1)
+  run(admin, ['publish','--confirm-publish'], 1,review.fingerprint)
   const [snapshot] = fs.readdirSync(snapshots)
   const after = readJson(stateFile)
   assert.equal(Object.keys(after.receipts).length, 1, 'the committed publication response was lost')
