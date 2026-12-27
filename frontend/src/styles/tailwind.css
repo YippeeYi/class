@@ -1595,6 +1595,12 @@ body .app-interactive-media:not(:disabled):active {
   visibility: hidden;
 }
 
+.quiz-question-card .connection-option {
+  --app-press-shift: 0px;
+  --app-press-scale-x: 1;
+  --app-press-scale-y: 1;
+}
+
 /* Keep answer feedback distinct from the base Button variant. */
 .quiz-question-card .quiz-option {
   border-color: color-mix(in oklch, var(--quiz-type-accent) 26%, var(--border));

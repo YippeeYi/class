@@ -15,6 +15,16 @@ import {
 } from './graph'
 import { Board, Evidence, Excerpt, Feedback, NextRound, PersonLink } from './shared'
 
+function sameTrail(a: Step[], b: Step[]) {
+  return (
+    a.length === b.length &&
+    a.every((step, i) => {
+      const other = b[i]
+      return other?.to === step.to && recordStableKey(other.record) === recordStableKey(step.record)
+    })
+  )
+}
+
 function Trail({ graph, path, title }: { graph: Graph; path: Step[]; title: string }) {
   const first = graph.names.get(path[0]?.from ?? '')
   if (!first) return null
@@ -79,7 +89,7 @@ function ConnectionStep({
             <Button
               key={id}
               variant="outline"
-              className="quiz-option h-auto min-h-11 max-w-full whitespace-normal"
+              className="connection-option quiz-option h-auto min-h-11 max-w-full whitespace-normal"
               aria-pressed={person === id}
               onClick={() => {
                 setPerson(id)
@@ -97,7 +107,7 @@ function ConnectionStep({
           <Button
             key={recordStableKey(row)}
             variant="outline"
-            className="quiz-option block h-auto min-w-0 px-3 py-2 text-left whitespace-normal"
+            className="connection-option quiz-option block h-auto min-w-0 px-3 py-2 text-left whitespace-normal"
             aria-pressed={record === row}
             onClick={() => {
               setRecord(row)
@@ -215,11 +225,12 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
         )}
       </Board>
       {answer ? (
-        <Trail
-          graph={graph}
-          path={answer}
-          title={path.length ? '已走路径与后续答案' : '参考最短路径'}
-        />
+        <>
+          <Trail graph={graph} path={reference} title="参考最短路径" />
+          {path.length > 0 && !sameTrail(reference, answer) && (
+            <Trail graph={graph} path={answer} title="已走路径与后续答案" />
+          )}
+        </>
       ) : (
         <Trail graph={graph} path={path} title={won ? '你的路径' : '已经过'} />
       )}

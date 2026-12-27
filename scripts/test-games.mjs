@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { buildGraph, connectionChoices, connectionRound, explore, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
-import { compareGuess, guessRound, roster } from '../frontend/src/features/games/guess.ts'
+import { memoryRounds, guessRound, roster } from '../frontend/src/features/games/guess.ts'
 import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
 
 const people = Array.from('abcdefg', id=>({id,archiveId:'uuid-'+id,name:'合成'+id,role:id==='f'?'teacher':'student'}))
@@ -81,20 +81,6 @@ const students=roster(graph)
 assert.deepEqual(students.map(s=>s.person.id),['a','b','c','d','e'])
 assert.equal(roster(full).length,6)
 assert.equal(guessRound([]),null)
-for(let i=0;i<students.length;i++){
-  const {target,possible,evidence}=guessRound(students,undefined,()=>i/students.length)
-  assert.ok(possible.length>1 && possible.includes(target))
-  assert.ok(target.records.includes(evidence) && !evidence.hidden)
-  assert.notEqual(guessRound(students,target).target,target)
-  for(const other of students.filter(s=>s!==target)){
-    const result=compareGuess(graph,other,target,possible)
-    assert.ok(result.remaining.includes(target) && !result.remaining.includes(other))
-    assert.equal(result.shared,other.records.filter(r=>target.records.includes(r)).length)
-  }
-}
-const feedback=compareGuess(graph,students[0],students[3],students)
-assert.deepEqual([feedback.distance,feedback.overlap,feedback.direction],[3,0,-1])
-
 const sample=sampleArchive(false).tables.class_archive_records
 for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   const preview=buildGraph(rows,samplePeople,false)
@@ -102,30 +88,20 @@ for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
 }
 
 const facts=roster(buildGraph(sample.map(r=>({...r,date:r.record_date||''})),samplePeople,false))
-for(let i=0;i<4;i++){
-  const {target,possible,clue}=guessRound(facts,undefined,()=>i/4)
-  assert.ok(target.records.length>=2 && possible.length>=2)
-  let left=possible
-  const used=[clue]
-  for(const other of facts.filter(o=>o!==target)){
-    const {hint,remaining}=compareGuess(buildGraph(sample,samplePeople,false),other,target,left,used,used.length)
-    assert.ok(remaining.includes(target) && remaining.every(s=>left.includes(s)))
-    if(hint){
-      assert.ok(!used.includes(hint.text) && !hint.text.includes(target.person.name))
-      assert.ok(target.records.includes(hint.record))
-      used.push(hint.text)
-    }
-    left=remaining
-  }
-  assert.deepEqual(left,[target])
+const rounds=memoryRounds(facts)
+assert.ok(rounds.length>=2)
+for(const {target,clues,proof} of rounds){
+  assert.equal(clues.length,6)
+  assert.equal(new Set(clues.map(c=>c.text)).size,6)
+  assert.ok(proof.length>=2)
+  assert.equal(facts.filter(s=>proof.every(h=>s.memories.some(m=>m.text===h.text))).length,1)
+  assert.ok(proof.every(h=>h.text.includes('□□')&&!h.text.includes(target.person.name)&&!h.record.hidden))
+  assert.notEqual(guessRound(facts,target).target,target)
 }
-assert.equal(guessRound(students.slice(-2)),null)
-const pair=compareGuess(graph,students[0],students[2],students)
-assert.equal(pair.common,'合成b')
-assert.equal(pair.last,'更晚')
-assert.ok(pair.surname && pair.length && pair.letter)
-assert.ok(!JSON.stringify([...students[0].facts.keys()]).includes('2025-12'))
-
+const masked=roster(buildGraph([{...row('note',[]),content:'[[person:a|小鹿]]和林 舟在球场练习接力，阿舟把棒交给队友。[[hide:隐私]]'}],
+  [{...people[0],name:'林舟',aliases:['阿舟']}],false))
+assert.doesNotMatch(masked[0].memories[0].text,/小鹿|林|阿舟|隐私/)
+assert.equal(guessRound(facts.slice(-1)),null)
 const twins=roster(buildGraph([row('both',['a','b']),row('again',['a','b'],'2024-04')],people,false))
-assert.equal(guessRound(twins),null,'sharing every record cannot set a fair target')
-console.log('Game rules passed: scoped evidence, solvable paths and deductions.')
+assert.equal(guessRound(twins),null)
+console.log('Game rules passed: scoped evidence, solvable paths and anonymised memories.')
