@@ -46,9 +46,7 @@ export async function runAnnotations(request, [action, ...args], root, url) {
         digest(backup.rows) !== backup.sha256) throw Error('Invalid snapshot or target project.')
     options.rows = backup.rows
   }
-  const result = await request('/rest/v1/rpc/manage_class_annotations', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, options }),
-  })
+  const result = await manageAnnotations(request, action, options)
   if (action === 'export') {
     if (!Array.isArray(result)) throw Error('Incomplete export.')
     const file = 'annotations-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'
@@ -60,4 +58,10 @@ export async function runAnnotations(request, [action, ...args], root, url) {
   }
   if (action === 'show' && !result.length) throw Error('Submission not found.')
   console.log(JSON.stringify(result, null, 2))
+}
+
+export function manageAnnotations(request, action, options) {
+  return request('/rest/v1/rpc/manage_class_annotations', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, options }),
+  })
 }

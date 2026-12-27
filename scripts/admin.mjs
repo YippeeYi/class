@@ -286,10 +286,10 @@ const compactPublicationChanges = (diff) => ({
     }
 });
 
-const printPublicationPlan = (diff, { audit = null, json = false } = {}) => {
+const printPublicationPlan = (diff, { audit = null, json = false, fingerprint } = {}) => {
     const summary = publicationSummary(diff);
     if (json) {
-        console.log(JSON.stringify({ audit, summary, changes: compactPublicationChanges(diff) }, null, 2));
+        console.log(JSON.stringify({ audit, summary, fingerprint, changes: compactPublicationChanges(diff) }, null, 2));
         return;
     }
     console.log('Publication plan:');
@@ -643,12 +643,13 @@ const runPublish = async () => {
     const fingerprint=createHash('sha256').update(JSON.stringify(stable([url,inputs,[...remote.storage].sort()]))).digest('hex');
     if(confirmPublish) {
         const review=JSON.parse(await fs.readFile(reviewed,'utf8'));
+        if (process.env.CLASS_REVIEWED_PLAN && process.env.CLASS_REVIEWED_PLAN!==fingerprint) throw new Error('Console review expired.');
         if(review.fingerprint!==fingerprint) throw new Error('Input or target changed since content:plan; review the new plan.');
     } else {
         await fs.mkdir(path.dirname(reviewed),{recursive:true});
         await fs.writeFile(reviewed,JSON.stringify({fingerprint,diff},null,2),{mode:0o600});
     }
-    printPublicationPlan(diff, { audit: report, json });
+    printPublicationPlan(diff, { audit: report, json, fingerprint });
     if (!confirmPublish) {
         if (!json) {
             console.log('Plan only: no remote data was changed. Run npm run content:publish to create a snapshot and publish this exact local source.');
