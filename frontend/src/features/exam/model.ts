@@ -61,7 +61,9 @@ export function describe(q: Question, a: Answer) {
   return q.type === 'fill' ? String(a) : q.options[Number(a)] || '未答'
 }
 
-export async function examRequest(
+export type History = { days: { id: string; date: string; submitted: boolean }[] }
+
+export async function examRequest<T extends History | Paper = Paper>(
   token: string,
   clear: () => Promise<void>,
   action: string,
@@ -85,5 +87,5 @@ export async function examRequest(
   if (error?.code === 'P0002') throw Error('试卷暂不可用，请稍后重试。')
   if (error?.code === '22023') throw Error('请检查答案或昵称。')
   if (error || !data) throw Error('暂时无法连接考试服务，请重试。')
-  return data as Paper
+  return data as T
 }

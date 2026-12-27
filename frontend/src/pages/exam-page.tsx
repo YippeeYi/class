@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, ClipboardPenLine } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardPenLine, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PageSkeleton } from '@/components/archive/async-state'
@@ -15,25 +15,49 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { useAuth } from '@/features/auth/auth-context'
 import {
   type Answer,
   complete,
   describe,
   examRequest,
+  type History,
   type Paper,
   titles,
 } from '@/features/exam/model'
+import { openProgress, type ProgressStore, savedPapers } from '@/features/exam/progress'
 import { ExamQuestion } from '@/features/exam/question'
+import { Invitation, Score } from '@/features/exam/score'
 import { Board } from '@/features/games/shared'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { recordHref } from '@/lib/record-identity'
 
-function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => void }) {
+function ExamSheet({
+  paper,
+  store,
+  update,
+}: {
+  paper: Paper
+  store: ProgressStore
+  update: (paper: Paper) => void
+}) {
   const { token, clearAccess } = useAuth()
   const questions = paper.questions ?? []
-  const [index, setIndex] = useState(0)
-  const [answers, setAnswers] = useState<Answer[]>(() => questions.map(() => null))
+  const [index, setIndex] = useState(paper.submitted ? 0 : store.initial.index)
+  const [answers, setAnswers] = useState<Answer[]>(store.initial.answers)
+  const [status, setStatus] = useState(store.status)
+  const [join, setJoin] = useState(false)
+  const [nickname, setNickname] = useState('')
+  const ranked = join && !!paper.date && !paper.closed
+  const invalid =
+    ranked && (!/^[a-zA-Z0-9一-鿿·_-]{1,16}$/.test(nickname) || !/[a-zA-Z0-9一-鿿]/.test(nickname))
+  const edit = (answer: Answer) => {
+    const next = answers.map((v, i) => (i === index ? answer : v))
+    setAnswers(next)
+    setStatus(store.save({ answers: next, index }))
+  }
   const [confirm, setConfirm] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -42,7 +66,7 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
   const question = questions[index]
   const count = questions.filter((q, i) => complete(q, answers[i])).length
   const submit = async () => {
-    if (lock.current || paper.submitted) return
+    if (invalid || lock.current || paper.submitted) return
     lock.current = true
     setError('')
     setSending(true)
@@ -53,8 +77,10 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
         clearAccess,
         paper.closed ? 'practice' : 'submit',
         paper.id,
-        { answers: clean },
+        { answers: clean, nickname: ranked ? nickname : null },
       )
+      store.remove()
+      setAnswers([])
       setConfirm(false)
       setIndex(0)
       update(next)
@@ -82,21 +108,50 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
   if (!question) return null
   const key = result?.key[index]
   const jump = (i: number) => {
+    if (!paper.submitted) setStatus(store.save({ answers, index: i }))
     setIndex(i)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
   return (
     <>
+      {result && <Score paper={paper} result={result} />}
+      {paper.board && (
+        <Board label="每日排行榜" score={paper.date ?? ''}>
+          {paper.board.length === 0 ? (
+            <p>当日暂无人参加排名。</p>
+          ) : (
+            <ol className="max-h-60 divide-y overflow-y-auto">
+              {paper.board.map((entry, i) => (
+                <li
+                  key={JSON.stringify([entry.rank, entry.nickname, i])}
+                  className="flex items-center gap-3 py-2 tabular-nums"
+                >
+                  <span className="min-w-8 text-primary">{entry.rank}</span>
+                  <span>
+                    {entry.nickname}
+                    {entry.mine ? '（我）' : ''}
+                  </span>
+                  <strong className="ml-auto shrink-0">{entry.score} 分</strong>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Board>
+      )}
       <Board
-        label={paper.date || '好友挑战'}
-        score={result ? `${result.score} 分` : `已答 ${count} / ${questions.length}`}
+        label={result ? '逐题批改' : paper.date || '好友挑战'}
+        score={result ? `共 ${questions.length} 题` : `已答 ${count} / ${questions.length}`}
       >
+        {!paper.date && !result && <Invitation id={paper.id} />}
+        {!result && (
+          <p className="text-meta text-muted-foreground">{status || '作答进度仅保存在本机。'}</p>
+        )}
         {paper.closed && (!result || result.practice) && (
           <p className="text-primary">往期练习，不计入排行榜。</p>
         )}
         <nav aria-label="题号" className="flex flex-wrap gap-2">
           {questions.map((q, i) => {
-            const done = complete(q, answers[i])
+            const done = result ? result.marks[i] === q.points : complete(q, answers[i])
             return (
               <Button
                 key={q.number}
@@ -121,9 +176,7 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
           key={index}
           q={question}
           value={answers[index] ?? null}
-          onChange={
-            result ? undefined : (a) => setAnswers(answers.map((v, i) => (i === index ? a : v)))
-          }
+          onChange={result ? undefined : edit}
         />
         {key && result && (
           <div className="grid gap-2 border-t pt-4">
@@ -189,6 +242,36 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
                 : '交卷后即可查看成绩。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {paper.date && !paper.closed && (
+            <div className="grid gap-2">
+              <label htmlFor="exam-join" className="flex min-h-10 items-center gap-3 text-control">
+                <Checkbox
+                  id="exam-join"
+                  checked={join}
+                  onCheckedChange={setJoin}
+                  disabled={sending}
+                />
+                使用昵称参加当天排行榜
+              </label>
+              {join && (
+                <>
+                  <Input
+                    aria-label="排行榜昵称"
+                    placeholder="填写昵称"
+                    maxLength={16}
+                    autoComplete="off"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    disabled={sending}
+                  />
+                  <p className="text-meta text-muted-foreground">
+                    昵称将随成绩公布。限 1～16 字，可用汉字、字母、数字及 · _
+                    -，至少包含一个文字或数字。
+                  </p>
+                </>
+              )}
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-destructive">
               {error}
@@ -196,7 +279,7 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={sending}>继续作答</AlertDialogCancel>
-            <AlertDialogAction disabled={sending} onClick={submit}>
+            <AlertDialogAction disabled={sending || invalid} onClick={submit}>
               {sending ? '正在交卷' : '确认交卷'}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -209,28 +292,71 @@ function ExamSheet({ paper, update }: { paper: Paper; update: (paper: Paper) => 
 function Exam({ id }: { id: string | null }) {
   const { token, clearAccess } = useAuth()
   const [, navigate] = useSearchParams()
-  const [paper, setPaper] = useState<Paper>()
+  const [attempt, setAttempt] = useState<{ paper: Paper; store: ProgressStore }>()
+  const [drafts, setDrafts] = useState<string[]>([])
+  useEffect(() => {
+    if (!id) void savedPapers(token).then(setDrafts)
+  }, [id, token])
+  const [history, setHistory] = useState<History>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const request = useRef('')
   const [retry, setRetry] = useState(0)
+  const paper = attempt?.paper
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly starts another read.
   useEffect(() => {
     if (!id) return
     const controller = new AbortController()
     setError('')
     examRequest(token, clearAccess, 'read', id, {}, controller.signal)
-      .then(setPaper)
+      .then(async (next) => {
+        const store = await openProgress(token, next)
+        if (!controller.signal.aborted)
+          setAttempt((previous) =>
+            previous?.paper.submitted && !next.submitted ? previous : { paper: next, store },
+          )
+      })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
   }, [token, clearAccess, id, retry])
-  const begin = async () => {
+  useEffect(() => {
+    if (!paper) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') setRetry((v) => v + 1)
+    }
+    document.addEventListener('visibilitychange', refresh)
+    // The timer only requests a new server decision, including for an open receipt.
+    const timer =
+      paper.releaseAt && !paper.closed
+        ? window.setTimeout(
+            refresh,
+            Math.max(15000, Date.parse(paper.releaseAt) - Date.now() + 250),
+          )
+        : undefined
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [paper])
+  const begin = async (action: 'today' | 'challenge' | 'history') => {
     if (busy) return
     setBusy(true)
     setError('')
     try {
-      const next = await examRequest(token, clearAccess, 'today')
+      if (action === 'history') {
+        setHistory(await examRequest<History>(token, clearAccess, 'history'))
+        return
+      }
+      if (action === 'challenge' && !request.current) request.current = crypto.randomUUID()
+      const next = await examRequest(
+        token,
+        clearAccess,
+        action,
+        null,
+        action === 'challenge' ? { request: request.current } : {},
+      )
       navigate({ paper: next.id })
     } catch (e) {
       setError((e as Error).message)
@@ -246,16 +372,74 @@ function Exam({ id }: { id: string | null }) {
           考试首页
         </Button>
       ) : (
-        <Card className="gap-4 p-5 sm:p-7">
-          <SectionHeading>每日试卷</SectionHeading>
-          <p className="text-data">
-            满分 100 分，建议用时 15～20 分钟。每日北京时间 00:00 换卷并公布上一日成绩。
-          </p>
-          <Button className="min-h-11" disabled={busy} onClick={begin}>
-            <ClipboardPenLine />
-            进入每日试卷
+        <>
+          <Card className="gap-4 p-5 sm:p-7">
+            <SectionHeading>每日试卷</SectionHeading>
+            <p className="text-data">
+              满分 100 分，建议用时 15～20 分钟。每日北京时间 00:00 换卷并公布上一日成绩。
+            </p>
+            <Button className="min-h-11" disabled={busy} onClick={() => begin('today')}>
+              <ClipboardPenLine />
+              进入每日试卷
+            </Button>
+          </Card>
+          <Card className="gap-4 p-5 sm:p-7">
+            <SectionHeading>好友挑战</SectionHeading>
+            <p className="text-data">
+              随机生成一份新卷，分享链接即可同卷作答。交卷即公布成绩，不参加每日排名。
+            </p>
+            <Button
+              className="min-h-11"
+              variant="outline"
+              disabled={busy}
+              onClick={() => begin('challenge')}
+            >
+              <Users />
+              发起好友挑战
+            </Button>
+          </Card>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={busy}
+            onClick={() => begin('history')}
+          >
+            <CalendarDays />
+            往期试卷与排行榜
           </Button>
-        </Card>
+          {!!drafts.length && (
+            <Card className="gap-2 p-4">
+              <SectionHeading>本机进度</SectionHeading>
+              {drafts.map((key) => (
+                <Button
+                  key={key}
+                  variant="ghost"
+                  className="min-h-11 justify-between"
+                  onClick={() => navigate({ paper: key })}
+                >
+                  继续作答 · {key.slice(0, 8)}
+                  <ArrowRight />
+                </Button>
+              ))}
+            </Card>
+          )}
+          {history && (
+            <Card className="max-h-96 gap-1 overflow-auto p-3">
+              {!history.days.length && <p className="p-2 text-meta">暂无已公布的每日试卷。</p>}
+              {history.days.map((day) => (
+                <Button
+                  variant="ghost"
+                  key={day.id}
+                  className="min-h-11 justify-between"
+                  onClick={() => navigate({ paper: day.id })}
+                >
+                  {day.date}
+                  <span>{day.submitted ? '成绩' : '练习'} · 排行榜</span>
+                </Button>
+              ))}
+            </Card>
+          )}
+        </>
       )}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
@@ -269,8 +453,12 @@ function Exam({ id }: { id: string | null }) {
       )}
       {id &&
         !error &&
-        (paper ? (
-          <ExamSheet key={paper.id} paper={paper} update={setPaper} />
+        (attempt ? (
+          <ExamSheet
+            key={attempt.paper.id + String(attempt.paper.submitted) + String(attempt.paper.closed)}
+            {...attempt}
+            update={(paper) => setAttempt({ ...attempt, paper })}
+          />
         ) : (
           <PageSkeleton rows={3} />
         ))}
