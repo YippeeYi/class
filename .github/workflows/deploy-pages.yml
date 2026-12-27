@@ -57,6 +57,11 @@ jobs:
       - name: Verify archive scope on the Pages build
         run: npm run test:archive-browser
 
+      - name: Verify games and isolated exam flows
+        run: |
+          npm run test:games
+          npm run test:exam-browser
+
       - name: Check bundle budget
         run: npm run budget
 

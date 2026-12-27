@@ -17,7 +17,7 @@ export async function examFixture(){
   }
   for(let i=0;i<40;i++){
     const a=i%8,b=(i+1)%8
-    const content='[[person:s'+a+'|'+names[a]+']]和[[person:s'+b+'|'+names[b]+']]在第'+(i+1)+'场运动会接力赛中交换了接力棒。[[hide:遮蔽样例]]'
+    const content=(i===0?'合成段落。'.repeat(30):'')+'[[person:s'+a+'|'+names[a]+']]和[[person:s'+b+'|'+names[b]+']]在第'+(i+1)+'场运动会接力赛中交换了接力棒。[[hide:遮蔽样例]]'
     await db.query('insert into public.class_records(archive_id,record_date,author,file_name,content,chapter,hidden) values ($1,$2,$3,$4,$5,$6,$7)',
       [randomUUID(),'2025-03-'+String(i%28+1).padStart(2,'0'),'abc'+String.fromCharCode(97+a),'fixture-'+i,content,i===39?'continuation':'main',i===38])
   }
@@ -25,6 +25,9 @@ export async function examFixture(){
   const source=await install(null)
   const bank=compileBank(source)
   assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例/)
+  for(const item of bank.items.filter(i=>i.question.type==='links')){
+    for(const record of item.question.records)assert.match(record.body,/小.和小./)
+  }
   assert.equal(await install(bank),bank.version)
   const call=(token,action,paper_id=null,payload={})=>rpc(token,'class_exam',{action,paper_id,payload})
   const closeDay=()=>db.exec("update class_archive_internal.exam_papers set exam_day=exam_day-1 where exam_day is not null")
@@ -80,6 +83,10 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.deepEqual(await call(normal,'today'),paper)
   const send=(token,values,nickname)=>call(token,'submit',id,{answers:values,nickname})
   await assert.rejects(send(normal,answers,'<script>'))
+  await assert.rejects(send(normal,answers,'名字\u202e'))
+  await assert.rejects(send(normal,answers,'字'.repeat(17)))
+  await assert.rejects(call(normal,'submit',id,{answers,score:100}))
+  await assert.rejects(call(normal,'submit',id,{answers,nickname:'a'.repeat(17000)}))
   await assert.rejects(send(normal,['1'],'匿名'))
   await assert.rejects(send(normal,['99',...answers.slice(1)],'匿名'))
   const [saved,retry]=await Promise.all([send(normal,answers,'同名'),send(normal,answers,'同名')])
@@ -106,6 +113,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const practice=await call(late,'practice',id,{answers})
   assert(practice.result.practice && practice.board.length===2)
   const request=randomUUID()
+  await assert.rejects(call('','read',id))
+  await assert.rejects(call('','challenge',null,{request}))
   const challenge=await call(normal,'challenge',null,{request})
   assert.deepEqual(await call(normal,'challenge',null,{request}),challenge)
   assert.deepEqual(await call(admin,'read',challenge.id),challenge)

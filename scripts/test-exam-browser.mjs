@@ -128,7 +128,7 @@ try{
   await desktop.page.goto(daily)
   await desktop.page.getByText('已恢复本机进度').waitFor()
   await desktop.press('交卷')
-  await desktop.page.getByRole('checkbox').check()
+  await desktop.page.getByRole('switch').click()
   await desktop.page.getByLabel('排行榜昵称').fill('<>')
   assert(await desktop.button('确认交卷').isDisabled())
   await desktop.page.getByLabel('排行榜昵称').fill('纸飞机')

@@ -38,6 +38,7 @@
     "preview:exam": "node scripts/preview-sample.mjs --exam",
     "test:exam-browser": "node scripts/test-exam-browser.mjs",
     "exam:bank": "node scripts/exam-bank.mjs",
+    "test:exam-restore": "node scripts/test-exam-restore.mjs",
     "test:exam": "node scripts/test-exams.mjs",
     "test:games": "node scripts/test-games-browser.mjs",
     "test:archive-browser": "node scripts/test-archive-browser.mjs"

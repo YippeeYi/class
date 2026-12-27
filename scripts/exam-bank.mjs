@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { buildQuestions, pickQuestion } from '../frontend/src/features/quiz/quiz-engine.ts'
 import { buildGraph, explore, remainingPath, shuffled } from '../frontend/src/features/games/graph.ts'
 import { memoryRounds, roster } from '../frontend/src/features/games/guess.ts'
-import { stripMarkup, extractParticipantIds } from '../frontend/src/lib/markup.ts'
+import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
+import { stripMarkup, extractParticipantIds, extractMarkupReferences } from '../frontend/src/lib/markup.ts'
 import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
 
 export const blueprint = [
@@ -14,7 +15,7 @@ export const blueprint = [
 ]
 
 function ordinary(records,people) {
-  const bySource = new Map(records.map(r=>['record:record:'+r.archiveId,r]))
+  const bySource = new Map(records.map(r=>['record:'+recordStableKey(r),r]))
   return buildQuestions(records,people,[]).flatMap(template=>{
     const q=pickQuestion([template])
     const row=bySource.get(q.sourceId)
@@ -36,6 +37,25 @@ function ordinary(records,people) {
 }
 
 const option = p=>({id:p.id,name:p.name})
+// Preserve marked names even when an event falls near the end of a long record.
+function excerpt(record){
+  const body=stripMarkup(record.content).trim()
+  if(body.length<=120)return body
+  const spans=[]
+  for(const marker of extractMarkupReferences(record.content).personMarkers){
+    const name=stripMarkup(marker.label).trim()
+    const i=body.indexOf(name)
+    if(name&&i>=0)spans.push([Math.max(0,i-16),Math.min(body.length,i+name.length+16)])
+  }
+  let end=0,text=''
+  for(const [left,right] of spans.sort((a,b)=>a[0]-b[0])){
+    if(right<=end)continue
+    text+=(left>end?'…':'')+body.slice(Math.max(left,end),right)
+    end=right
+  }
+  return text && text.length<=220 ? text+(end<body.length?'…':'') : ''
+}
+
 function connections(graph,random){
   const list=[]
   const ids=[...graph.appearances.keys()]
@@ -75,7 +95,7 @@ function connections(graph,random){
       const fixed=shuffled(rows,random)
       const question={type:'links',start,end,steps,
         people:shuffled(names,random).map(id=>option(graph.names.get(id))),
-        records:fixed.map((r,i)=>({number:i+1,date:r.date,body:stripMarkup(r.content).slice(0,100)}))}
+        records:fixed.map((r,i)=>({number:i+1,date:r.date,body:excerpt(r)}))}
       if(question.records.some(r=>!r.body.trim()))continue
       const answer=route.flatMap(s=>[String(fixed.indexOf(s.record)),s.to]).slice(0,-1)
       list.push({question,answer,group:[start,end].sort().join('/'),sources:fixed.map(r=>r.archiveId),

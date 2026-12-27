@@ -15,8 +15,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/features/auth/auth-context'
 import {
   type Answer,
@@ -245,7 +245,7 @@ function ExamSheet({
           {paper.date && !paper.closed && (
             <div className="grid gap-2">
               <label htmlFor="exam-join" className="flex min-h-10 items-center gap-3 text-control">
-                <Checkbox
+                <Switch
                   id="exam-join"
                   checked={join}
                   onCheckedChange={setJoin}

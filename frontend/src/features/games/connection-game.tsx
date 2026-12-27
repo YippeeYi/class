@@ -234,7 +234,9 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
       ) : (
         <Trail graph={graph} path={path} title={won ? '你的路径' : '已经过'} />
       )}
-      {won && <Trail graph={graph} path={reference} title="参考最短路径" />}
+      {won && !sameTrail(reference, path) && (
+        <Trail graph={graph} path={reference} title="参考最短路径" />
+      )}
     </>
   )
 }
