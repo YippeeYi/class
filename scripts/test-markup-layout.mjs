@@ -2287,6 +2287,41 @@ try {
   assert.ok(narrowInternalFormula.blockWidth <= narrowInternalFormula.contentWidth)
   await page.setViewportSize({ width: 1280, height: 1000 })
 
+  const ranges = page.locator('[data-case="annotation-range"] .annotation-range')
+  const range = ranges.first()
+  const names = range.locator('a.person-link')
+  assert.equal(await ranges.count(), 2)
+  assert.equal(await names.count(), 3)
+  assert.equal(await range.locator('[role="button"] a, a [role="button"], a a').count(), 0)
+  await range.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+  const geometry = () => range.evaluate(el=>Array.from(el.getClientRects(),r=>[r.x,r.y,r.width,r.height]))
+  const initialRange = await geometry()
+  assert.ok(initialRange.length>1)
+  const shared = page.locator('.record-annotation-popup[data-open]')
+  await names.first().hover()
+  await shared.getByText('整段说明').waitFor()
+  const popup = await shared.elementHandle()
+  const placement = () => popup.evaluate(el=>{
+    const rect=el.parentElement.getBoundingClientRect()
+    return [rect.left,rect.top,el.isConnected,el.hasAttribute('data-open')]
+  })
+  const anchor = await placement()
+  const fill = el=>getComputedStyle(el).backgroundColor
+  for(const target of [range.getByText('开头'), names.first(), names.nth(1), names.last(), range.getByText(/直到末尾/)]){
+    await target.hover()
+    await range.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)))
+    assert.equal(await shared.count(),1)
+    assert.deepEqual(await placement(),anchor)
+    assert.deepEqual(await geometry(),initialRange)
+    assert.notEqual(await range.evaluate(fill),await ranges.last().evaluate(fill))
+    assert.equal(await target.evaluate(emphasis),await target.evaluate(el=>Number(el.matches('a'))))
+  }
+  await names.first().click()
+  await page.waitForFunction(()=>window.__memoryLocation==='/person?id=p01')
+  await page.evaluate(()=>window.__memoryNavigate('/'))
+  await page.mouse.move(0,0)
+  await shared.waitFor({state:'hidden'})
+
   const shortTrigger = page.getByRole('button', { name: '短注触发' })
   await shortTrigger.scrollIntoViewIfNeeded()
   const shortTriggerBox = await shortTrigger.boundingBox()

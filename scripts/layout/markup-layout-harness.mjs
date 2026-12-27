@@ -370,6 +370,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
                 e(Case, { id: 'formula-nesting', width: '52rem', content: formulaNesting }),
                 e(Case, { id: 'formula-internal', width: '52rem', content: formulaInternal }),
                 e(Case, { id: 'formula-security', width: '52rem', content: '[[latex:x+[[person:p01|\\text{<img src=x onerror=alert(1)>}]]]] [[latex:\\href{javascript:alert(1)}{bad}]]' }),
+                e(Case, { id: 'annotation-range', width: '18rem', content: '[[anno:整段说明|开头[[person:p01|甲同学]]在[[latex:x+[[person:p02|y]]]]之后[[red:[[person:p03|乙同学]]]]和其他同学一起整理了笔记直到末尾]][[anno:相邻说明|另一个标记]]' }),
                 e(Case, { id: 'annotation', width: '52rem', content: annotationContent }),
                 e(Case, { id: 'annotation-edge', width: '52rem', content: annotationEdgeContent, align: 'right' }),
                 e(Case, { id: 'nested-redaction', width: '52rem', content: '黑幕嵌套：[[hide:前 [[person:p01|人物标记]] [[under:[[quote:q01|嵌套名言]]]] 后]]' }),

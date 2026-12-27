@@ -1,11 +1,13 @@
 import { Quote } from 'lucide-react'
 import {
   type CSSProperties,
+  createContext,
   Fragment,
   lazy,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   Suspense,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -43,6 +45,25 @@ function pointerMoved(
   return Boolean(
     previous &&
       (Math.abs(event.clientX - previous.x) > 0.5 || Math.abs(event.clientY - previous.y) > 0.5),
+  )
+}
+
+// Base UI activates a non-native button directly on Enter/Space, without a bubbling click.
+const ActivateAnnotation = createContext<((keyboard: boolean) => void) | null>(null)
+
+function AnnotationLabel({ children }: { children: ReactNode }) {
+  const activate = useContext(ActivateAnnotation)
+  return (
+    <Button
+      nativeButton={false}
+      onClick={(event) => activate?.(event.detail === 0)}
+      render={<span />}
+      variant="link"
+      size="xs"
+      className="record-annotation inline h-auto min-h-0 whitespace-normal rounded-sm border-0 px-0 py-0 align-baseline text-[1em] leading-[inherit] font-[inherit] select-text focus-visible:border-transparent"
+    >
+      {children}
+    </Button>
   )
 }
 
@@ -106,43 +127,38 @@ function Annotation({ note, children }: { note: string; children: ReactNode }) {
   return (
     <HoverCard open={open} onOpenChange={changeOpen}>
       <HoverCardTrigger
-        render={
-          <Button
-            nativeButton={false}
-            render={<span ref={triggerRef} />}
-            variant="link"
-            size="xs"
-            className="record-annotation inline h-auto min-h-0 whitespace-normal rounded-sm border-0 px-0 py-0 align-baseline text-[1em] leading-[inherit] font-[inherit] text-foreground/90 underline decoration-primary/55 decoration-dotted decoration-[1.5px] underline-offset-[0.18em] select-text focus-visible:border-transparent"
-            onPointerDown={(event) => {
+        render={<span ref={triggerRef} className="annotation-range" />}
+        onPointerDown={(event) => {
+          dismissedByScroll.current = false
+          pointerType.current = event.pointerType
+          if (event.pointerType === 'touch') pointerClientX.current = null
+        }}
+        onPointerEnter={rememberPointerPosition}
+        onPointerMove={rememberPointerPosition}
+        onFocus={(event) => {
+          if (event.target.matches(':focus-visible')) {
+            dismissedByScroll.current = false
+            pointerClientX.current = null
+          }
+        }}
+        onKeyDown={(event) => {
+          if (!event.altKey && !event.ctrlKey && !event.metaKey) {
+            dismissedByScroll.current = false
+          }
+        }}
+      >
+        <ActivateAnnotation.Provider
+          value={(keyboard) => {
+            if (keyboard) {
               dismissedByScroll.current = false
-              pointerType.current = event.pointerType
-              if (event.pointerType === 'touch') pointerClientX.current = null
-            }}
-            onPointerEnter={rememberPointerPosition}
-            onPointerMove={rememberPointerPosition}
-            onFocus={(event) => {
-              if (event.currentTarget.matches(':focus-visible')) {
-                dismissedByScroll.current = false
-                pointerClientX.current = null
-              }
-            }}
-            onKeyDown={(event) => {
-              if (!event.altKey && !event.ctrlKey && !event.metaKey) {
-                dismissedByScroll.current = false
-              }
-            }}
-            onClick={(event) => {
-              if (event.detail === 0) {
-                dismissedByScroll.current = false
-                changeOpen(true)
-                focusFirstReference()
-              } else if (pointerType.current === 'touch') changeOpen(true)
-            }}
-          >
-            {children}
-          </Button>
-        }
-      />
+              changeOpen(true)
+              focusFirstReference()
+            } else if (pointerType.current === 'touch') changeOpen(true)
+          }}
+        >
+          {children}
+        </ActivateAnnotation.Provider>
+      </HoverCardTrigger>
       <HoverCardContent
         ref={popupRef}
         side={side}
@@ -445,7 +461,8 @@ function splitInteractive(
     ) {
       if (node.type === 'text' && !node.value.trim()) return node
       linked = true
-      return { ...outer, children: [node] }
+      const part = { ...outer, children: [node], fragment: true }
+      return part
     }
     nested = true
     return node
@@ -594,23 +611,21 @@ export function MarkupContent({
             </Fragment>
           )
         } else {
-          const parts = mathContent === undefined && splitInteractive(node)
-          if (parts)
-            return (
-              <Fragment key={key}>
-                {renderNodes(parts.nodes, key)}
-                {!parts.linked && (
-                  <Annotation note={node.note}>
-                    <span role="img" aria-label="查看注释">
-                      ※
-                    </span>
-                  </Annotation>
-                )}
-              </Fragment>
-            )
+          // Only the neutral range owns a HoverCard. Its labels and links are siblings.
+          if ('fragment' in node)
+            return <AnnotationLabel key={key}>{renderNodes(node.children, key)}</AnnotationLabel>
+          const parts = splitInteractive(node)
+          const label = mathContent ?? renderNodes(parts ? parts.nodes : node.children, key)
           return (
             <Annotation key={key} note={node.note}>
-              {mathContent === undefined ? renderNodes(node.children, key) : mathContent}
+              {parts ? label : <AnnotationLabel>{label}</AnnotationLabel>}
+              {parts && (!parts.linked || mathContent !== undefined) && (
+                <AnnotationLabel>
+                  <span role="img" aria-label="查看注释">
+                    ※
+                  </span>
+                </AnnotationLabel>
+              )}
             </Annotation>
           )
         }

@@ -734,12 +734,12 @@ try {
           const root=getComputedStyle(el)
           const styled=[...el.querySelectorAll('.record-annotation,.person-link')].map(child=>{
             const style=getComputedStyle(child)
-            // The link may paint its two underline layers only at the bottom.
-            const paint=child.matches('.person-link') ? style.backgroundPositionY.split(', ').every(y=>y==='100%') : style.backgroundImage
+            // Both label types paint their shared rule below the native deletion.
+            const paint=style.backgroundPositionY.split(', ').every(y=>y==='100%')
             return [style.display,paint,style.translate,style.scale]
           })
           return [root.textDecorationLine,root.backgroundImage,...styled]
-        }),['line-through','none',['inline','none','none','none'],['inline',true,'none','none']])
+        }),['line-through','none',['inline',true,'none','none'],['inline',true,'none','none']])
       }
       await assertNativeLine()
       await marked.hover()
@@ -775,20 +775,21 @@ try {
       assert.equal(await firstBody.locator('a a, .katex-html .person-link').count(), 0)
       const covered = page.locator('#record-r2 .record-redacted .quote-link')
       const assertLines = async (outside, inside) => {
+        await pieces.evaluateAll(links => Promise.all(links.flatMap(link => link.getAnimations().map(animation=>animation.finished))))
         const lines = await pieces.evaluateAll(links => links.map(link => [
-          Boolean(link.closest('.record-redacted')), getComputedStyle(link).textDecorationStyle,
+          Boolean(link.closest('.record-redacted')), Number(getComputedStyle(link).getPropertyValue('--link-emphasis')),
         ]))
         assert.ok(lines.length >= 3 && lines[1][0])
         for (const [hidden, style] of lines) assert.equal(style, hidden ? inside : outside)
       }
       for (const piece of [pieces.first(), pieces.nth(2)]) {
         await piece.hover()
-        await assertLines('solid', 'dotted')
+        await assertLines(1, 0)
       }
       await covered.hover()
-      await assertLines('solid', 'solid')
+      await assertLines(1, 1)
       await page.mouse.move(0, 0)
-      await assertLines('dotted', 'dotted')
+      await assertLines(0, 0)
       await covered.click()
       await page.waitForURL(/quotes#quote-qr2$/)
       await redaction.press('Enter')

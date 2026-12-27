@@ -497,7 +497,7 @@ assert.doesNotMatch(writtenRecordPages, /PrivacyMask|privacyMasks/, 'written pag
 assert.doesNotMatch(imageViewer, /PrivacyMask|privacyMasks/, 'large images must not render the retired mask system')
 assert.match(markupContent, /align="center"[\s\S]*alignOffset=\{lockedAlignOffset\}/, 'annotations retain one locked pointer anchor')
 assert.match(markupContent, /pointerX - \(bounds\.left \+ bounds\.width \/ 2\)/, 'annotation pointer alignment uses the trigger center delta')
-assert.match(markupContent, /decoration-dotted/, 'annotation text must remain visibly discoverable')
+assert.match(styles, /:is\(\.markup-link, \.record-annotation\) \{[^}]*radial-gradient\([^}]*--link-dots/, 'annotation labels and links share the dotted rule')
 assert.match(markupContent, /record-annotation-popup/, 'annotation content needs an isolated collision-aware popup surface')
 assert.match(markupContent, /function Annotation[\s\S]*alignOffset=\{lockedAlignOffset\}/, 'annotations must lock one pointer-centered horizontal anchor per open lifecycle')
 assert.doesNotMatch(markupContent, /setLockedAlignOffset\(0\)/, 'closing a hover card must not reset its position before the exit animation finishes')

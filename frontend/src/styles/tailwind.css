@@ -1108,41 +1108,6 @@ body .app-interactive-media:not(:disabled):active {
     padding: 0;
     font: inherit;
     font-weight: inherit;
-    text-decoration-line: underline;
-    --link-decoration: dotted;
-    text-decoration-style: var(--link-decoration);
-    text-decoration-thickness: 0.06em;
-    text-underline-offset: 0.2em;
-  }
-
-  .markup-link:focus-visible {
-    border-radius: var(--radius-sm);
-    background: color-mix(in oklch, var(--primary) 8%, transparent);
-    --link-decoration: solid;
-    text-decoration-thickness: 0.1em;
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-    box-shadow: none;
-  }
-
-  .quote-fragments:has(.quote-link:focus-visible) .quote-link:not(.record-redacted *),
-  .quote-fragments:has(
-      .record-redacted:focus-visible,
-      .record-redacted :where(.quote-link):focus-visible
-    )
-    .quote-link {
-    --link-decoration: solid;
-    text-decoration-thickness: 0.1em;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .markup-link:hover,
-    .quote-fragments:has(.quote-link:hover) .quote-link:not(.record-redacted *),
-    .quote-fragments:has(.record-redacted:hover) .quote-link {
-      background: transparent;
-      --link-decoration: solid;
-      text-decoration-thickness: 0.1em;
-    }
   }
 
   .record-sup,
@@ -1189,6 +1154,7 @@ body .app-interactive-media:not(:disabled):active {
     color: var(--record-markup-accent);
   }
   .record-redacted {
+    --marker-ink: currentColor;
     border-radius: 0;
     background: var(--foreground);
     color: transparent;
@@ -1210,21 +1176,6 @@ body .app-interactive-media:not(:disabled):active {
   .record-right {
     display: block;
     text-align: right;
-  }
-  .record-annotation {
-    background: transparent;
-    cursor: help;
-  }
-  .record-annotation:focus-visible {
-    background: color-mix(in oklch, var(--primary) 8%, transparent);
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-    box-shadow: none;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .record-annotation:hover {
-      background: color-mix(in oklch, var(--primary) 8%, transparent);
-    }
   }
   .record-markup.annotation-content {
     contain: none;
@@ -1519,16 +1470,7 @@ body .app-interactive-media:not(:disabled):active {
   color: var(--record-markup-accent, inherit);
   translate: none;
   scale: none;
-  transition: none;
-}
-.record-underline .record-annotation {
-  text-decoration-style: solid;
-}
-
-.record-latex .katex-html :is(.markup-link, .record-annotation) {
-  position: relative;
-  z-index: 1;
-  white-space: nowrap;
+  cursor: help;
 }
 
 .record-latex:not(.record-latex--block) {
@@ -1537,10 +1479,6 @@ body .app-interactive-media:not(:disabled):active {
 
 .markup-link {
   color: var(--record-markup-accent, var(--primary));
-}
-
-.markup-link:not(.person-link) .record-latex {
-  border-bottom: 0.06em var(--link-decoration, dotted) currentColor;
 }
 
 .record-underline .record-latex {
@@ -1555,36 +1493,91 @@ body .app-interactive-media:not(:disabled):active {
   initial-value: 0;
 }
 
-.person-link {
-  --link-dot: max(1px, 0.06em);
+.markup-link,
+.record-annotation,
+.annotation-range {
+  --marker-fill: color-mix(in oklch, var(--primary) 8%, transparent);
+  box-decoration-break: clone;
+  transition-property: --link-emphasis, background-color;
+  transition-duration: var(--interaction-duration-standard);
+  transition-timing-function: var(--interaction-ease-standard);
+}
+
+:is(.markup-link, .record-annotation) {
+  --link-emphasis: 0;
   --link-rule: max(1px, round(nearest, 0.1em, 1px));
-  --link-ink: color-mix(in srgb, currentColor calc(100% * var(--link-emphasis)), transparent);
-  --link-dots: color-mix(in srgb, transparent calc(100% * var(--link-emphasis)), currentColor);
-  text-decoration-line: none;
+  --link-ink: color-mix(
+    in srgb,
+    var(--marker-ink, var(--primary)) calc(80% * var(--link-emphasis)),
+    transparent
+  );
+  --link-dots: color-mix(
+    in srgb,
+    var(--marker-ink, var(--primary)) calc(80% - 80% * var(--link-emphasis)),
+    transparent
+  );
+  text-decoration: none;
   background-image:
     linear-gradient(var(--link-ink), var(--link-ink)),
     radial-gradient(circle closest-side, var(--link-dots) 90%, transparent);
   background-repeat: no-repeat, repeat-x;
   background-size:
     100% var(--link-rule),
-    calc(2 * var(--link-dot)) var(--link-dot);
+    calc(2 * var(--link-rule)) var(--link-rule);
   background-position: left bottom;
-  box-decoration-break: clone;
-  transition: --link-emphasis var(--interaction-duration-standard) var(--interaction-ease-standard);
 }
-.person-link:has(.mfrac) {
+
+:is(.markup-link, .record-annotation):has(.mfrac) {
   padding-bottom: 0.55em;
 }
-.person-link:focus-visible {
-  --link-emphasis: 1;
+
+:is(.markup-link, .record-annotation):focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
 }
+
+.markup-link:focus-visible,
+.quote-fragments:has(.quote-link:focus-visible) .quote-link:not(.record-redacted *),
+.quote-fragments:has(
+    .record-redacted:focus-visible,
+    .record-redacted :where(.quote-link):focus-visible
+  )
+  .quote-link {
+  --link-emphasis: 1;
+  background-color: var(--marker-fill);
+}
+
+.annotation-range:has(:focus-visible) {
+  background-color: var(--marker-fill);
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .person-link:hover {
+  .annotation-range:hover {
+    background-color: var(--marker-fill);
+  }
+
+  .markup-link:hover,
+  .quote-fragments:has(.record-redacted:hover) .quote-link,
+  .quote-fragments:has(.quote-link:hover) .quote-link:not(.record-redacted *) {
     --link-emphasis: 1;
+    background-color: var(--marker-fill);
   }
 }
-.person-link .record-underline,
-.person-link .record-underline .record-latex {
+
+.record-latex .katex-html :is(.markup-link, .record-annotation) {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+/* The range paints the fill once, even when a child link changes its rule. */
+.annotation-range :is(.markup-link, .annotation-range) {
+  --marker-fill: transparent;
+}
+:is(.markup-link, .record-annotation) .record-underline,
+:is(.markup-link, .record-annotation) .record-underline .record-latex {
   text-decoration: none;
   border-bottom: none;
 }
@@ -1593,6 +1586,7 @@ body .app-interactive-media:not(:disabled):active {
    component layer. Keep the concealment rule unlayered so every legal,
    recursively rendered marker stays covered until the redaction is revealed. */
 .record-redacted:not(:hover, :active, :focus-within) :where(*) {
+  --marker-fill: transparent;
   color: transparent;
   text-decoration-color: transparent;
 }
