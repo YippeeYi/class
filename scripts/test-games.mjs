@@ -58,3 +58,28 @@ for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   for(let i=0;i<20;i++)assert.ok(connectionRound(preview,()=>i/20).length>=2)
 }
 console.log('Game rules passed: scoped evidence, solvable paths and deductions.')
+
+const facts=roster(buildGraph(sample.map(r=>({...r,date:r.record_date||''})),samplePeople,false))
+for(let i=0;i<4;i++){
+  const {target,possible,clue}=guessRound(facts,undefined,()=>i/4)
+  assert.ok(target.records.length>=2 && possible.length>=2)
+  let left=possible
+  const used=[clue]
+  for(const other of facts.filter(o=>o!==target)){
+    const {hint,remaining}=compareGuess(buildGraph(sample,samplePeople,false),other,target,left,used,used.length)
+    assert.ok(remaining.includes(target) && remaining.every(s=>left.includes(s)))
+    if(hint){
+      assert.ok(!used.includes(hint.text) && !hint.text.includes(target.person.name))
+      assert.ok(target.records.includes(hint.record))
+      used.push(hint.text)
+    }
+    left=remaining
+  }
+  assert.deepEqual(left,[target])
+}
+assert.equal(guessRound(students.slice(-2)),null)
+const pair=compareGuess(graph,students[0],students[2],students)
+assert.equal(pair.common,'合成b')
+assert.equal(pair.last,'更晚')
+assert.ok(pair.surname && pair.length && pair.letter)
+assert.ok(!JSON.stringify([...students[0].facts.keys()]).includes('2025-12'))

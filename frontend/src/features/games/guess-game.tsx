@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CalendarDays, Check, Equal, Route, Users, X } from 'lucide-react'
+import { BookOpen, CalendarDays, Check, RotateCcw, Route, SpellCheck, Users, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
@@ -12,7 +12,6 @@ type Result = ReturnType<typeof compareGuess>
 
 function GuessResult({ result, index }: { result: Result; index: number }) {
   const { guess, distance, overlap, direction, shared } = result
-  const Trend = direction > 0 ? ArrowUp : direction < 0 ? ArrowDown : Equal
   const yes = 'text-(--quiz-success-foreground)'
   const no = 'text-muted-foreground'
   const Match = distance === 0 ? Check : X
@@ -28,7 +27,30 @@ function GuessResult({ result, index }: { result: Result; index: number }) {
         </span>
       </div>
       {distance !== 0 && (
-        <div className="grid gap-2 text-sm sm:grid-cols-2 [&>span]:flex [&>span]:items-center [&>span]:gap-2 [&_svg]:size-4 [&_svg]:shrink-0">
+        <div className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2 [&>span]:flex [&>span]:items-center [&>span]:gap-2 [&_svg]:size-4 [&_svg]:shrink-0">
+          <span className={result.surname || result.letter ? yes : no}>
+            <SpellCheck />
+            {result.surname ? '同姓' : '异姓'} · {result.length ? '等长' : '字数不同'} ·{' '}
+            {result.letter ? '有共同字' : '无共同字'}
+          </span>
+          <span className="text-primary">
+            <CalendarDays />
+            首次{result.first} · 末次{result.last}
+          </span>
+          <span className={overlap ? yes : no}>
+            <CalendarDays />
+            {overlap ? (
+              <>
+                重合 {overlap} 个月（最早 {result.month}）
+              </>
+            ) : (
+              '无已知重合月份'
+            )}
+          </span>
+          <span className="text-primary">
+            <BookOpen />
+            {direction === 0 ? '同为' : direction > 0 ? '多于' : '少于'} {guess.records.length} 则
+          </span>
           <span className={shared ? yes : no}>
             <Users />
             {shared ? `共同出现 ${shared} 则` : '未共同出现'}
@@ -37,16 +59,16 @@ function GuessResult({ result, index }: { result: Result; index: number }) {
             <Route />
             {distance ? `最短距离 ${distance} 步` : '无连通路径'}
           </span>
-          <span className={overlap ? yes : no}>
-            <CalendarDays />
-            {overlap ? `重合 ${overlap} 个月` : '无已知重合月份'}
-          </span>
-          <span className="text-primary">
-            <Trend />
-            目标出现次数
-            {direction === 0
-              ? `也是 ${guess.records.length} 则`
-              : `比 ${guess.records.length} 则${direction > 0 ? '多' : '少'}`}
+          {result.common && (
+            <span className={yes}>
+              <Users />
+              都与{result.common}共同出现过
+            </span>
+          )}
+          <span className="sm:col-span-2">
+            <BookOpen />
+            猜测 · {[...guess.chapters].sort().join('、')} / {[...guess.types].sort().join('、')}
+            　目标 · {result.chapters} / {result.types}
           </span>
         </div>
       )}
@@ -61,7 +83,10 @@ export function GuessGame({ graph }: { graph: Graph }) {
   const [history, setHistory] = useState<Result[]>([])
   if (!round)
     return (
-      <EmptyState title="还不能开始猜人" description="需要至少两位在可见原文中出现过的同学。" />
+      <EmptyState
+        title="还不能开始猜人"
+        description="需要至少两位有多则记录、已知月份且线索可区分的同学。"
+      />
     )
   const { target, clue, evidence } = round
   const won = history.at(-1)?.guess === target
@@ -69,9 +94,22 @@ export function GuessGame({ graph }: { graph: Graph }) {
   const remaining = history.at(-1)?.remaining ?? round.possible
   const available = students.filter((s) => !history.some((h) => h.guess === s))
   const choice = available.find((s) => s.person.id === selected)
+  const hints = history.flatMap((r) => (r.hint ? [r.hint] : []))
+  const restart = () => {
+    setRound(guessRound(students, target))
+    setHistory([])
+    setSelected('')
+  }
   const submit = () => {
     if (!choice || over) return
-    const result = compareGuess(graph, choice, target, remaining)
+    const result = compareGuess(
+      graph,
+      choice,
+      target,
+      remaining,
+      [clue, ...hints.map((h) => h.text)],
+      history.length + 1,
+    )
     setHistory([...history, result])
     setSelected('')
   }
@@ -87,32 +125,63 @@ export function GuessGame({ graph }: { graph: Graph }) {
           ))}
         </div>
         <p className="text-meta font-medium text-primary">初始线索</p>
-        <p className="font-book text-section-title">{clue}</p>
+        <p className="font-book text-section-title">{clue}。</p>
+        {hints.length > 0 && (
+          <div className="grid gap-1 border-l-2 border-primary/40 pl-3 text-data">
+            {hints.map((h, i) => (
+              <p key={h.text}>
+                线索 {i + 2}　{h.text}。
+              </p>
+            ))}
+          </div>
+        )}
         {over ? (
           <>
             <Feedback correct={won}>
               {won ? `第 ${history.length} 次猜中！` : '六次机会已用完。'} 谜底是{' '}
               <PersonLink person={target.person} />。
             </Feedback>
-            <NextRound
-              onClick={() => {
-                setRound(guessRound(students, target))
-                setHistory([])
-                setSelected('')
-              }}
-            />
+            <NextRound onClick={restart} />
             <SectionHeading>线索出处</SectionHeading>
             <p className="text-sm">
               这位同学共出现在 {target.records.length} 则原文中，其中有 {target.months.size}{' '}
-              个已知月份。
+              个已知月份。已知首末时间为 {target.first} 至 {target.last}。
             </p>
-            {evidence && <Evidence key={target.person.id} record={evidence} expanded />}
+            {[
+              ...new Set([
+                evidence,
+                ...hints.map((h) => h.record),
+                ...history.map((h) => h.commonRecord),
+              ]),
+            ].map(
+              (record) =>
+                record && (
+                  <div key={record.archiveId || record.id}>
+                    <p className="text-meta text-primary">
+                      {[
+                        record === evidence ? '初始线索' : '',
+                        ...hints.filter((h) => h.record === record).map((h) => h.text),
+                        ...history
+                          .filter((h) => h.commonRecord === record)
+                          .map((h) => `与${h.common}共同出现`),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <Evidence record={record} expanded={record === evidence} />
+                  </div>
+                ),
+            )}
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">
-              从原文标记过的同学中猜一人。每人只能猜一次。
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground">
+              每位同学只能猜一次。
+              <Button variant="ghost" size="sm" onClick={restart}>
+                <RotateCcw />
+                重新开始
+              </Button>
+            </div>
             <div className="grid min-w-0 gap-2 sm:grid-cols-[1fr_auto]">
               <PersonPicker
                 label="选择同学"
@@ -144,7 +213,7 @@ export function GuessGame({ graph }: { graph: Graph }) {
       <section aria-label="猜测记录">
         <SectionHeading>猜测记录</SectionHeading>
         <p className="mt-2 text-meta leading-6 text-muted-foreground">
-          每则正文的人物标记只计一次。同一则中出现为一步，距离取最短路径。重合月份按两人都出现过的年月计算，日期不详不计。
+          比较方向为目标相对猜测。姓氏按姓名首字或常见复姓推定。首末时间只取已知事件年月，双方日期完整时比较到日。每则正文只计一次，同则为一步，共现仅表示档案关联。
         </p>
         <ol className="divide-y divide-border/50">
           {history
