@@ -189,7 +189,7 @@
   position: absolute;
   inset: 1px 4px;
   z-index: -1;
-  background: var(--poster-red);
+  background: var(--sidebar-preview);
   border-right: 3px solid var(--poster-ink);
   transform: skewX(-12deg) scaleX(0);
   transform-origin: left;

@@ -40,10 +40,10 @@ export function useQuestionPosition() {
 }
 
 export function useQuestionEnter(enabled: boolean, next: () => void, step = 0) {
-  const keyboardNextLocked = useRef<number | null>(null)
+  const readyStep = useRef<number | null>(null)
   useEffect(() => {
-    if (enabled) keyboardNextLocked.current = null
-  }, [enabled])
+    readyStep.current = enabled ? step : null
+  }, [enabled, step])
   useEffect(() => {
     if (!enabled) return
     const listener = (event: KeyboardEvent) => {
@@ -55,7 +55,7 @@ export function useQuestionEnter(enabled: boolean, next: () => void, step = 0) {
         event.ctrlKey ||
         event.altKey ||
         event.metaKey ||
-        keyboardNextLocked.current === step ||
+        readyStep.current !== step ||
         (event.target instanceof Element &&
           event.target.closest(
             'input, textarea, select, button, a, [contenteditable], [role="button"], [role="textbox"], [role="combobox"], [role="dialog"]',
@@ -63,7 +63,7 @@ export function useQuestionEnter(enabled: boolean, next: () => void, step = 0) {
       )
         return
       event.preventDefault()
-      keyboardNextLocked.current = step
+      readyStep.current = null
       next()
     }
     window.addEventListener('keydown', listener)

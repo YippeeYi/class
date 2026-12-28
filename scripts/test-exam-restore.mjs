@@ -36,7 +36,9 @@ try{
   const ddl=await sqlFile('supabase/migrations/'+migration+'.sql')
   const v2='20261228022933_exam_pairing'
   const pairing=await sqlFile('supabase/migrations/'+v2+'.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing)
+  const library='20261228115249_exam_library'
+  const indexSql=await sqlFile('supabase/migrations/'+library+'.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -78,6 +80,13 @@ try{
   assert.equal(query(signature),initial)
   const checksum="select md5(to_jsonb(p)::text||to_jsonb(a)::text) from class_archive_internal.exam_papers p join class_archive_internal.exam_attempts a on p.id=a.paper_id"
   const expected=query(checksum)
+  dump('before_library')
+  restore('before_library')
+  assert.equal(query(checksum,'before_library'),expected)
+  query('begin;'+indexSql+'commit;')
+  const list=callers[0]+"'library');commit;"
+  assert.equal(JSON.parse(query(list)).papers[0].score,undefined)
+  assert.equal(query(checksum),expected)
   dump('after_exam')
   restore('after_exam')
   assert.equal(query(checksum,'after_exam'),expected)
@@ -85,6 +94,10 @@ try{
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).submitted,true)
   query('update class_archive_internal.exam_papers set exam_day=exam_day-1','after_exam')
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).result.score,100)
+  assert.equal(JSON.parse(query(list,'after_exam')).papers[0].score,100)
+  query(await sqlFile('supabase/rollbacks/'+library+'.down.sql'))
+  assert.equal(query(checksum),expected)
+  assert.equal(query("select pg_get_functiondef('public.class_exam'::regproc)"),query("select pg_get_functiondef('public.class_exam'::regproc)",'before_library'))
   query(await sqlFile('supabase/rollbacks/'+v2+'.down.sql'))
   assert.equal(query(checksum),expected)
   assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),'f')

@@ -115,6 +115,7 @@
   --chart-5: oklch(0.56 0.088 190);
   --radius: 0.125rem;
   --sidebar: rgb(246 228 195);
+  --sidebar-preview: rgb(231 53 22);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);

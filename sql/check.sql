@@ -705,6 +705,7 @@ select 'annotations.private_and_moderated' as check_item,
 select 'exams.private_and_server_graded' as check_item,
   case when (select count(*)=3 and bool_and(relrowsecurity) from pg_class
      where relnamespace='class_archive_internal'::regnamespace and relname in ('exam_bank','exam_papers','exam_attempts'))
+    and position('action=''library''' in pg_get_functiondef('public.class_exam(text,uuid,jsonb)'::regprocedure))>0
     and has_function_privilege('service_role','public.manage_exam_bank(jsonb)','execute')
     and not exists (select from unnest(array['anon','authenticated']) reader
       where has_schema_privilege(reader,'class_archive_internal','usage')

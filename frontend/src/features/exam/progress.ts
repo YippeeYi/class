@@ -1,5 +1,5 @@
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
-import type { Answer, Paper, Question } from './model'
+import { type Answer, examRequest, type LibraryPaper, type Paper, type Question } from './model'
 
 type Progress = { index: number; answers: Answer[] }
 
@@ -34,32 +34,93 @@ async function prefix(token: string) {
   return `classRecord:exam:v1:${btoa(String.fromCharCode(...new Uint8Array(digest)))}:`
 }
 
-export async function savedPapers(token: string) {
+export type Entry = LibraryPaper & { answered: number }
+
+function receipt(key: string, paper: Pick<Paper, 'date'>) {
   try {
-    const key = await prefix(token)
-    return Object.keys(localStorage)
-      .filter((k) => k.startsWith(key))
-      .map((k) => k.slice(key.length))
-      .filter((id) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id))
+    localStorage.setItem(
+      key,
+      JSON.stringify({ kind: paper.date ? 'daily' : 'challenge', submitted: true }),
+    )
   } catch {
-    return []
+    // The server receipt always takes precedence over stale drafts.
   }
 }
 
+export async function savedPapers(token: string, clear: () => Promise<void>, signal: AbortSignal) {
+  const prefixKey = await prefix(token)
+  const drafts = new Map<string, { updatedAt?: string; answered: number; submitted: boolean }>()
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(prefixKey)) continue
+    const id = key.slice(prefixKey.length)
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) continue
+    try {
+      const { answers, updatedAt, submitted } = JSON.parse(localStorage.getItem(key) ?? '{}')
+      const answered = Array.isArray(answers)
+        ? answers.filter((a) =>
+            Array.isArray(a) ? a.length && a.every(Boolean) : typeof a === 'string' && a.trim(),
+          ).length
+        : 0
+      drafts.set(id, {
+        answered,
+        submitted: submitted === true,
+        updatedAt:
+          typeof updatedAt === 'string' && Number.isFinite(Date.parse(updatedAt))
+            ? updatedAt
+            : undefined,
+      })
+    } catch {
+      // One malformed draft must not obscure the other papers.
+    }
+  }
+  const entries = new Map<string, Entry>()
+  const ids = [...drafts.keys()].filter((id) => !drafts.get(id)?.submitted)
+  // Stay below the existing RPC payload limit even after years of local drafts.
+  do {
+    const { papers } = await examRequest<{ papers: LibraryPaper[] }>(
+      token,
+      clear,
+      'library',
+      null,
+      { ids: ids.splice(0, 150) },
+      signal,
+    )
+    for (const paper of papers) {
+      const draft = drafts.get(paper.id)
+      if (paper.submitted && !draft?.submitted && getStoredAccessToken() === token)
+        receipt(prefixKey + paper.id, paper)
+      entries.set(paper.id, {
+        ...paper,
+        answered: draft?.answered ?? 0,
+        updatedAt: (!paper.submitted && draft?.updatedAt) || paper.updatedAt,
+      })
+    }
+  } while (ids.length)
+  return [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+}
+
 // Called only after a fresh server read. Never store the paper, scoring data or session token.
-export async function openProgress(token: string, paper: Paper) {
+export async function openProgress(token: string, paper: Paper, signal?: AbortSignal) {
   const questions = paper.questions ?? []
   let initial: Progress = { index: 0, answers: questions.map(() => null) }
   let status = ''
   let key = ''
   let previous: string | null = null
+  const serialize = (progress: Progress) =>
+    JSON.stringify({
+      ...progress,
+      kind: paper.date ? 'daily' : 'challenge',
+      updatedAt: new Date().toISOString(),
+    })
   const unavailable = '本机暂时无法保存，请保持页面打开。'
   try {
     key = (await prefix(token)) + paper.id
+    if (signal?.aborted || getStoredAccessToken() !== token) throw Error()
     previous = localStorage.getItem(key)
-    if (paper.submitted) localStorage.removeItem(key)
+    if (paper.submitted) receipt(key, paper)
     else if (previous) {
-      const { index, answers } = JSON.parse(previous)
+      const { index, answers, submitted } = JSON.parse(previous)
+      if (submitted) throw Error()
       if (
         Number.isInteger(index) &&
         questions[index] &&
@@ -68,10 +129,14 @@ export async function openProgress(token: string, paper: Paper) {
         questions.every((q, i) => valid(q, answers[i]))
       ) {
         initial = { index, answers }
-        status = '已恢复本机进度'
+        status = index || answers.some((a) => a !== null) ? '已恢复本机进度' : '进度已保存到本机'
       }
+    } else {
+      previous = serialize(initial)
+      localStorage.setItem(key, previous)
     }
   } catch {
+    previous = null
     status = unavailable
   }
   return {
@@ -81,7 +146,7 @@ export async function openProgress(token: string, paper: Paper) {
       try {
         if (!key || getStoredAccessToken() !== token) return unavailable
         if (previous !== localStorage.getItem(key)) return '其他窗口已更新进度，请刷新试卷。'
-        const next = JSON.stringify(progress)
+        const next = serialize(progress)
         localStorage.setItem(key, next)
         previous = next
         return '进度已保存到本机'
@@ -89,12 +154,8 @@ export async function openProgress(token: string, paper: Paper) {
         return unavailable
       }
     },
-    remove() {
-      try {
-        if (key) localStorage.removeItem(key)
-      } catch {
-        /* The server lock takes precedence over stale drafts. */
-      }
+    finish() {
+      if (key && getStoredAccessToken() === token) receipt(key, paper)
     },
   }
 }

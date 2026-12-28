@@ -192,6 +192,9 @@
   .quiz-workspace > .quiz-question-card {
     min-height: 12rem;
   }
+  .quiz-numbers + .quiz-question-card {
+    min-height: 9rem;
+  }
   .quiz-question-header {
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding: 0.25rem 0.875rem;

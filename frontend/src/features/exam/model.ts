@@ -78,7 +78,13 @@ export function describe(q: Question, a: Answer) {
 
 export type History = { days: { id: string; date: string; submitted: boolean }[] }
 
-export async function examRequest<T extends History | Paper = Paper>(
+export type LibraryPaper = Pick<Paper, 'id' | 'date' | 'submitted' | 'releaseAt'> & {
+  available: boolean
+  updatedAt: string
+  total?: number
+  score?: number
+}
+export async function examRequest<T extends History | Paper | { papers: LibraryPaper[] } = Paper>(
   token: string,
   clear: () => Promise<void>,
   action: string,

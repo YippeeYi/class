@@ -178,15 +178,22 @@ export function balancedFacts(people: Person[], facts: Fact[], random: () => num
 }
 
 export function guessRound({ students, facts }: Pool, previous?: Person, random = Math.random) {
+  // People who differ only by a writer or peer would exhaust the contact quota.
+  // Draw across non-contact signatures first, leaving ties for smaller archives.
+  const signature = (p: Person, fields: Fact[]) =>
+    fields.map((f) => Number(f.evidence.has(p))).join('')
   const pool = shuffled(students, random)
-  const distinct = [
-    ...new Map(pool.map((p) => [facts.map((f) => Number(f.evidence.has(p))).join(''), p])).values(),
-  ]
+  const distinct = [...new Map(pool.map((p) => [signature(p, facts), p])).values()]
+  const core = facts.filter((f) => f.category !== 'contact')
+  const profiles = new Map(distinct.map((p) => [p, signature(p, core)]))
   for (let i = 0; i < 24 && distinct.length >= 12; i++) {
-    const people = shuffled(distinct, random).slice(
-      0,
-      Math.min(distinct.length, 12 + Math.floor(random() * 5)),
-    )
+    const draw = shuffled(distinct, random)
+    const varied = [...new Map(draw.map((p) => [profiles.get(p), p])).values()]
+    const size = i < 12 ? 12 + Math.floor(random() * 5) : 12
+    const people =
+      varied.length >= 12
+        ? varied.slice(0, size)
+        : shuffled(new Set([...varied, ...draw.slice(0, 12)]), random).slice(0, 12)
     const options = balancedFacts(people, facts, random)
     if (
       options.length < questionLimit ||

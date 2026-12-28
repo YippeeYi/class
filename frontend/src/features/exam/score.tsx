@@ -10,7 +10,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { Paper, Question, Result } from './model'
+import { Spinner } from '@/components/ui/spinner'
+import { useAuth } from '@/features/auth/auth-context'
+import { examRequest, type Paper, type Question, type Result } from './model'
 
 function inviteUrl(id: string) {
   const url = new URL(`${import.meta.env.BASE_URL}games/exam/`, location.origin)
@@ -152,7 +154,10 @@ async function printSlip(slip: Slip) {
   return new File([blob], `编日史-${slip.reference}.png`, { type: 'image/png' })
 }
 
-function ShareSlip({ slip, challenge }: { slip: Slip; challenge?: string }) {
+export function ShareSlip({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
+  const { token, clearAccess } = useAuth()
+  const challenge = paper.date ? undefined : paper.id
+  const [busy, setBusy] = useState(false)
   const [file, setFile] = useState<File>()
   const [src, setSrc] = useState('')
   const [message, setMessage] = useState('')
@@ -164,12 +169,19 @@ function ShareSlip({ slip, challenge }: { slip: Slip; challenge?: string }) {
     return () => URL.revokeObjectURL(url)
   }, [file])
   const show = async () => {
+    setBusy(true)
     setOpen(true)
+    setFile(undefined)
+    setSrc('')
     setMessage('')
     try {
-      setFile(await printSlip(slip))
+      const current = await examRequest(token, clearAccess, 'read', paper.id)
+      if (!current.result) throw Error()
+      setFile(await printSlip(scoreSlip(current, current.result)))
     } catch {
       setMessage('无法生成成绩单，请稍后重试。')
+    } finally {
+      setBusy(false)
     }
   }
   const data: ShareData = {
@@ -178,8 +190,14 @@ function ShareSlip({ slip, challenge }: { slip: Slip; challenge?: string }) {
   }
   return (
     <>
-      <Button variant="outline" onClick={show}>
-        <FileImage />
+      <Button
+        variant="outline"
+        className="min-h-10"
+        onClick={show}
+        disabled={busy}
+        aria-busy={busy}
+      >
+        {busy ? <Spinner /> : <FileImage />}
         生成成绩单
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -190,6 +208,7 @@ function ShareSlip({ slip, challenge }: { slip: Slip; challenge?: string }) {
               {challenge ? '系统分享将附上同卷挑战链接。' : '图片仅含考试日期、成绩及自选昵称。'}
             </DialogDescription>
           </DialogHeader>
+          {busy && <Spinner aria-label="正在生成成绩单" />}
           {src && file && (
             <>
               <img
@@ -231,15 +250,19 @@ function ShareSlip({ slip, challenge }: { slip: Slip; challenge?: string }) {
   )
 }
 
-export function Score({ paper, result }: { paper: Paper; result: Result }) {
+function scoreSlip(paper: Paper, result: Result) {
   const rows = sections(paper.questions ?? [], result)
-  const slip = {
+  return {
     heading: result.practice ? '往期练习' : paper.date ? '每日试卷' : '好友挑战',
     reference: paper.date || paper.id,
     score: result.score,
     nickname: result.nickname,
     rows,
   }
+}
+
+export function Score({ paper, result }: { paper: Paper; result: Result }) {
+  const slip = scoreSlip(paper, result)
   return (
     <section className="grid min-w-0 gap-3">
       <SectionHeading>
@@ -247,10 +270,10 @@ export function Score({ paper, result }: { paper: Paper; result: Result }) {
       </SectionHeading>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <strong className="text-4xl text-(--seal) tabular-nums">{result.score} 分</strong>
-        <ShareSlip slip={slip} challenge={paper.date ? undefined : paper.id} />
+        <ShareSlip paper={paper} />
       </div>
       <dl className="grid grid-cols-3 divide-x text-center">
-        {rows.map((r) => (
+        {slip.rows.map((r) => (
           <div key={r.name}>
             <dt className="text-meta text-muted-foreground">{r.name}</dt>
             <dd className="font-semibold tabular-nums">
