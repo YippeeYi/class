@@ -709,6 +709,8 @@ select 'exams.private_and_server_graded' as check_item,
     and not exists (select from unnest(array['anon','authenticated']) reader
       where has_schema_privilege(reader,'class_archive_internal','usage')
         or has_function_privilege(reader,'public.manage_exam_bank(jsonb)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_marks_v1(jsonb,jsonb)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_marks_v2(jsonb,jsonb)','execute')
         or not has_function_privilege(reader,'public.class_exam(text,uuid,jsonb)','execute')
         or has_table_privilege(reader,'class_archive_internal.exam_papers','select,insert,update,delete')
         or has_table_privilege(reader,'class_archive_internal.exam_attempts','select,insert,update,delete')

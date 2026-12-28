@@ -1,7 +1,14 @@
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
 import { getSupabase } from '@/services/supabase'
 
-export const titles = { choice: '选择', judge: '判断', fill: '填空', links: '连线', guess: '猜人' }
+export const titles = {
+  choice: '选择',
+  judge: '判断',
+  fill: '填空',
+  links: '连线',
+  guess: '猜人',
+  pair: '人物配对',
+}
 type PersonOption = { id: string; name: string }
 type Ordinary = {
   type: 'choice' | 'judge' | 'fill'
@@ -17,8 +24,11 @@ type Links = {
   people: PersonOption[]
   records: { number: number; date: string; body: string }[]
 }
+export const slots = ['甲', '乙', '丙']
+type Pair = { type: 'pair'; clues: string[][]; people: PersonOption[] }
+// Issued v1 papers retain their original prompt and answer format.
 type Guess = { type: 'guess'; clues: string[]; people: PersonOption[] }
-export type Question = (Ordinary | Links | Guess) & { points: number; number: number }
+export type Question = (Ordinary | Links | Guess | Pair) & { points: number; number: number }
 export type Answer = string | string[] | null
 export type Result = {
   score: number
@@ -41,6 +51,7 @@ export type Paper = {
 }
 
 export function complete(q: Question, a: Answer | undefined) {
+  if (q.type === 'pair') return Array.isArray(a) && a.length === 3 && a.every(Boolean)
   if (q.type === 'links')
     return Array.isArray(a) && a.length === q.steps * 2 - 1 && a.every(Boolean)
   return typeof a === 'string' && a.trim() !== ''
@@ -48,6 +59,10 @@ export function complete(q: Question, a: Answer | undefined) {
 
 export function describe(q: Question, a: Answer) {
   if (!a) return '未答'
+  if (q.type === 'pair')
+    return slots
+      .map((s, i) => `${s} · ${q.people.find((p) => p.id === a[i])?.name || '未填'}`)
+      .join('　')
   if (q.type === 'links') {
     if (!Array.isArray(a)) return '未答'
     const name = (id: string) => q.people.find((p) => p.id === id)?.name

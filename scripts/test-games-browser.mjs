@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { classmates,events } from './sample/deduction.mjs'
 import { preview } from 'vite'
 import { chromium, webkit } from 'playwright'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
@@ -26,7 +27,7 @@ try {
  for(const width of [1280,320,768]){
   const mobile=width===320
   const ctx=await browser.newContext({viewport:{width,height:mobile?730:860},hasTouch:mobile,isMobile:mobile,serviceWorkers:'block',reducedMotion:mobile?'reduce':'no-preference'})
-  let full=false,valid=true,fullVersion='2',hiddenReads=0
+  let deduction=false,full=false,valid=true,fullVersion='2',hiddenReads=0
   const errors=[]
   try{
     await ctx.addInitScript(()=>{
@@ -45,14 +46,14 @@ try {
       if(req.method()==='OPTIONS')return r.fulfill({status:204,headers})
       const send=value=>r.fulfill({headers,body:JSON.stringify(value)})
       if(key==='refresh_invite_access')return send(valid)
-      if(key==='get_class_data_version')return send('1')
+      if(key==='get_class_data_version')return send(deduction?'4':'1')
       if(key==='get_class_full_version')return send(full&&valid?fullVersion:null)
       if(key==='has_class_record_admin_access')return send(full&&valid)
-      if(key==='class_people')return send(people)
+      if(key==='class_people')return send(deduction?[...people,...classmates]:people)
       if(key==='class_archive_records'){
         const hidden=url.searchParams.get('hidden')==='eq.true'
         if(hidden)hiddenReads++
-        return send(records.filter(row=>row.hidden===hidden && (!hidden||full)))
+        return send((deduction?events:records).filter(row=>row.hidden===hidden && (!hidden||full)))
       }
       if(key==='get_class_annotations')return send({})
       return send([])
@@ -72,15 +73,8 @@ try {
       if(shots)await page.screenshot({path:path.join(shots,name+width+'.png'),animations:'disabled'})
       if(!full)assert.doesNotMatch(await main.innerText(),/受限事件|小藏/)
     }
-    const pick=async(i,keyboard=false)=>{
-      await click(page.getByLabel('选择同学',{exact:true}))
-      const filter=page.getByLabel('搜索班级成员')
-      await filter.fill(people[i].name.slice(1))
-      const option=page.getByRole('option',{name:people[i].name})
-      await option.waitFor()
-      if(keyboard){await filter.press('ArrowDown');await page.keyboard.press('Enter')}
-      else await click(option)
-      await filter.waitFor({state:'detached'})
+    const pick=async index=>{
+      await page.getByLabel('猜测人物').selectOption({index:index+1})
       await click(button('提交猜测'))
     }
     await page.goto(origin+'games/')
@@ -209,36 +203,47 @@ try {
     await capture('path')
     await back()
     await page.evaluate(()=>{Math.random=()=>0})
-    await game('guess')
-    await main.getByText('初始线索').waitFor()
-    assert.doesNotMatch(await main.innerText(),/小甲|共同出现|最短距离/)
-    await pick(1,!mobile)
-    await main.getByText('未猜中').waitFor()
-    assert.ok(await button('提交猜测').isDisabled())
-    await main.getByText(/线索 2/).waitFor()
+    deduction=true
+    await page.goto(origin+'games/guess/')
+    const candidates=main.getByRole('group',{name:'候选同学'}).locator('button')
+    const questions=main.getByRole('group',{name:'问题'}).locator('button')
+    const history=main.getByRole('list',{name:'提问历史'}).locator('li')
+    await candidates.first().waitFor()
+    await capture('candidates')
+    const total=await candidates.count()
+    assert(total>=12&&total<=16)
+    const mark=candidates.first()
+    await click(mark)
+    assert.equal(await mark.getAttribute('aria-pressed'),'true')
+    if(mobile)await click(mark)
+    else await mark.press('Enter')
+    assert.equal(await mark.getAttribute('aria-pressed'),'false')
+    await click(candidates.last())
+    await pick(0)
+    assert.equal(await history.count(),0)
+    assert.equal(await candidates.count(),total)
+    assert.equal(await candidates.last().getAttribute('aria-pressed'),'true')
+    assert.equal(await mark.getAttribute('aria-pressed'),'false')
+    for(let n=0;n<5;n++){
+      await click(questions.nth(n))
+      assert(await questions.nth(n).isDisabled())
+      assert.equal(await history.count(),n+1)
+      assert.match(await history.nth(n).locator('strong').innerText(),/^(是|否)$/)
+    }
+    assert.equal(await main.locator('fieldset[aria-label=问题] button:enabled').count(),0)
+    assert.doesNotMatch(await main.innerText(),/读原文|剩余|未猜中|揭晓|□□|小藏/)
     await capture('guess')
-    await click(page.getByLabel('选择同学',{exact:true}))
-    const filter=page.getByLabel('搜索班级成员')
-    await filter.fill('乙')
-    await page.getByText('没有匹配的班级成员').waitFor()
-    await filter.fill('藏')
-    assert.equal(await page.getByRole('option').count(),0)
-    await filter.press('Escape')
-    await filter.waitFor({state:'detached'})
-    for(const i of [2,3])await pick(i)
-    await main.getByText('线索 4').waitFor()
-    assert.doesNotMatch(await main.innerText(),/符合|小甲|最短距离|重合/)
-    for(const i of [4,5,6])await pick(i)
-    await main.getByText(/六次机会已用完/).waitFor()
-    assert.equal(await main.locator('li').count(),6)
+    await pick(total-1)
+    await main.getByText(/猜测机会已用完/).waitFor()
     await capture('loss')
     await click(button('再来一轮'))
-    await pick(1)
-    await main.getByText(/第 1 次猜中/).waitFor()
+    await pick(2)
+    await main.getByText(/猜中了/).waitFor()
     assert.ok(await main.locator('a[href*="person?id="]').count())
     assert.equal(hiddenReads,0)
     await click(main.getByRole('link',{name:'读原文'}).first())
     await page.locator('[id^=record-]').first().waitFor()
+    deduction=false
     full=true
     await page.goto(origin+'games/links/?full')
     await main.getByRole('button',{name:/受限事件/}).waitFor()
@@ -251,34 +256,26 @@ try {
     assert.equal(await main.locator('button[aria-pressed=true]').count(),0)
     await capture('links-cleared')
     full=true
+    deduction=true
     await page.goto(origin+'games/guess/?full')
-    await pick(8)
-    await click(button('重新开始'))
-    await main.getByText('剩余 6 次').waitFor()
-    await pick(8)
-    await main.getByText('剩余 5 次').waitFor()
-    assert.ok(hiddenReads>0)
+    await click(questions.first())
+    assert.doesNotMatch(await main.innerText(),/小藏|受限事件/)
     assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('受限事件')),false)
-    fullVersion='3'
-    await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
-    await main.getByText('剩余 6 次').waitFor()
-    await pick(8)
+    await click(button('结束本局'))
+    await main.getByText(/本局结束/).waitFor()
+    await click(button('再来一轮'))
+    await click(questions.first())
     full=false
     await page.evaluate(()=>window.dispatchEvent(new Event('online')))
-    await main.getByText('剩余 6 次').waitFor()
+    await main.getByText(/提问 0\/5/).waitFor()
     await capture('cleared')
-    await click(page.getByLabel('选择同学',{exact:true}))
-    await filter.fill('藏')
-    await page.getByText('没有匹配的班级成员').waitFor()
-    await filter.press('Escape')
-    await filter.waitFor({state:'detached'})
-    await pick(1)
+    await click(questions.first())
     valid=false
     await page.evaluate(()=>window.dispatchEvent(new Event('online')))
     await page.locator('#invite-code').waitFor()
-    assert.equal(await main.getByText(/剩余 5 次/).count(),0)
+    assert.equal(await candidates.count(),0)
     assert.deepEqual(errors,[])
-    console.log(engine.name(),width,'navigation, paths, six guesses, scope change, revocation passed')
+    console.log(engine.name(),width,'navigation, paths, five questions, two guesses, scope change, revocation passed')
   } finally {await ctx.close()}
  }
 } finally {await browser.close();site.httpServer.close()}

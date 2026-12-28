@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { buildQuestions, pickQuestion } from '../frontend/src/features/quiz/quiz-engine.ts'
 import { buildGraph, explore, remainingPath, shuffled } from '../frontend/src/features/games/graph.ts'
-import { memoryRounds, roster } from '../frontend/src/features/games/guess.ts'
+import { archiveFacts, partitions } from '../frontend/src/features/games/guess.ts'
 import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
 import { stripMarkup, extractParticipantIds, extractMarkupReferences } from '../frontend/src/lib/markup.ts'
 import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
@@ -11,7 +11,7 @@ import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
 export const blueprint = [
   { type:'choice', count:8, points:5 }, { type:'judge', count:2, points:5 },
   { type:'fill', count:2, points:5 }, { type:'links', count:2, points:10 },
-  { type:'guess', count:2, points:10 },
+  { type:'pair', count:2, points:10 },
 ]
 
 function ordinary(records,people) {
@@ -105,18 +105,56 @@ function connections(graph,random){
   return list
 }
 
+// Enumerate injections, not just three independent best matches.
+export function assignments(people,groups){
+  const options=groups.map(group=>people.filter(p=>group.every(f=>f.evidence.has(p))))
+  const answers=[]
+  for(const a of options[0])for(const b of options[1])for(const c of options[2]){
+    if(a!==b&&b!==c&&a!==c)answers.push([a,b,c])
+  }
+  return answers
+}
+
+function pairings({students,facts},random){
+  const items=new Map()
+  if(students.length<5)return []
+  for(let draw=0;draw<240&&items.size<40;draw++){
+    const people=shuffled(students,random).slice(0,6)
+    const questions=partitions(people,shuffled(facts,random))
+    const eligible=people.map(p=>{
+      const group=[]
+      let matching=people
+      for(const f of questions){
+        if(!f.evidence.has(p))continue
+        const next=matching.filter(x=>f.evidence.has(x))
+        if(next.length<matching.length){
+          group.push(f)
+          matching=next
+        }
+        if(matching.length===1||group.length===3)break
+      }
+      return group
+    }).filter(g=>g.length>=2)
+    if(eligible.length<3)continue
+    const groups=shuffled(eligible,random).slice(0,3)
+    const solutions=assignments(people,groups)
+    if(solutions.length!==1)continue
+    const answer=solutions[0].map(p=>p.id)
+    const group='pair:'+answer.slice().sort().join('/')
+    const sources=groups.flatMap((fs,i)=>fs.flatMap(f=>f.evidence.get(solutions[0][i]).map(r=>r.archiveId)))
+    const question={type:'pair',people:people.map(option),clues:groups.map(fs=>fs.map(f=>f.text))}
+    items.set(group,{question,answer,group,sources:[...new Set(sources)]})
+  }
+  return [...items.values()]
+}
+
 export function compileBank(input,random=Math.random){
   const rows=input.records.filter(r=>r.archiveId&&r.chapter==='main'&&r.hidden===false && r.content)
   const ids=new Set(rows.flatMap(r=>extractParticipantIds(r.content)))
   const people=input.people.filter(p=>p.name && (ids.has(p.id)||ids.has(p.archiveId)))
   const graph=buildGraph(rows,people,false)
-  const students=roster(graph)
-  const candidates=students.map(s=>option(s.person))
-  const memories=memoryRounds(students).map(({target,proof})=>({
-    question:{type:'guess', clues:proof.map(c=>c.text), people:candidates},
-    answer:target.person.id,group:target.person.id,sources:proof.map(c=>c.record.archiveId),
-  }))
-  const items=[...ordinary(rows,people),...connections(graph,random),...memories]
+  const pairs=pairings(archiveFacts(rows,input.people),random)
+  const items=[...ordinary(rows,people),...connections(graph,random),...pairs]
   for(const section of blueprint){
     if(new Set(items.filter(i=>i.question.type===section.type).map(i=>i.group)).size<section.count)
       throw Error('Insufficient distinct sources for '+section.type)

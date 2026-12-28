@@ -34,7 +34,9 @@ try{
   const setup=await sqlFile('sql/setup.sql')
   const [prior,current]=setup.split('-- '+migration+'.sql\n')
   const ddl=await sqlFile('supabase/migrations/'+migration+'.sql')
-  assert.equal(current,ddl)
+  const v2='20261228022933_exam_pairing'
+  const pairing=await sqlFile('supabase/migrations/'+v2+'.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -55,6 +57,10 @@ try{
   assert.equal(query(signature,'before_exam'),initial)
   assert.equal(query("select to_regprocedure('public.class_exam(text,uuid,jsonb)') is null",'before_exam'),'t')
   query('begin;'+ddl+'commit;')
+  query("insert into class_archive_internal.exam_papers (exam_day,bank_version,items) values (current_date-7,gen_random_uuid(),'[]')")
+  query('begin;'+pairing+'commit;')
+  assert.equal(query('select grader from class_archive_internal.exam_papers'),'1')
+  query("delete from class_archive_internal.exam_papers where items='[]'")
   query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(bank))+'::jsonb)')
   const callers=['NORMAL','ADMIN'].map(role=>{
     const token=query("select verify_invite_code('NATIVE-"+role+"')->>'accessToken'")
@@ -79,7 +85,7 @@ try{
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).submitted,true)
   query('update class_archive_internal.exam_papers set exam_day=exam_day-1','after_exam')
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).result.score,100)
-  query(await sqlFile('supabase/rollbacks/'+migration+'.down.sql'))
+  query(await sqlFile('supabase/rollbacks/'+v2+'.down.sql'))
   assert.equal(query(checksum),expected)
   assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),'f')
   console.log('PostgreSQL synthetic migration passed: pre/post dumps restored, archive and attempt snapshots verified, 8 concurrent daily reads, 8 submissions, one result, protective rollback.')

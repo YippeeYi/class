@@ -5,6 +5,12 @@ type Progress = { index: number; answers: Answer[] }
 
 function valid(q: Question, a: unknown) {
   if (a === null) return true
+  if (q.type === 'pair')
+    return (
+      Array.isArray(a) &&
+      a.length === 3 &&
+      a.every((id, i) => id === '' || (a.indexOf(id) === i && q.people.some((p) => p.id === id)))
+    )
   if (q.type === 'links')
     return (
       Array.isArray(a) &&

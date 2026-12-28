@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { buildGraph, connectionChoices, connectionRound, explore, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
-import { memoryRounds, guessRound, roster } from '../frontend/src/features/games/guess.ts'
+import { archiveFacts, guessRound, plan } from '../frontend/src/features/games/guess.ts'
+import {classmates,events} from './sample/deduction.mjs'
 import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
 
 const people = Array.from('abcdefg', id=>({id,archiveId:'uuid-'+id,name:'合成'+id,role:id==='f'?'teacher':'student'}))
@@ -77,31 +78,31 @@ function checkTurns(g,path,random) {
 }
 for(const g of [graph,fork])for(const n of [0,0.2,0.5,0.99])checkTurns(g,[],()=>n)
 
-const students=roster(graph)
-assert.deepEqual(students.map(s=>s.person.id),['a','b','c','d','e'])
-assert.equal(roster(full).length,6)
-assert.equal(guessRound([]),null)
 const sample=sampleArchive(false).tables.class_archive_records
 for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   const preview=buildGraph(rows,samplePeople,false)
   for(let i=0;i<20;i++)assert.ok(connectionRound(preview,()=>i/20).length>=2)
 }
 
-const facts=roster(buildGraph(sample.map(r=>({...r,date:r.record_date||''})),samplePeople,false))
-const rounds=memoryRounds(facts)
-assert.ok(rounds.length>=2)
-for(const {target,clues,proof} of rounds){
-  assert.equal(clues.length,6)
-  assert.equal(new Set(clues.map(c=>c.text)).size,6)
-  assert.ok(proof.length>=2)
-  assert.equal(facts.filter(s=>proof.every(h=>s.memories.some(m=>m.text===h.text))).length,1)
-  assert.ok(proof.every(h=>h.text.includes('□□')&&!h.text.includes(target.person.name)&&!h.record.hidden))
-  assert.notEqual(guessRound(facts,target).target,target)
+const pool=archiveFacts([...events,...records], [...classmates,...people])
+assert(!pool.students.some(p=>p.id==='g'||p.id==='f'))
+assert.equal(guessRound(archiveFacts(records,people)),null)
+assert.equal(guessRound(archiveFacts(events.slice(0,2),classmates)),null)
+const paired=archiveFacts([ab,records[1]],people).facts.find(f=>f.text==='与合成b在多则记录中共同出现')
+assert.equal(paired.evidence.get(people[0]).length,2)
+const clean=archiveFacts(events,classmates)
+for(let i=0;i<32;i++){
+  const round=guessRound(clean)
+  assert(round)
+  const {people:board,menu,target}=round
+  assert(board.length>=12&&board.length<=16&&board.includes(target))
+  assert(menu.length>=5)
+  const masks=menu.map(f=>board.filter(p=>f.evidence.has(p)))
+  assert(masks.every(v=>v.length>=2&&v.length<=board.length-2))
+  assert.equal(new Set(masks.map(m=>board.map(p=>Number(m.includes(p)===m.includes(board[0]))).join(''))).size,menu.length)
+  assert(plan(board,menu,5))
+  assert.notEqual(guessRound(clean,target).target,target)
 }
-const masked=roster(buildGraph([{...row('note',[]),content:'[[person:a|小鹿]]和林 舟在球场练习接力，阿舟把棒交给队友。[[hide:隐私]]'}],
-  [{...people[0],name:'林舟',aliases:['阿舟']}],false))
-assert.doesNotMatch(masked[0].memories[0].text,/小鹿|林|阿舟|隐私/)
-assert.equal(guessRound(facts.slice(-1)),null)
-const twins=roster(buildGraph([row('both',['a','b']),row('again',['a','b'],'2024-04')],people,false))
+const twins=archiveFacts(classmates.map(p=>({author:'',content:'[[person:'+p.id+'|同学]]'})),classmates)
 assert.equal(guessRound(twins),null)
-console.log('Game rules passed: scoped evidence, solvable paths and anonymised memories.')
+console.log('Game rules passed: scoped evidence, solvable paths, distinct facts and five-question decision trees.')

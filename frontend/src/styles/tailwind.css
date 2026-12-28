@@ -1595,6 +1595,7 @@ body .app-interactive-media:not(:disabled):active {
   visibility: hidden;
 }
 
+.quiz-question-card .guess-option,
 .quiz-question-card .connection-option {
   --app-press-shift: 0px;
   --app-press-scale-x: 1;

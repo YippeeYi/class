@@ -1,121 +1,124 @@
-import { extractMarkupReferences, stripMarkup, visiblePersonAliases } from '../../lib/markup.ts'
+import { extractMarkupReferences } from '../../lib/markup.ts'
 import type { Person, RecordItem } from '../../types/domain.ts'
-import type { Graph } from './graph.ts'
+import { shuffled } from './graph.ts'
 
-export const guessLimit = 6
-type Memory = { text: string; record: RecordItem }
-export type Student = { person: Person; memories: Memory[]; related: Memory[] }
+export type Fact = { text: string; evidence: Map<Person, RecordItem[]> }
+export const questionLimit = 5
+export const guessLimit = 2
 
-function identityPattern(person: Person, records: RecordItem[]) {
-  const labels = new Set([stripMarkup(person.name), ...visiblePersonAliases(person)])
-  for (const record of records) {
-    for (const marker of extractMarkupReferences(record.content).personMarkers) {
-      if (marker.id === person.id || marker.id === person.archiveId)
-        labels.add(stripMarkup(marker.label))
+// Never infer a speaker from proximity to a quotation. Only structured, ordinary
+// archive references count, and an event can contribute once per person.
+export function archiveFacts(records: RecordItem[], people: Person[]) {
+  const lookup = new Map<string, Person>()
+  for (const p of people) {
+    if (!p.name.trim()) continue
+    lookup.set(p.id, p)
+    if (p.archiveId) lookup.set(p.archiveId, p)
+  }
+  const resolve = (ids: string[]) =>
+    new Set(ids.map((id) => lookup.get(id)).filter((p): p is Person => !!p))
+  const seen = new Map<Person, RecordItem>()
+  const facts = new Map<string, Fact>()
+  const add = (text: string, p: Person, row: RecordItem) => {
+    let fact = facts.get(text)
+    if (!fact) {
+      fact = { text, evidence: new Map() }
+      facts.set(text, fact)
+    }
+    const rows = fact.evidence.get(p) ?? []
+    if (rows.length < 2 && !rows.includes(row)) rows.push(row)
+    fact.evidence.set(p, rows)
+  }
+  for (const row of records) {
+    if (row.hidden || row.chapter === 'continuation') continue
+    const refs = extractMarkupReferences(row.content)
+    const members = resolve(refs.participantIds)
+    const authors = resolve([row.author, ...refs.extraAuthorIds])
+    for (const p of authors) add('撰写过记录', p, row)
+    for (const p of members) {
+      if (p.role !== 'student') continue
+      seen.set(p, row)
+      if (refs.quoteIds.length) add('出现在有名言的记录中', p, row)
+      if (refs.materialIds.length) add('出现在引用资料的记录中', p, row)
+      if (refs.illustrationPaths.length) add('出现在有插图的记录中', p, row)
+      if (row.recordType === 'message') add('出现在箴言中', p, row)
+      if (row.recordType === 'supplement') add('出现在页补充中', p, row)
+      if (row.recordKind === 'date_entry') add('出现在日期条目中', p, row)
+      for (const a of authors) add(`出现在${a.name}的记录中`, p, row)
+      for (const peer of members)
+        if (p !== peer) {
+          if (peer.role === 'teacher') add('与老师在同一则记录中出现', p, row)
+          if (peer.role === 'student') {
+            add(`与${peer.name}共同出现过`, p, row)
+            add(`与${peer.name}在多则记录中共同出现`, p, row)
+          }
+        }
     }
   }
-  const parts = [...labels]
-    .map((label) => label.normalize('NFKC').replace(/[\s\p{Cf}]/gu, ''))
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length)
-    .map((label) =>
-      Array.from(label, (c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\p{Cf}]*'),
-    )
-  return new RegExp(parts.join('|'), 'giu')
-}
-
-function memory(record: RecordItem, identity: RegExp) {
-  const raw = stripMarkup(record.content)
-    .normalize('NFKC')
-    .replace(identity, '□□')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const at = raw.indexOf('□□')
-  if (at < 0 || /\[\[|\]\]/.test(raw)) return
-  const start = Math.max(0, at - 24)
-  const end = Math.min(raw.length, start + 72)
-  const text = (start ? '…' : '') + raw.slice(start, end) + (end < raw.length ? '…' : '')
-  if (text.replace(/[^\p{L}]/gu, '').length < 6) return
-  return { record, text }
-}
-
-export function roster(graph: Graph): Student[] {
-  const students: Student[] = []
-  for (const person of graph.names.values()) {
-    const rows = graph.appearances.get(person.id)
-    if (person.role !== 'student' || !rows) continue
-    const identity = identityPattern(person, rows)
-    const memories: Memory[] = []
-    const related: Memory[] = []
-    for (const row of rows) {
-      const clue = memory(row, identity)
-      if (clue && !memories.some((m) => m.text === clue.text)) memories.push(clue)
+  const students = [...seen.keys()].filter(
+    (p) => people.filter((other) => other.name === p.name).length === 1,
+  )
+  for (const { text, evidence } of facts.values())
+    if (text.endsWith('在多则记录中共同出现')) {
+      for (const [person, rows] of evidence) if (rows.length < 2) evidence.delete(person)
     }
-    for (const [id, records] of graph.edges.get(person.id) ?? []) {
-      const peer = graph.names.get(id)
-      const record = records[0]
-      if (peer?.role === 'student' && record && peer.name.replace(identity, '') === peer.name)
-        related.push({ text: `与${peer.name}出现在同一则记录中。`, record })
-    }
-    students.push({ person, memories, related })
+  return { students, seen, facts: [...facts.values()] }
+}
+export type Pool = ReturnType<typeof archiveFacts>
+
+// Two questions partitioning the board identically (including complements)
+// provide the same information. Reject single-person giveaways as well.
+export function partitions(people: Person[], facts: Fact[]) {
+  const unique = new Map<number, Fact>()
+  for (const f of facts) {
+    const yes = people.filter((p) => f.evidence.has(p))
+    if (yes.length < 2 || people.length - yes.length < 2) continue
+    const mask = people.reduce((n, p) => 2 * n + Number(f.evidence.has(p)), 0)
+    const key = Math.min(mask, 2 ** people.length - 1 - mask)
+    if (!unique.has(key)) unique.set(key, f)
   }
-  return students
+  return [...unique.values()]
 }
 
-// Require distinct events and a unique intersection of the visible excerpts.
-// Neither the date nor a surname may be used to break a tie in an exam.
-export function memoryRounds(students: Student[]) {
-  return students.flatMap((target) => {
-    const { person, memories, related } = target
-    if (
-      memories.length < 2 ||
-      students.some(
-        (s) =>
-          s !== target &&
-          (s.person.name === person.name ||
-            (s.memories.length === memories.length &&
-              memories.every((m) => s.memories.some((n) => n.record === m.record)))),
-      )
-    )
-      return []
-    const ordered = [...memories].sort(
-      (a, b) => Number(/[“「：:]/.test(b.text)) - Number(/[“「：:]/.test(a.text)),
-    )
-    const proof: Memory[] = []
-    let matching = students
-    for (const m of ordered) {
-      if (proof.length >= 4) break
-      const next = matching.filter((s) => s.memories.some((n) => n.text === m.text))
-      if (next.length < matching.length || proof.length < 2) {
-        matching = next
-        proof.push(m)
-      }
-      if (matching.length === 1 && proof.length >= 2) break
-    }
-    const first = proof[0]
-    if (!first || matching.length !== 1) return []
-    const clues = [...proof, ...ordered.filter((m) => !proof.includes(m)), ...related]
-    for (const m of proof) {
-      if (/^\d{4}-\d{2}/.test(m.record.date)) {
-        clues.push({
-          text: `第 ${proof.indexOf(m) + 1} 段往事发生在 ${m.record.date.slice(0, 7)}。`,
-          record: m.record,
-        })
-      }
-    }
-    const name = Array.from(person.name)
-    if (name.length > 1) {
-      clues.push({ text: `姓名共 ${name.length} 个字。`, record: first.record })
-      clues.push({ text: `姓名的第一个字是「${name[0]}」。`, record: first.record })
-    }
-    if (clues.length < guessLimit) return []
-    return [{ target, proof, clues: clues.slice(0, guessLimit) }]
-  })
+// Verify both answers at every fork before picking a target. The question menu
+// is independent of the target and stays fixed while the player reasons.
+export function plan(people: Person[], facts: Fact[], left = questionLimit): Fact[] | null {
+  if (people.length <= 1) return []
+  if (people.length > 2 ** left) return null
+  const splits = facts
+    .map((f) => {
+      const yes = people.filter((p) => f.evidence.has(p))
+      const no = people.filter((p) => !f.evidence.has(p))
+      return { f, yes, no, size: Math.max(yes.length, no.length) }
+    })
+    .filter((s) => s.size < people.length && s.size <= 2 ** (left - 1))
+    .sort((a, b) => a.size - b.size)
+  for (const { f, yes, no } of splits.slice(0, 3)) {
+    const a = plan(yes, facts, left - 1)
+    if (!a) continue
+    const b = plan(no, facts, left - 1)
+    if (b) return [f, ...a, ...b]
+  }
+  return null
 }
 
-export function guessRound(students: Student[], previous?: Student, random = Math.random) {
-  const eligible = memoryRounds(students)
-  if (eligible.length < 2) return null
-  const pool = eligible.filter((round) => round.target !== previous)
-  return pool[Math.floor(random() * pool.length)] ?? null
+export function guessRound({ students, facts }: Pool, previous?: Person, random = Math.random) {
+  const pool = shuffled(students, random)
+  const distinct = [
+    ...new Map(pool.map((p) => [facts.map((f) => Number(f.evidence.has(p))).join(''), p])).values(),
+  ]
+  for (let i = 0; i < 24 && distinct.length >= 12; i++) {
+    const people = shuffled(distinct, random).slice(
+      0,
+      Math.min(distinct.length, 12 + Math.floor(random() * 5)),
+    )
+    const options = partitions(people, shuffled(facts, random))
+    if (options.length < questionLimit) continue
+    const tree = plan(people, options)
+    if (!tree) continue
+    const menu = shuffled(new Set([...tree, ...options.slice(0, 6)]), random)
+    const target = shuffled(people, random).find((p) => p !== previous)
+    if (target) return { people, menu, target }
+  }
+  return null
 }

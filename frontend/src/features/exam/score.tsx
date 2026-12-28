@@ -52,9 +52,13 @@ export function Invitation({ id }: { id: string }) {
 }
 
 function sections(questions: Question[], result: Result) {
-  const rows = ['普通答题', '连线', '猜人'].map((name) => ({ name, total: 0, score: 0 }))
+  const rows = [
+    '普通答题',
+    '连线',
+    questions.some((q) => q.type === 'pair') ? '人物配对' : '猜人',
+  ].map((name) => ({ name, total: 0, score: 0 }))
   questions.forEach((q, i) => {
-    const row = rows[q.type === 'links' ? 1 : q.type === 'guess' ? 2 : 0]
+    const row = rows[q.type === 'links' ? 1 : q.type === 'guess' || q.type === 'pair' ? 2 : 0]
     if (row) {
       row.total += q.points
       row.score += result.marks[i] ?? 0

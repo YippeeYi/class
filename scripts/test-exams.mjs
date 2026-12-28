@@ -3,7 +3,9 @@ import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {annotationFixture} from './test-annotations.mjs'
-import {compileBank} from './exam-bank.mjs'
+import {classmates,events} from './sample/deduction.mjs'
+import {archiveFacts} from '../frontend/src/features/games/guess.ts'
+import {assignments,compileBank} from './exam-bank.mjs'
 
 const migration='20261228001600_archive_exams'
 export async function examFixture(){
@@ -21,9 +23,21 @@ export async function examFixture(){
     await db.query('insert into public.class_records(archive_id,record_date,author,file_name,content,chapter,hidden) values ($1,$2,$3,$4,$5,$6,$7)',
       [randomUUID(),'2025-03-'+String(i%28+1).padStart(2,'0'),'abc'+String.fromCharCode(97+a),'fixture-'+i,content,i===39?'continuation':'main',i===38])
   }
+  for(const p of classmates)await db.query('insert into class_people(id,name,role,archive_id) values ($1,$2,$3,$4)',[p.id,p.name,p.role,p.archive_id])
+  for(const r of events)await db.query('insert into class_records(archive_id,record_date,author,file_name,content,chapter,hidden) values ($1,$2,$3,$4,$5,$6,$7)',
+    [r.archive_id,r.record_date,r.author,'sketch-'+r.visible_order,r.content,r.chapter,r.hidden])
   const install=bank=>rpc('','manage_exam_bank',{bank},'service_role')
   const source=await install(null)
   const bank=compileBank(source)
+  const {facts,students}=archiveFacts(source.records,source.people)
+  for(const item of bank.items.filter(i=>i.question.type==='pair')){
+    const candidates=item.question.people.map(p=>students.find(s=>s.id===p.id))
+    const groups=item.question.clues.map(group=>group.map(clue=>facts.find(f=>f.text===clue)))
+    assert(groups.length===3 && groups.every(g=>g.length>=2))
+    assert.deepEqual(assignments(candidates,groups).map(a=>a.map(p=>p.id)),[item.answer])
+    assert.equal(assignments(candidates,[[],[],[]]).length,120)
+    assert.equal(assignments(candidates,[[{evidence:new Map()}],[],[]]).length,0)
+  }
   assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例/)
   for(const item of bank.items.filter(i=>i.question.type==='links')){
     for(const record of item.question.records)assert.match(record.body,/小.和小./)
@@ -57,10 +71,15 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const items=await scalar('(select items from class_archive_internal.exam_papers where id=$1)',[id])
   const answers=items.map(x=>x.answer)
   assert.equal(new Set(items.slice(0,12).map(i=>i.group)).size,12)
-  for(const item of items.filter(i=>i.question.type==='guess')){
-    const name=source.people.find(p=>p.id===item.answer).name
-    assert(!item.question.clues.join('').includes(name))
+  assert.equal(items.filter(i=>i.question.type==='pair').length,2)
+  const pair=items.find(i=>i.question.type==='pair')
+  const [a,b,c]=pair.answer
+  const pairGrade=value=>scalar('class_archive_internal.exam_marks_v2($1::jsonb,$2::jsonb)',[JSON.stringify([pair]),JSON.stringify([value])])
+  for(const [value,expected] of [[[b,c,a],0],[[a,c,b],3],[[a,b,''],6],[[a,b,c],10],[null,0]]){
+    assert.deepEqual(await pairGrade(value),[expected])
   }
+  for(const invalid of [[a,a,c],[a,b,'missing'],[a,b],[a,b,null],a,[1,2,3]])await assert.rejects(pairGrade(invalid))
+  assert.equal(await scalar('(select grader from class_archive_internal.exam_papers where id=$1)',[id]),2)
   const multi=bank.items.find(i=>i.question.type==='links'&&i.question.steps===4)
   assert(multi,'ring has two shortest routes')
   const q=multi.question
@@ -128,12 +147,20 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   await assert.rejects(call(normal,'challenge',null,{request:randomUUID()}),e=>e.code==='PT429')
   await db.query('update class_records set hidden=true where archive_id=$1',[items[0].sources[0]])
   await assert.rejects(call(admin,'read',id))
+  // An outstanding legacy challenge and a graded v1 daily stay readable with their own keys.
+  const legacy=randomUUID()
+  const oldItem={question:{type:'guess',points:10,clues:['旧卷合成线索'],people:pair.question.people},answer:a,sources:pair.sources}
+  await db.query("insert into class_archive_internal.exam_papers(id,creator,request_id,bank_version,items,grader) values ($1,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),$2,1)",[legacy,JSON.stringify([oldItem])])
+  assert.equal((await call(admin,'read',legacy)).questions[0].type,'guess')
+  const oldResult=await call(admin,'submit',legacy,{answers:[a]})
+  assert.equal(oldResult.result.score,10)
+  assert.deepEqual(await call(admin,'read',legacy),oldResult)
   await db.exec('update invite_access_sessions set revoked_at=now()')
   await assert.rejects(call(normal,'read',challenge.id))
   await assert.rejects(call(normal,'history'))
-  await db.exec(await readFile('supabase/rollbacks/'+migration+'.down.sql','utf8'))
+  await db.exec(await readFile('supabase/rollbacks/20261228022933_exam_pairing.down.sql','utf8'))
   assert.equal(await scalar("has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),false)
-  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),5)
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),6)
   console.log('Exams passed: permissions, frozen daily, alternative paths, duplicate submissions, delayed release, ties, practice, challenges, limits and rollback.')
  }finally{await db.close()}
 }

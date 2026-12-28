@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useFilteredText } from '@/features/preferences/content-preferences'
-import type { Answer, Question } from './model'
+import { type Answer, type Question, slots } from './model'
 
 function Text({ text }: { text: string }) {
   return <span className="font-book text-reading whitespace-pre-wrap">{useFilteredText(text)}</span>
@@ -84,6 +84,47 @@ export function ExamQuestion({
             ))}
           </div>
         )}
+      </>
+    )
+  }
+  if (q.type === 'pair') {
+    const ids = Array.isArray(value) ? value : ['', '', '']
+    return (
+      <>
+        <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
+        <p className="text-primary">{q.people.map((p) => p.name).join('　')}</p>
+        {slots.map((slot, i) => (
+          <div key={slot} className="grid grid-cols-[auto_1fr] gap-3 border-t pt-3">
+            <strong className="text-section-title text-primary">{slot}</strong>
+            <div className="grid min-w-0 gap-2">
+              {q.clues[i]?.map((c) => (
+                <Text key={c} text={c} />
+              ))}
+              {onChange && (
+                <NativeSelect
+                  aria-label={`${slot}对应人物`}
+                  className="w-full min-w-0 [&_select]:h-11"
+                  value={ids[i]}
+                  onChange={(e) => {
+                    const next = e.target.value
+                    onChange(
+                      ids.map((id, j) =>
+                        i === j ? next : next && id === next ? (ids[i] ?? '') : id,
+                      ),
+                    )
+                  }}
+                >
+                  <NativeSelectOption value="">选择同学</NativeSelectOption>
+                  {q.people.map((p) => (
+                    <NativeSelectOption key={p.id} value={p.id}>
+                      {p.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+            </div>
+          </div>
+        ))}
       </>
     )
   }

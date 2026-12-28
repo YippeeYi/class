@@ -39,6 +39,14 @@ export default defineConfig({
   },
   build: {
     assetsInlineLimit: 0,
+    // Coalesce the small icons shared by lazy game and archive routes.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'icons', test: /lucide-react\/dist\/esm\/icons\// }],
+        },
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

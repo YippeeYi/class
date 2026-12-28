@@ -71,7 +71,9 @@ function ExamSheet({
     setError('')
     setSending(true)
     try {
-      const clean = questions.map((q, i) => (complete(q, answers[i]) ? answers[i] : null))
+      const clean = questions.map((q, i) =>
+        q.type === 'pair' || complete(q, answers[i]) ? answers[i] : null,
+      )
       const next = await examRequest(
         token,
         clearAccess,
@@ -235,7 +237,7 @@ function ExamSheet({
             <AlertDialogDescription>
               {count === questions.length
                 ? '所有题目均已作答。'
-                : `还有 ${questions.length - count} 题未答或未填完整，将按零分计算。`}
+                : `还有 ${questions.length - count} 题未答或未填完整。未答题计零分，部分配对按正确项给分。`}
               交卷后无法修改。
               {paper.date && !paper.closed
                 ? '次日北京时间 00:00 公布成绩。'
