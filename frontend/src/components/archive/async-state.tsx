@@ -80,13 +80,7 @@ export function ErrorState({
   )
 }
 
-export function EmptyState({
-  title,
-  description = '暂时没有可显示的内容。',
-}: {
-  title: string
-  description?: string
-}) {
+export function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
     <Empty className="rounded-lg bg-(--paper) py-12" role="status">
       <EmptyHeader>
@@ -94,7 +88,7 @@ export function EmptyState({
           <BookDashed className="size-8" />
         </EmptyMedia>
         <EmptyTitle className="text-lg font-semibold tracking-wide">{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        {description && <EmptyDescription>{description}</EmptyDescription>}
       </EmptyHeader>
     </Empty>
   )

@@ -236,13 +236,7 @@ export function SearchPage() {
         }}
       />
     )
-  else if (!debouncedQuery.trim())
-    body = (
-      <EmptyState
-        title={`已索引 ${index.length} 个条目，输入关键词开始搜索`}
-        description="可按姓名、日期、原话或资料内容查找。"
-      />
-    )
+  else if (!debouncedQuery.trim()) body = <EmptyState title={`已索引 ${index.length} 个条目`} />
   else if (!total)
     body = <EmptyState title="没有找到匹配条目" description="试试更短的关键词，或放宽筛选范围。" />
   else

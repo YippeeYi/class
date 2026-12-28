@@ -189,6 +189,7 @@ export function QuestionOption({ className, ...props }: ComponentProps<typeof Bu
   return (
     <Button
       size="lg"
+      data-question-option=""
       variant="outline"
       className={cn(
         'quiz-option h-auto min-h-13 min-w-0 justify-start px-3 py-2 text-left whitespace-normal disabled:opacity-100',
@@ -211,7 +212,7 @@ export function QuestionFooter({
   hint?: boolean
 }) {
   return (
-    <CardFooter className="quiz-footer shrink-0 items-center gap-3 border-t bg-transparent">
+    <CardFooter className="quiz-footer shrink-0 items-center justify-end gap-3 border-t bg-transparent">
       {feedback !== undefined && (
         <div
           id="quiz-answer-feedback"

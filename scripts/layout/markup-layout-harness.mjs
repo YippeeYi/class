@@ -15,6 +15,7 @@ export const markupLayoutHarness = String.raw`<!doctype html>
       import { HomePage } from '/src/pages/home-page.tsx'
       import { PeoplePage } from '/src/pages/people-page.tsx'
       import { PersonPage } from '/src/pages/person-page.tsx'
+      import { QuestionOption } from '/src/features/quiz/workspace.tsx'
       import { QuizPage, SecretImage } from '/src/pages/quiz-page.tsx'
       import { RecordsPage } from '/src/pages/records-page.tsx'
       import { Badge } from '/src/components/ui/badge.tsx'
@@ -151,15 +152,15 @@ export const markupLayoutHarness = String.raw`<!doctype html>
             ),
             e(Input, { 'aria-label': type + ' 填空输入', defaultValue: '已填写内容', disabled: true, className: 'disabled:opacity-75' }),
             e('div', { style: { display: 'grid', gap: '8px', gridTemplateColumns: 'repeat(auto-fit,minmax(9rem,1fr))' } },
-              e(Button, { 'data-quiz-option-state': 'default', className: 'quiz-option', variant: 'outline' },
+              e(QuestionOption, { 'data-quiz-option-state': 'default', className: 'quiz-option', variant: 'outline' },
                 e('span', { className: 'quiz-option-label' }, 'A'), e('span', null, '默认选项')),
-              e(Button, { 'data-quiz-option-state': 'selected', className: 'quiz-option', variant: 'outline', 'aria-pressed': true },
+              e(QuestionOption, { 'data-quiz-option-state': 'selected', className: 'quiz-option', variant: 'outline', 'aria-pressed': true },
                 e('span', { className: 'quiz-option-label' }, 'B'), e('span', null, '选中选项')),
-              e(Button, { 'data-quiz-option-state': 'disabled', className: 'quiz-option disabled:opacity-100', variant: 'outline', disabled: true },
+              e(QuestionOption, { 'data-quiz-option-state': 'disabled', className: 'quiz-option disabled:opacity-100', variant: 'outline', disabled: true },
                 e('span', { className: 'quiz-option-label' }, 'A'), e('span', null, '禁用选项')),
-              e(Button, { 'data-quiz-option-state': 'correct', className: 'quiz-option is-correct disabled:opacity-100', variant: 'outline', disabled: true },
+              e(QuestionOption, { 'data-quiz-option-state': 'correct', className: 'quiz-option is-correct disabled:opacity-100', variant: 'outline', disabled: true },
                 e('span', { className: 'quiz-option-label' }, 'B'), e('span', null, '正确选项')),
-              e(Button, { 'data-quiz-option-state': 'wrong', className: 'quiz-option is-wrong disabled:opacity-100', variant: 'outline', disabled: true },
+              e(QuestionOption, { 'data-quiz-option-state': 'wrong', className: 'quiz-option is-wrong disabled:opacity-100', variant: 'outline', disabled: true },
                 e('span', { className: 'quiz-option-label' }, 'C'), e('span', null, '错误选项')),
             ),
           ),

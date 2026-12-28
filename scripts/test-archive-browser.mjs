@@ -336,7 +336,7 @@ try {
         if(width < 768) await page.getByRole('button',{name:'切换侧栏',exact:true}).click()
         await page.locator('a[href$="/search"]').last().click()
         // Search controls mount before the full-scope index is ready.
-        await page.getByText('已索引 6 个条目，输入关键词开始搜索',{exact:true}).waitFor()
+        await page.getByText('已索引 6 个条目',{exact:true}).waitFor()
         assert.equal(fullChecks,checksBeforeSearch,'navigating to search must not restart permission verification')
         await page.getByLabel('搜索档案').fill('受限续篇夹具')
         await page.getByText('受限续篇夹具',{exact:true}).first().waitFor()

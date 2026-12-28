@@ -76,7 +76,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
               提问 {asked.length}/{questionLimit}　猜测 {guesses.length}/{guessLimit}
             </span>
           }
-          prompt={over ? '本局回顾' : '根据线索推理人物'}
+          prompt={over ? '本局回顾' : undefined}
           footer={
             <QuestionFooter
               result={result}
@@ -88,9 +88,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                     {won ? '猜中了！' : ended ? '本局结束。' : '猜测机会已用完。'} 谜底是{' '}
                     <PersonLink person={target} />。
                   </Feedback>
-                ) : (
-                  <span className="text-muted-foreground">提问或选择同学后猜测。</span>
-                )
+                ) : undefined
               }
             >
               {over ? (
@@ -105,13 +103,10 @@ export function GuessGame({ pool }: { pool: Pool }) {
             </QuestionFooter>
           }
         >
-          <div className="quiz-answers grid min-w-0 gap-4">
+          <div className="grid min-w-0 gap-4">
             {!over && (
               <>
-                <p className="text-meta text-muted-foreground">
-                  点击姓名排除或恢复。提问越少、猜错越少，表现越好。
-                </p>
-                <fieldset aria-label="候选同学" className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                <fieldset aria-label="候选同学" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {people.map((p) => {
                     const excluded = marked.includes(p)
                     const missed = guesses.includes(p)
@@ -162,7 +157,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 )}
               </>
             )}
-            <p aria-live="polite" className="min-h-5 text-control text-(--seal)">
+            <p aria-live="polite" className="text-control text-(--seal) empty:hidden">
               {guesses.map((p) => p.name + (p === target ? ' ✓' : ' ×')).join('　')}
             </p>
             {!over && (
@@ -206,9 +201,6 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 )
               })}
             </ol>
-            <p className="text-meta text-muted-foreground">
-              “否”仅表示普通档案中未找到依据，不代表现实中没有发生。
-            </p>
             {over ? (
               <>
                 <SectionHeading>原文依据</SectionHeading>

@@ -446,7 +446,7 @@ assert.match(
 )
 assert.match(
   quiz,
-  /const state = result \|\| \(secretHint \? 'hint' : null\)[\s\S]*选择答案或填写完整内容后提交。[\s\S]*state === 'hint' && secretHint/,
+  /const state = result \|\| \(secretHint \? 'hint' : null\)[\s\S]*if \(!state\) return null[\s\S]*state === 'hint' && secretHint/,
   'secret-question retries must reuse the persistent footer status region',
 )
 assert.match(

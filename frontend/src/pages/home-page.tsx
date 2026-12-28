@@ -507,9 +507,7 @@ export function HomePage({
               {full && (
                 <aside className="guide-scope">
                   <div role="status">
-                    <GuideInfo icon={Eye} title="已进入隐藏模式">
-                      点击退出即可恢复普通模式。
-                    </GuideInfo>
+                    <GuideInfo icon={Eye} title="已进入隐藏模式" />
                   </div>
                   <Button
                     variant="outline"

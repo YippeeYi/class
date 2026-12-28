@@ -348,7 +348,7 @@ export function TimelinePage() {
                 {allMonths.length ? (
                   <TimelineBarChart data={allMonths} xKey="label" metric={metric} />
                 ) : (
-                  <EmptyState title="没有可绘制的月份" description="目前没有月份已知的记录。" />
+                  <EmptyState title="没有可绘制的月份" />
                 )}
               </CardContent>
             </Card>
@@ -371,9 +371,6 @@ export function TimelinePage() {
                   <CardHeader className="period-head">
                     <div>
                       <CardTitle>选择年份</CardTitle>
-                      <p className="mt-1 text-meta text-muted-foreground">
-                        切换后同步显示该年的月份和每日统计。
-                      </p>
                       {yearRecords.some((record) => !dateParts(record)?.month) && (
                         <Link
                           className={`${textLinkClassName} text-meta`}
@@ -431,9 +428,6 @@ export function TimelinePage() {
                       <CardHeader className="period-head">
                         <div>
                           <CardTitle>选择月份</CardTitle>
-                          <p className="mt-1 text-meta text-muted-foreground">
-                            无记录月份保留位置并明确禁用。
-                          </p>
                           {selectedRecords.some((record) => !dateParts(record)?.day) && (
                             <Link
                               className={`${textLinkClassName} text-meta`}

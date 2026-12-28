@@ -260,7 +260,7 @@ export function PeoplePage() {
         <ErrorState title="人物加载失败" onRetry={resource.retry} retrying={resource.retrying} />
       )}
       {resource.data && !resource.error && resource.data.people.length === 0 && (
-        <EmptyState title="人物为空" description="人物资料尚未上传，稍后再来查看。" />
+        <EmptyState title="人物为空" />
       )}
       {resource.data && resource.data.people.length > 0 && (
         <>

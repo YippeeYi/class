@@ -101,14 +101,14 @@ export function GuideInfo({
 }: {
   icon: LucideIcon
   title: string
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <div data-guide-info className="flex min-w-0 items-start gap-3 text-muted-foreground">
       <Icon className="mt-0.5 size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
       <div className="min-w-0 space-y-1 text-xs leading-5">
         <h2 className="font-medium text-foreground">{title}</h2>
-        <div className="break-words">{children}</div>
+        {children && <div className="break-words">{children}</div>}
       </div>
     </div>
   )

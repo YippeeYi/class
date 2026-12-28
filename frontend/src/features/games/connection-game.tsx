@@ -1,8 +1,7 @@
-import { CornerUpLeft, RotateCcw, Route } from 'lucide-react'
+import { ArrowRight, CornerUpLeft, RotateCcw, Route } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
-import { PersonPicker } from '@/components/archive/person-picker'
 import { Button } from '@/components/ui/button'
 import {
   ChangeQuestion,
@@ -125,7 +124,19 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
           source="共同记录"
           score={`已走 ${path.length} 步`}
           result={result}
-          prompt={`起点 ${name(start)} → 终点 ${name(goal)}`}
+          prompt={
+            <span className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 text-center">
+              <span>
+                <span className="block text-meta font-normal text-muted-foreground">起点</span>
+                <strong className="text-section-title">{name(start)}</strong>
+              </span>
+              <ArrowRight className="text-primary" aria-hidden="true" />
+              <span>
+                <span className="block text-meta font-normal text-muted-foreground">终点</span>
+                <strong className="text-section-title text-primary">{name(goal)}</strong>
+              </span>
+            </span>
+          }
           footer={
             <QuestionFooter
               result={result}
@@ -163,20 +174,27 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
           }
         >
           <div className="quiz-answers grid min-w-0 gap-4">
-            <p className="text-meta text-muted-foreground">
-              沿原文中的人物标记逐步连线。连线仅表示同一则记录中出现过两人，与现实中的亲疏无关。
-            </p>
             {!over && (
               <>
-                <PersonPicker
-                  people={choices.people.map((value) => ({ value, label: name(value) }))}
-                  value={person}
-                  label="选择下一位人物"
-                  onChange={(id) => {
-                    setPerson(id)
-                    setWrong(false)
-                  }}
-                />
+                <fieldset
+                  aria-label="选择下一位人物"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                >
+                  <legend className="mb-2 text-control font-semibold">选择下一位人物</legend>
+                  {choices.people.map((id) => (
+                    <QuestionOption
+                      key={id}
+                      className="justify-center"
+                      aria-pressed={person === id}
+                      onClick={() => {
+                        setPerson(id)
+                        setWrong(false)
+                      }}
+                    >
+                      {name(id)}
+                    </QuestionOption>
+                  ))}
+                </fieldset>
                 <div className="grid min-w-0 gap-2">
                   <h3 className="text-control font-semibold">选择共同记录</h3>
                   {choices.records.map((row) => (

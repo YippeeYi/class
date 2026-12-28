@@ -35,9 +35,7 @@ export function CreditsPage() {
     <div className="mx-auto max-w-[58rem]">
       {resource.loading && <PageSkeleton rows={4} />}
       {resource.error && <ErrorState title="致谢内容加载失败" onRetry={resource.retry} />}
-      {!resource.loading && !resource.error && !hasContent && (
-        <EmptyState title="暂无可展示内容" description="致谢页面还没有可显示的资料。" />
-      )}
+      {!resource.loading && !resource.error && !hasContent && <EmptyState title="暂无可展示内容" />}
       {credits && hasContent ? (
         <Card className="@container gap-0 rounded-none bg-(--paper) px-5 pt-7 pb-1 wrap-anywhere ring-0 sm:px-10 sm:pt-9 sm:pb-4 lg:px-12">
           <PageHeading

@@ -103,11 +103,7 @@ function RecordJumpActions({
       }}
     >
       <CardTitle className="text-sm">已定位到来源记录</CardTitle>
-      <CardDescription>
-        {hasOrigin
-          ? '你可以留在目标记录，或恢复跳转前的视图、筛选、书面页和滚动位置。'
-          : '你可以在此继续阅读，或返回刚才的页面。'}
-      </CardDescription>
+      {hasOrigin && <CardDescription>返回将恢复原阅读位置与筛选</CardDescription>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button size="sm" variant="outline" onClick={onStay}>
           留在此处

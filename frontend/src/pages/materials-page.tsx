@@ -37,7 +37,7 @@ export function MaterialsPage() {
           ) : resource.error ? (
             <ErrorState title="资料加载失败" onRetry={resource.retry} />
           ) : (
-            <EmptyState title="暂无资料" description="补充材料与专题内容尚未上传。" />
+            <EmptyState title="暂无资料" />
           )}
         </div>
       ) : (

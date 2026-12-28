@@ -118,6 +118,10 @@
 .quiz-footer {
   padding: 0.5rem 1.375rem;
 }
+/* Reserve the result height so grading a long option never moves it. */
+.quiz-footer:has(.quiz-feedback-slot:empty) {
+  visibility: hidden;
+}
 .quiz-footer [aria-hidden="true"][inert] {
   display: none;
 }

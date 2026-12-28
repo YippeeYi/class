@@ -9,15 +9,17 @@ export type Fact = {
   text: string
   evidence: Map<Person, RecordItem[]>
 }
-export const questionLimit = 5
+export const questionLimit = 4
 export const guessLimit = 2
 
 // Literal matches in visible text only. These describe the record, not attendance.
 const topics = {
   place: ['教室', '食堂', '黑板'],
-  event: ['运动会', '篮球', '晚会', '班会'],
+  event: ['运动会', '篮球', '足球', '排球', '乒乓球', '晚会', '班会'],
   study: ['体育课', '考试', '作业'],
-  routine: ['课间', '放学'],
+  routine: ['课间', '放学', '午休', '上课'],
+  lesson: ['语文课', '英语课', '数学课', '物理', '化学'],
+  class: ['自习', '讲台', '试卷'],
 }
 
 // Never infer a speaker from proximity to a quotation. Only structured, ordinary
@@ -65,6 +67,13 @@ export function archiveFacts(records: RecordItem[], people: Person[]) {
       seen.set(p, row)
       const mark = (category: Category, id: string, label: string) =>
         add(category, id, label, p, row)
+      if (
+        refs.personMarkers.some(
+          (m) => lookup.get(m.id) === p && visiblePersonAliases(p).includes(m.label),
+        )
+      )
+        mark('form', 'alias-marker', '人物标记使用过档案收录的别名')
+      if (members.size === 1) mark('structure', 'solo', '出现在只标记了一位人物的记录中')
       if (refs.quoteIds.length) mark('form', 'quote', '出现在收录名言的记录中')
       if (refs.materialIds.length) mark('form', 'material', '出现在引用资料的记录中')
       if (refs.illustrationPaths.length) mark('form', 'image', '出现在附插图的记录中')
@@ -111,7 +120,12 @@ export function partitions(people: Person[], facts: Fact[]) {
 
 // Verify both answers at every fork before picking a target. The question menu
 // is independent of the target and stays fixed while the player reasons.
-export function plan(people: Person[], facts: Fact[], left = questionLimit): Fact[] | null {
+export function plan(
+  people: Person[],
+  facts: Fact[],
+  left = questionLimit,
+  used: Category[] = [],
+): Fact[] | null {
   if (people.length <= 1) return []
   if (people.length > 2 ** left) return null
   const splits = facts
@@ -121,11 +135,12 @@ export function plan(people: Person[], facts: Fact[], left = questionLimit): Fac
       return { f, yes, no, size: Math.max(yes.length, no.length) }
     })
     .filter((s) => s.size < people.length && s.size <= 2 ** (left - 1))
+    .filter(({ f }) => used.length >= 3 || !used.includes(f.category))
     .sort((a, b) => a.size - b.size)
-  for (const { f, yes, no } of splits.slice(0, 3)) {
-    const a = plan(yes, facts, left - 1)
+  for (const { f, yes, no } of splits) {
+    const a = plan(yes, facts, left - 1, [...used, f.category])
     if (!a) continue
-    const b = plan(no, facts, left - 1)
+    const b = plan(no, facts, left - 1, [...used, f.category])
     if (b) return [f, ...a, ...b]
   }
   return null
@@ -186,17 +201,14 @@ export function guessRound({ students, facts }: Pool, previous?: Person, random 
   const distinct = [...new Map(pool.map((p) => [signature(p, facts), p])).values()]
   const core = facts.filter((f) => f.category !== 'contact')
   const profiles = new Map(distinct.map((p) => [p, signature(p, core)]))
-  for (let i = 0; i < 24 && distinct.length >= 12; i++) {
+  for (let i = 0; i < 24 && distinct.length >= 8; i++) {
     const draw = shuffled(distinct, random)
     const varied = [...new Map(draw.map((p) => [profiles.get(p), p])).values()]
-    const size = i < 12 ? 12 + Math.floor(random() * 5) : 12
-    const people =
-      varied.length >= 12
-        ? varied.slice(0, size)
-        : shuffled(new Set([...varied, ...draw.slice(0, 12)]), random).slice(0, 12)
+    const size = i < 12 ? 8 : Math.min(distinct.length, 9 + (i % 2))
+    const people = [...new Set([...varied, ...draw])].slice(0, size)
     const options = balancedFacts(people, facts, random)
     if (
-      options.length < questionLimit ||
+      options.length < questionLimit + 1 ||
       new Set(options.map((f) => f.category)).size < 4 ||
       options.filter((f) => f.category === 'contact').length * 3 > options.length ||
       !plan(people, options)

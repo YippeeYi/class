@@ -852,11 +852,19 @@ try {
     const body = quiz.locator('.quiz-question-content')
     const area = await body.boundingBox()
     assert.ok(area.height >= 120, 'the fixed header and footer leave room to read')
+    await choices.last().scrollIntoViewIfNeeded()
+    const optionBoxes=()=>choices.evaluateAll(nodes=>nodes.map(n=>{
+      const {x,y,width,height}=n.getBoundingClientRect()
+      const {scale,translate,transform,fontWeight,lineHeight}=getComputedStyle(n)
+      return [x,y,width,height,scale,translate,transform,fontWeight,lineHeight]
+    }))
+    const beforeTap=await optionBoxes()
     await choices.last().tap()
     await quiz.locator('.quiz-result-feedback').waitFor()
     const date = (await header.innerText()).match(/\d{4}-\d{2}-\d{2}/)?.[0]
     assert.ok(date && (await choices.allInnerTexts()).some(text => text.includes(date)))
     assert.deepEqual(await body.boundingBox(),area)
+    assert.deepEqual(await optionBoxes(),beforeTap,'grading must not move or reflow any option')
     const next = await button('下一题').boundingBox()
     assert.ok(next.y + next.height <= height && next.x + next.width <= width)
     await button('下一题').tap()

@@ -119,9 +119,7 @@ export function QuotesPage() {
           <AlertDescription>{sourceError}</AlertDescription>
         </Alert>
       )}
-      {resource.data && !resource.error && quotes.length === 0 && (
-        <EmptyState title="暂无名言" description="记录中还没有可展示的名言标记。" />
-      )}
+      {resource.data && !resource.error && quotes.length === 0 && <EmptyState title="暂无名言" />}
       {resource.data && (
         <div className="grid items-start gap-4 quote-sheets">
           {quotes.map((quote) => {

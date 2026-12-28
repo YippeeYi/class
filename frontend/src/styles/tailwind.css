@@ -361,7 +361,13 @@ body
     [data-slot="toggle"],
     [data-slot="select-trigger"],
     [data-slot="dialog-close"]
-  ):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):active {
+  ):not(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled],
+    [aria-busy="true"],
+    [data-question-option]
+  ):active {
   translate: 0 var(--app-press-shift);
   scale: var(--app-press-scale-x) var(--app-press-scale-y);
   transition-duration: var(--interaction-duration-press-in);
@@ -804,7 +810,8 @@ body
 
 .app-interactive-card > [data-slot="card"],
 .app-interactive-item {
-  transition-property: color, background-color, border-color, border-radius, box-shadow;
+  transition-property:
+    color, background-color, border-color, border-radius, box-shadow, opacity, translate, scale;
   transition-duration: var(--interaction-duration-standard);
   transition-timing-function: var(--interaction-ease-standard);
 }
@@ -857,7 +864,7 @@ body
 }
 
 .app-interactive-media {
-  transition-property: background-color, border-color, box-shadow, opacity;
+  transition-property: background-color, border-color, box-shadow, opacity, translate, scale;
   transition-duration: var(--interaction-duration-standard);
   transition-timing-function: var(--interaction-ease-standard);
 }
@@ -1602,9 +1609,12 @@ body .app-interactive-media:not(:disabled):active {
   background: var(--quiz-option-surface);
   color: var(--quiz-option-foreground);
   font-weight: 600;
-  transform: none;
-  translate: none;
-  transition: border-color var(--interaction-duration-standard) var(--interaction-ease-standard);
+  /* Keep individual properties through CSS minification. */
+  transform: initial;
+  translate: initial;
+  scale: 1;
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--interaction-duration-standard);
 }
 @media (hover: hover) and (pointer: fine) {
   .quiz-question-card .quiz-option:not(:disabled):hover {
@@ -1647,7 +1657,6 @@ body .app-interactive-media:not(:disabled):active {
   border-color: color-mix(in oklch, var(--quiz-success-emphasis) 62%, var(--border));
   background: var(--quiz-success-surface);
   color: var(--quiz-success-foreground);
-  font-weight: 650;
 }
 .quiz-question-card .quiz-option.is-correct .quiz-option-label {
   background: var(--quiz-success-emphasis);
@@ -1657,7 +1666,6 @@ body .app-interactive-media:not(:disabled):active {
   border-color: color-mix(in oklch, var(--quiz-error-emphasis) 58%, var(--border));
   background: var(--quiz-error-surface);
   color: var(--quiz-error-foreground);
-  font-weight: 650;
 }
 .quiz-question-card .quiz-option.is-wrong .quiz-option-label {
   background: var(--quiz-error-emphasis);

@@ -153,7 +153,7 @@ function QuizAnswerFeedback({
   secretHint: string
 }) {
   const state = result || (secretHint ? 'hint' : null)
-  if (!state) return <span className="text-muted-foreground">选择答案或填写完整内容后提交。</span>
+  if (!state) return null
 
   const Icon = state === 'correct' ? Check : state === 'wrong' ? X : Lightbulb
   const title = state === 'correct' ? '回答正确' : state === 'wrong' ? '回答错误' : '继续作答'
@@ -163,18 +163,20 @@ function QuizAnswerFeedback({
       <Icon className="quiz-result-icon size-5 shrink-0" aria-hidden="true" />
       <div className="min-w-0">
         <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>
-          {state === 'correct' && (explanation || '本题回答正确。')}
-          {state === 'wrong' && (
-            <>
-              <span className="quiz-result-answer">
-                正确答案 <strong>{answer}</strong>
-              </span>
-              {explanation && <span>{explanation}</span>}
-            </>
-          )}
-          {state === 'hint' && secretHint}
-        </AlertDescription>
+        {(state !== 'correct' || explanation) && (
+          <AlertDescription>
+            {state === 'correct' && explanation}
+            {state === 'wrong' && (
+              <>
+                <span className="quiz-result-answer">
+                  正确答案 <strong>{answer}</strong>
+                </span>
+                {explanation && <span>{explanation}</span>}
+              </>
+            )}
+            {state === 'hint' && secretHint}
+          </AlertDescription>
+        )}
       </div>
     </div>
   )
@@ -678,7 +680,7 @@ export function QuizPage() {
         ) : !resource.data || supplementalResource.loading ? (
           <PageSkeleton rows={3} />
         ) : (
-          <EmptyState title="暂无可用题目" description="目前的记录还不能生成题目。" />
+          <EmptyState title="暂无可用题目" />
         )
       ) : (
         <QuestionWorkspace>

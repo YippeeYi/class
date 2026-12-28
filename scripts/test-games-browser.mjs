@@ -94,9 +94,9 @@ try {
     await capture('hub')
     const cards=main.locator('a > [data-slot="card"]')
     assert.deepEqual(await cards.locator('h2').allTextContents(),['答题','连线','猜人','考试'])
-    assert.deepEqual(await cards.locator('p').allTextContents(),['重温往事中的细节。','沿共同记录连接人物。','根据线索推理人物。','参加每日考试或好友挑战。'])
+    assert.equal(await cards.locator('p').count(),0)
     const boxes=await cards.evaluateAll(items=>items.map(card=>{
-      const rect=card.getBoundingClientRect(), note=card.querySelector('p')
+      const rect=card.getBoundingClientRect(), note=card.querySelector('h2')
       const offsets=[...card.querySelectorAll('svg,h2,p')].map(el=>{
         const box=el.getBoundingClientRect()
         return [Math.round(box.left-rect.left),Math.round(box.top-rect.top)]
@@ -106,7 +106,7 @@ try {
     }))
     for(const box of boxes){
       assert.equal(box.lines,1)
-      assert.equal(box.offsets.length,4)
+      assert.equal(box.offsets.length,3)
       assert.deepEqual({...box,top:0},{...boxes[0],top:0})
     }
     assert.equal(new Set(boxes.map(box=>box.top)).size,width===1280?2:4)
@@ -138,45 +138,70 @@ try {
     const options=main.locator('button[aria-pressed]')
     const step=async (n,person)=>{
       await click(event(n))
-      await member('选择下一位人物',person)
+      await click(button(person))
       await click(confirm)
     }
     await event(4).waitFor()
     assert.ok(await confirm.isDisabled())
     const original=await options.allTextContents()
-    assert.equal(original.length,3)
+    assert.equal(original.length,7)
+    const endpoints=main.locator('.quiz-question-prompt')
+    assert.deepEqual(await endpoints.locator('strong').allTextContents(),['小戊','小乙'])
+    assert(await endpoints.evaluate(el=>{
+      const [start,arrow,goal]=el.firstElementChild.children
+      const box=n=>n.getBoundingClientRect()
+      const middle=n=>box(n).x+box(n).width/2
+      return Math.abs(box(start).width-box(goal).width)<0.01 && Math.abs(middle(arrow)-middle(el))<1 &&
+        arrow.matches('svg.lucide-arrow-right.text-primary') &&
+        parseFloat(getComputedStyle(start.firstChild).fontSize)<parseFloat(getComputedStyle(start.lastChild).fontSize)
+    }))
     await capture('links')
-    if(!mobile){
-      for(const option of [event(5)]){
-        const geometry=()=>option.evaluate(el=>{
-          // Quiz buttons scale on the compositor while pressed. Measure layout independently.
-          return [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight,el.scrollHeight]
-        })
-        await option.scrollIntoViewIfNeeded()
-        const originalBox=await geometry()
-        await option.hover()
-        await page.mouse.down()
-        await option.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
-        assert.deepEqual(await geometry(),originalBox)
-        await page.mouse.up()
-        assert.deepEqual(await geometry(),originalBox)
+    // Check painted geometry, including transformed bounds and wrapping during a hold.
+    for(const option of [event(5),button('小丁')]){
+      await option.scrollIntoViewIfNeeded()
+      await page.evaluate(()=>document.fonts.ready)
+      const geometry=()=>option.evaluate(el=>{
+        const {scale,translate,transform,fontWeight,fontSize,lineHeight,borderWidth}=getComputedStyle(el)
+        const box=el.getBoundingClientRect()
+        return [scale,translate,transform,fontWeight,fontSize,lineHeight,borderWidth,box.x,box.y,box.width,box.height,el.scrollHeight]
+      })
+      const initial=await geometry()
+      assert.deepEqual(initial.slice(0,3),['1','none','none'])
+      const stable=async()=>assert.deepEqual(await geometry(),initial)
+      await option.hover()
+      await stable()
+      await page.mouse.down()
+      await stable()
+      await page.waitForTimeout(300)
+      await stable()
+      await page.mouse.up()
+      await stable()
+      if(mobile)await option.tap()
+      else await page.mouse.dblclick(initial[7]+10,initial[8]+10)
+      await stable()
+      assert.equal(await option.getAttribute('aria-pressed'),'true')
+      // Exercise both graded variants on the same real short name / wrapped record.
+      for(const state of ['is-correct','is-wrong']){
+        await option.evaluate((el,state)=>{el.disabled=true;el.classList.add(state)},state)
+        await stable()
+        await option.evaluate((el,state)=>{el.disabled=false;el.classList.remove(state)},state)
       }
-      await click(button('重新开始'))
     }
-    await member('选择下一位人物','小丁')
+    await click(button('重新开始'))
+    await click(button('小丁'))
     assert.ok(await confirm.isDisabled())
     await click(event(5))
     await click(confirm)
     await main.getByText('回答错误，请重新选择').waitFor()
     assert.deepEqual(await options.allTextContents(),original)
-    assert.equal(await main.locator('button[aria-pressed=true]').count(),1)
+    assert.equal(await main.locator('button[aria-pressed=true]').count(),2)
     assert.ok(await button('上一步').isDisabled())
     await capture('wrong')
     await click(event(4))
     if(mobile) await click(confirm)
     else await confirm.press('Enter')
     await main.getByText('已走 1 步').waitFor()
-    assert.equal(await page.getByLabel('选择下一位人物').innerText(),'选择下一位人物')
+    assert.equal(await options.and(main.locator('[aria-pressed=true]')).count(),0)
     await click(button('上一步'))
     await main.getByText('已走 0 步').waitFor()
     await step(5,'小己')
@@ -230,7 +255,7 @@ try {
     await candidates.first().waitFor()
     await capture('candidates')
     const total=await candidates.count()
-    assert(total>=12&&total<=16)
+    assert(total>=8&&total<=10)
     const mark=candidates.first()
     const picker=page.getByLabel('猜测人物',{exact:true})
     const names=await candidates.allTextContents()
@@ -264,7 +289,7 @@ try {
     assert.equal(await candidates.count(),total)
     assert.equal(await candidates.last().getAttribute('aria-pressed'),'true')
     assert.equal(await mark.getAttribute('aria-pressed'),'false')
-    for(let n=0;n<5;n++){
+    for(let n=0;n<4;n++){
       await click(questions.nth(n))
       assert(await questions.nth(n).isDisabled())
       assert.equal(await history.count(),n+1)
@@ -312,7 +337,7 @@ try {
     await click(questions.first())
     full=false
     await page.evaluate(()=>window.dispatchEvent(new Event('online')))
-    await main.getByText(/提问 0\/5/).waitFor()
+    await main.getByText(/提问 0\/4/).waitFor()
     await capture('cleared')
     await click(questions.first())
     valid=false
@@ -320,7 +345,7 @@ try {
     await page.locator('#invite-code').waitFor()
     assert.equal(await candidates.count(),0)
     assert.deepEqual(errors,[])
-    console.log(engine.name(),width,'navigation, paths, five questions, two guesses, scope change, revocation passed')
+    console.log(engine.name(),width,'navigation, paths, four questions, two guesses, scope change, revocation passed')
   } finally {await ctx.close()}
  }
 } finally {await browser.close();site.httpServer.close()}

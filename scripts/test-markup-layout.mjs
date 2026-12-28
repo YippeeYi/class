@@ -272,8 +272,8 @@ try {
   const quizPage = page.locator('[data-case="quiz-page"]')
   await quizPage.locator('.quiz-question-card').waitFor({ state: 'visible' })
   assert.equal(
-    await quizPage.locator('#quiz-answer-feedback').innerText(),
-    '选择答案或填写完整内容后提交。',
+    await quizPage.locator('#quiz-answer-feedback').textContent(),
+    '',
     'the complete quiz page must render its initial feedback without a runtime error',
   )
   for (const label of ['选择题', '判断题', '记录人', '记录时间', '人名']) {
@@ -1537,6 +1537,8 @@ try {
     const normal = await readState()
     assert.ok(normal.contrast >= 4.5, `default quiz option contrast is too low`)
     await option.hover()
+    const settle = () => option.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+    await settle()
     const hovered = await readState()
     assert.ok(
       hovered.contrast >= 4.5,
@@ -1565,35 +1567,16 @@ try {
     assert.ok(bounds, `quiz option must be measurable before pressed-state testing`)
     await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     await page.mouse.down()
+    assert.deepEqual((await readState()).bounds,normal.bounds)
+    await settle()
     const pressed = await readState()
+    assert.ok(pressed.contrast >= 4.5)
+    assert.notEqual(pressed.background,hovered.background)
+    assert.deepEqual(pressed.bounds,normal.bounds)
     await page.mouse.up()
-    assert.ok(pressed.contrast >= 4.5, `pressed quiz option contrast is too low`)
-    assert.notEqual(pressed.background, hovered.background, `quiz option press must keep a visible shadcn state change`)
-    assert.ok(
-      pressed.bounds.width < normal.bounds.width &&
-        pressed.bounds.width >= normal.bounds.width * 0.97 &&
-        pressed.bounds.height < normal.bounds.height &&
-        pressed.bounds.height >= normal.bounds.height * 0.96,
-      `quiz option press must use the shared restrained compression: ${JSON.stringify({ normal: normal.bounds, pressed: pressed.bounds })}`,
-    )
-    assert.ok(
-      Math.abs(
-        pressed.bounds.left + pressed.bounds.width / 2 -
-          (normal.bounds.left + normal.bounds.width / 2),
-      ) <= 1 &&
-        Math.abs(
-          pressed.bounds.top + pressed.bounds.height / 2 -
-            (normal.bounds.top + normal.bounds.height / 2),
-        ) <= 1.5,
-      `button press must preserve its perceived centre without layout movement`,
-    )
-    await page.waitForTimeout(240)
-    const released = await readState()
-    assert.ok(
-      Math.abs(released.bounds.width - normal.bounds.width) <= 0.5 &&
-        Math.abs(released.bounds.height - normal.bounds.height) <= 0.5,
-      `quiz option release must settle to its exact original geometry: ${JSON.stringify({ normal: normal.bounds, released: released.bounds })}`,
-    )
+    assert.deepEqual((await readState()).bounds,normal.bounds)
+    await settle()
+    assert.deepEqual((await readState()).bounds,normal.bounds)
   }
 
   const legacyAppearance = JSON.stringify({ background: 'cloud', theme: 'pine' })

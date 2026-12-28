@@ -100,7 +100,7 @@ for(let i=0;i<32;i++){
   const round=guessRound(clean)
   assert(round)
   const {people:board,menu,target}=round
-  assert(board.length>=12&&board.length<=16&&board.includes(target))
+  assert(board.length>=8&&board.length<=10&&board.includes(target))
   assert(menu.length>=5)
   assert(new Set(menu.map(f=>f.category)).size>=4)
   assert(menu.filter(f=>f.category==='contact').length*3<=menu.length)
@@ -109,7 +109,16 @@ for(let i=0;i<32;i++){
   const masks=menu.map(f=>board.filter(p=>f.evidence.has(p)))
   assert(masks.every(v=>v.length>=2&&v.length<=board.length-2))
   assert.equal(new Set(masks.map(m=>board.map(p=>Number(m.includes(p)===m.includes(board[0]))).join(''))).size,menu.length)
-  assert(plan(board,menu,5))
+  assert(plan(board,menu,4))
+  assert(menu.filter(f=>f.id.startsWith('peer:')).length<=1)
+  const walk=(group,tree,used=[])=>{
+    if(group.length===1)return
+    const f=tree.shift()
+    assert(f && used.length<4)
+    if(used.length<3)assert(!used.includes(f.category))
+    for(const yes of [true,false])walk(group.filter(p=>f.evidence.has(p)===yes),tree,[...used,f.category])
+  }
+  walk(board,plan(board,menu))
   assert.notEqual(guessRound(clean,target).target,target)
 }
 const evidence=archiveFacts([
@@ -129,4 +138,4 @@ assert.deepEqual(other.menu.map(f=>f.id),fixed.menu.map(f=>f.id))
 assert.deepEqual(other.people,fixed.people)
 const twins=archiveFacts(classmates.map(p=>({author:'',content:'[[person:'+p.id+'|同学]]'})),classmates)
 assert.equal(guessRound(twins),null)
-console.log('Game rules passed: scoped evidence, solvable paths, distinct facts and five-question decision trees.')
+console.log('Game rules passed: scoped evidence, solvable paths, distinct facts and four-question decision trees.')
