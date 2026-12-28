@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
+import { textLinkClassName } from '@/components/archive/interaction'
 import { PageHeading } from '@/components/archive/page-heading'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -323,7 +324,7 @@ export function TimelinePage() {
               <article key={label}>
                 {label === '日期待考' ? (
                   <Link
-                    className="app-text-link"
+                    className={textLinkClassName}
                     {...recordPeriodLink(resource.full, chapter, 'unknown')}
                   >
                     {label}
@@ -375,7 +376,7 @@ export function TimelinePage() {
                       </p>
                       {yearRecords.some((record) => !dateParts(record)?.month) && (
                         <Link
-                          className="app-text-link text-meta"
+                          className={`${textLinkClassName} text-meta`}
                           {...recordPeriodLink(resource.full, chapter, year, 'unknown')}
                         >
                           月日待考{' '}
@@ -435,7 +436,7 @@ export function TimelinePage() {
                           </p>
                           {selectedRecords.some((record) => !dateParts(record)?.day) && (
                             <Link
-                              className="app-text-link text-meta"
+                              className={`${textLinkClassName} text-meta`}
                               {...recordPeriodLink(resource.full, chapter, year, month, 'unknown')}
                             >
                               日期待考{' '}

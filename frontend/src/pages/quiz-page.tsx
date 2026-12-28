@@ -5,7 +5,6 @@ import {
   Lightbulb,
   ListChecks,
   PenLine,
-  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   X,
@@ -30,16 +29,13 @@ import {
   mediaAffordanceClassName,
 } from '@/components/archive/interaction'
 import { QuizMarkupContent } from '@/components/archive/markup-content'
-import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
-import { CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Sheet,
   SheetClose,
@@ -58,6 +54,16 @@ import {
   type PlayQuestion,
   pickQuestion,
 } from '@/features/quiz/quiz-engine'
+import {
+  ChangeQuestion,
+  QuestionCard,
+  QuestionFooter,
+  QuestionOption,
+  QuestionPage,
+  QuestionWorkspace,
+  useQuestionEnter,
+  useQuestionPosition,
+} from '@/features/quiz/workspace'
 import { useAsyncData, useReadingSeed } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
@@ -71,8 +77,6 @@ import {
   rememberImageDimensions,
   useImageDimensions,
 } from '@/services/image-metadata'
-
-import '@/features/quiz/quiz.css'
 
 const TYPE_LABELS: Record<PlayQuestion['type'], string> = {
   choice: '选择题',
@@ -362,11 +366,9 @@ export function QuizPage() {
   const visibleAnswer = useFilteredText(current?.answer || '')
   const visibleExplanation = useFilteredText(current?.explanation || '')
   const visibleSecretHint = useFilteredText(secretHint)
-  const questionAnchorRef = useRef<HTMLDivElement>(null)
-  const pendingQuestionTop = useRef<number | null>(null)
+  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition()
   const secretUnlocking = useRef(false)
   const answerLocked = useRef(Boolean(initial?.result))
-  const keyboardNextLocked = useRef(false)
   // Secret questions have their own unlock flow and must never resume from an archive check.
   useLayoutEffect(() => {
     if (!resource.full) return
@@ -394,12 +396,6 @@ export function QuizPage() {
   )
   const quizInteractionLocked = Boolean(secretPreparation)
 
-  const captureQuestionPosition = useCallback(() => {
-    if (current && questionAnchorRef.current) {
-      pendingQuestionTop.current = questionAnchorRef.current.getBoundingClientRect().top
-    }
-  }, [current])
-
   const showQuestion = useCallback(
     (candidates: PlayQuestion[]) => {
       if (quizInteractionLocked || secretUnlocking.current) return
@@ -416,45 +412,9 @@ export function QuizPage() {
   const next = useCallback(() => showQuestion(questionPool), [questionPool, showQuestion])
 
   useLayoutEffect(() => {
-    const previousTop = pendingQuestionTop.current
-    const anchor = questionAnchorRef.current
-    if (previousTop === null || !anchor) return
-    pendingQuestionTop.current = null
-    const offset = anchor.getBoundingClientRect().top - previousTop
-    if (Math.abs(offset) > 0.5) window.scrollBy({ top: offset, left: 0, behavior: 'auto' })
-  })
-
-  useLayoutEffect(() => {
     if (!current && questionPool.length) next()
   }, [questionPool, current, next])
-  useEffect(() => {
-    if (result) keyboardNextLocked.current = false
-  }, [result])
-  useEffect(() => {
-    if (!result || !current || quizInteractionLocked || secretUnlocking.current) return
-    const listener = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Enter' ||
-        event.repeat ||
-        event.isComposing ||
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        keyboardNextLocked.current ||
-        (event.target instanceof Element &&
-          event.target.closest(
-            'input, textarea, select, button, a, [contenteditable], [role="button"], [role="textbox"], [role="combobox"], [role="dialog"]',
-          ))
-      )
-        return
-      event.preventDefault()
-      keyboardNextLocked.current = true
-      next()
-    }
-    window.addEventListener('keydown', listener)
-    return () => window.removeEventListener('keydown', listener)
-  }, [current, next, quizInteractionLocked, result])
+  useQuestionEnter(Boolean(result && current && !quizInteractionLocked), next)
   useEffect(() => {
     let buffer = ''
     let active = true
@@ -680,54 +640,38 @@ export function QuizPage() {
       ? '作答后显示出处'
       : `条目 ${source}`
   return (
-    <div className="quiz-page flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
-      <PageHeading
-        eyebrow={null}
-        title="答题"
-        className="quiz-actions shrink-0"
-        compact
-        actions={
-          available && (
-            <>
-              <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-                <SheetTrigger
-                  render={
-                    <Button
-                      className="quiz-filter-trigger"
-                      variant="outline"
-                      aria-label="答题筛选"
-                    />
-                  }
-                >
-                  <SlidersHorizontal data-icon="inline-start" />
-                  答题筛选
-                  {secret.length > 0 && <span aria-hidden="true">???</span>}
-                </SheetTrigger>
-                <SheetContent side="bottom" showCloseButton={false} className="quiz-filter-sheet">
-                  <SheetHeader className="flex-row items-center justify-between p-0">
-                    <SheetTitle>答题筛选</SheetTitle>
-                    <SheetClose
-                      render={<Button variant="ghost" className="size-10" aria-label="收起筛选" />}
-                    >
-                      <X />
-                    </SheetClose>
-                  </SheetHeader>
-                  {filters}
-                </SheetContent>
-              </Sheet>
-              <Button
-                className="min-h-10 sm:min-h-9"
-                variant="outline"
-                onClick={next}
-                disabled={!questionPool.length || quizInteractionLocked}
+    <QuestionPage
+      title="答题"
+      actions={
+        available && (
+          <>
+            <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+              <SheetTrigger
+                render={
+                  <Button className="quiz-filter-trigger" variant="outline" aria-label="答题筛选" />
+                }
               >
-                <RefreshCw data-icon="inline-start" />
-                换一题
-              </Button>
-            </>
-          )
-        }
-      />
+                <SlidersHorizontal data-icon="inline-start" />
+                答题筛选
+                {secret.length > 0 && <span aria-hidden="true">???</span>}
+              </SheetTrigger>
+              <SheetContent side="bottom" showCloseButton={false} className="quiz-filter-sheet">
+                <SheetHeader className="flex-row items-center justify-between p-0">
+                  <SheetTitle>答题筛选</SheetTitle>
+                  <SheetClose
+                    render={<Button variant="ghost" className="size-10" aria-label="收起筛选" />}
+                  >
+                    <X />
+                  </SheetClose>
+                </SheetHeader>
+                {filters}
+              </SheetContent>
+            </Sheet>
+            <ChangeQuestion next={next} disabled={!questionPool.length || quizInteractionLocked} />
+          </>
+        )
+      }
+    >
       {!available ? (
         failed ? (
           <ErrorState title="题库加载失败" onRetry={retry} retrying={resource.retrying} />
@@ -737,7 +681,7 @@ export function QuizPage() {
           <EmptyState title="暂无可用题目" description="目前的记录还不能生成题目。" />
         )
       ) : (
-        <div className="quiz-workspace flex min-h-0 flex-1 flex-col">
+        <QuestionWorkspace>
           {failed && (
             <Alert className="shrink-0 py-3">
               <AlertTitle>部分题目加载失败</AlertTitle>
@@ -767,32 +711,18 @@ export function QuizPage() {
             </Alert>
           )}
           {!filtersOpen && filters}
-          <ContentFrame
-            className="quiz-question-card overflow-hidden"
-            data-question-type={current?.type || 'choice'}
-            data-answer-result={result || 'pending'}
-            data-preparing={quizInteractionLocked || undefined}
-            aria-busy={quizInteractionLocked || undefined}
-          >
-            <CardHeader className="quiz-question-header shrink-0 rounded-none border-b">
-              <div className="quiz-kind flex min-w-0 items-center gap-2">
-                {current && (
-                  <>
-                    <QuestionIcon className="size-4 shrink-0" aria-hidden="true" />
-                    <Badge className="quiz-question-type-badge" variant="outline">
-                      {TYPE_LABELS[current.type]}
-                    </Badge>
-                    <span className="text-meta font-medium">{CONTENT_LABELS[current.content]}</span>
-                  </>
-                )}
-              </div>
-              <span
-                className="quiz-source-reference truncate text-meta text-muted-foreground"
-                title={sourceLabel}
-              >
-                {sourceLabel}
-              </span>
-              <div className="quiz-score grid gap-1.5 text-right text-meta tabular-nums text-muted-foreground">
+          <QuestionCard
+            id={current?.id}
+            anchor={questionAnchorRef}
+            type={current?.type}
+            result={result}
+            busy={quizInteractionLocked}
+            icon={QuestionIcon}
+            label={current && TYPE_LABELS[current.type]}
+            detail={current && CONTENT_LABELS[current.content]}
+            source={sourceLabel}
+            score={
+              <>
                 <span>
                   正确 <strong>{score.correct}</strong> / {score.total}
                 </span>
@@ -800,166 +730,155 @@ export function QuizPage() {
                   value={score.total ? (score.correct / score.total) * 100 : 0}
                   aria-label="答题正确率"
                 />
+              </>
+            }
+            prompt={visiblePrompt}
+            empty={
+              <div className="grid h-full overflow-auto p-2 sm:p-4">
+                <EmptyState
+                  title="当前筛选下没有可生成的题目"
+                  description="请重新选择题型或题目内容；至少保留一个可生成组合。"
+                />
               </div>
-            </CardHeader>
-            <CardContent className="quiz-question-content min-h-0 flex-1 p-0">
-              {current ? (
-                <ScrollArea key={current.id} className="h-full">
-                  <div ref={questionAnchorRef} key={current.id} className="quiz-body">
-                    <SectionHeading className="quiz-question-prompt text-foreground">
-                      {visiblePrompt}
-                    </SectionHeading>
-                    <QuestionSource question={current} revealed={Boolean(result)} />
-                    {current.image && (
-                      <div className="my-5">
-                        <SecretImage path={current.image} />
-                      </div>
-                    )}
-                    {current.content === 'secret' && (
-                      <fieldset className="my-5 flex flex-wrap justify-center gap-2">
-                        <legend className="sr-only">答案字数 {secretBoxes.length}</legend>
-                        {secretBoxes.map((box, index) => (
-                          <span
-                            key={box.key}
-                            className="quiz-secret-answer-box grid size-10 place-items-center rounded-md border bg-muted font-heading text-lg font-semibold"
-                          >
-                            {secretProgress[index] || ''}
-                          </span>
-                        ))}
-                      </fieldset>
-                    )}
-                    {current.type === 'fill' ? (
-                      <form onSubmit={submit} className="quiz-answers">
-                        <Field>
-                          <FieldLabel htmlFor="quiz-answer">填入完整答案（需完全相同）</FieldLabel>
-                          <div className="flex min-w-0 items-center gap-2">
-                            <Input
-                              id="quiz-answer"
-                              className={cn(
-                                'quiz-answer-input h-11 min-w-0 disabled:opacity-100',
-                                result === 'correct' && 'is-correct',
-                                result === 'wrong' && 'is-wrong',
-                              )}
-                              value={input}
-                              onChange={(event) => setInput(event.target.value)}
-                              disabled={Boolean(result) || quizInteractionLocked}
-                              aria-invalid={result === 'wrong' || undefined}
-                              aria-describedby="quiz-answer-feedback"
-                              autoComplete="off"
-                              autoFocus={
-                                !filtersOpen && !window.matchMedia('(pointer: coarse)').matches
-                              }
-                              placeholder="请输入挖空内容"
-                            />
-                            <Button
-                              type="submit"
-                              className={cn(
-                                'quiz-submit-button h-11 disabled:opacity-100',
-                                result === 'correct' && 'is-correct',
-                                result === 'wrong' && 'is-wrong',
-                              )}
-                              disabled={!input.trim() || Boolean(result) || quizInteractionLocked}
-                              aria-describedby="quiz-answer-feedback"
-                            >
-                              {result ? (
-                                <>
-                                  {result === 'correct' ? <Check /> : <X />}
-                                  已提交
-                                </>
-                              ) : (
-                                '提交'
-                              )}
-                            </Button>
-                          </div>
-                        </Field>
-                      </form>
-                    ) : (
-                      <div className="quiz-answers quiz-options grid gap-2">
-                        {current.choices.map((choice, index) => {
-                          const isAnswer = normalizeText(choice) === normalizeText(current.answer)
-                          const isSelected = normalizeText(choice) === normalizeText(input)
-                          return (
-                            <Button
-                              key={choice}
-                              size="lg"
-                              variant="outline"
-                              className={cn(
-                                'quiz-option h-auto min-h-13 min-w-0 justify-start px-3 py-2 text-left whitespace-normal disabled:opacity-100',
-                                result && isAnswer && 'is-correct',
-                                result && isSelected && !isAnswer && 'is-wrong',
-                              )}
-                              aria-pressed={isSelected}
-                              disabled={Boolean(result) || quizInteractionLocked}
-                              onClick={() => {
-                                setInput(choice)
-                                answer(choice)
-                              }}
-                            >
-                              <span className="quiz-option-label">
-                                {result && isAnswer ? (
-                                  <Check />
-                                ) : result && isSelected && !isAnswer ? (
-                                  <X />
-                                ) : current.type === 'judge' ? (
-                                  index === 0 ? (
-                                    <Check />
-                                  ) : (
-                                    <X />
-                                  )
-                                ) : (
-                                  String.fromCharCode(65 + index)
-                                )}
-                              </span>
-                              <span>{filterProfanity(choice, hideProfanity)}</span>
-                            </Button>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </ScrollArea>
-              ) : (
-                <div className="grid h-full overflow-auto p-2 sm:p-4">
-                  <EmptyState
-                    title="当前筛选下没有可生成的题目"
-                    description="请重新选择题型或题目内容；至少保留一个可生成组合。"
-                  />
-                </div>
-              )}
-            </CardContent>
+            }
+            footer={
+              current && (
+                <QuestionFooter
+                  result={result}
+                  hint={!!secretHint}
+                  feedback={
+                    <QuizAnswerFeedback
+                      answer={visibleAnswer}
+                      explanation={visibleExplanation}
+                      result={result}
+                      secretHint={visibleSecretHint}
+                    />
+                  }
+                >
+                  <Button
+                    className={cn('min-h-10', !result && 'invisible')}
+                    onClick={next}
+                    disabled={!result || quizInteractionLocked}
+                    aria-hidden={!result || undefined}
+                    inert={!result || undefined}
+                  >
+                    下一题
+                  </Button>
+                </QuestionFooter>
+              )
+            }
+          >
             {current && (
-              <CardFooter className="quiz-footer shrink-0 items-center gap-3 border-t bg-transparent">
-                <div
-                  id="quiz-answer-feedback"
-                  className={cn(
-                    'quiz-feedback-slot min-w-0 flex-1 text-sm leading-6',
-                    !result && secretHint && 'quiz-result-progress',
-                    result === 'correct' && 'quiz-result-correct',
-                    result === 'wrong' && 'quiz-result-wrong',
-                  )}
-                  tabIndex={result || secretHint ? 0 : -1}
-                >
-                  <QuizAnswerFeedback
-                    answer={visibleAnswer}
-                    explanation={visibleExplanation}
-                    result={result}
-                    secretHint={visibleSecretHint}
-                  />
-                </div>
-                <Button
-                  className={cn('min-h-10', !result && 'invisible')}
-                  onClick={next}
-                  disabled={!result || quizInteractionLocked}
-                  aria-hidden={!result || undefined}
-                  inert={!result || undefined}
-                >
-                  下一题
-                </Button>
-              </CardFooter>
+              <>
+                <QuestionSource question={current} revealed={Boolean(result)} />
+                {current.image && (
+                  <div className="my-5">
+                    <SecretImage path={current.image} />
+                  </div>
+                )}
+                {current.content === 'secret' && (
+                  <fieldset className="my-5 flex flex-wrap justify-center gap-2">
+                    <legend className="sr-only">答案字数 {secretBoxes.length}</legend>
+                    {secretBoxes.map((box, index) => (
+                      <span
+                        key={box.key}
+                        className="quiz-secret-answer-box grid size-10 place-items-center rounded-md border bg-muted font-heading text-lg font-semibold"
+                      >
+                        {secretProgress[index] || ''}
+                      </span>
+                    ))}
+                  </fieldset>
+                )}
+                {current.type === 'fill' ? (
+                  <form onSubmit={submit} className="quiz-answers">
+                    <Field>
+                      <FieldLabel htmlFor="quiz-answer">填入完整答案（需完全相同）</FieldLabel>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Input
+                          id="quiz-answer"
+                          className={cn(
+                            'quiz-answer-input h-11 min-w-0 disabled:opacity-100',
+                            result === 'correct' && 'is-correct',
+                            result === 'wrong' && 'is-wrong',
+                          )}
+                          value={input}
+                          onChange={(event) => setInput(event.target.value)}
+                          disabled={Boolean(result) || quizInteractionLocked}
+                          aria-invalid={result === 'wrong' || undefined}
+                          aria-describedby="quiz-answer-feedback"
+                          autoComplete="off"
+                          autoFocus={
+                            !filtersOpen && !window.matchMedia('(pointer: coarse)').matches
+                          }
+                          placeholder="请输入挖空内容"
+                        />
+                        <Button
+                          type="submit"
+                          className={cn(
+                            'quiz-submit-button h-11 disabled:opacity-100',
+                            result === 'correct' && 'is-correct',
+                            result === 'wrong' && 'is-wrong',
+                          )}
+                          disabled={!input.trim() || Boolean(result) || quizInteractionLocked}
+                          aria-describedby="quiz-answer-feedback"
+                        >
+                          {result ? (
+                            <>
+                              {result === 'correct' ? <Check /> : <X />}
+                              已提交
+                            </>
+                          ) : (
+                            '提交'
+                          )}
+                        </Button>
+                      </div>
+                    </Field>
+                  </form>
+                ) : (
+                  <div className="quiz-answers quiz-options grid gap-2">
+                    {current.choices.map((choice, index) => {
+                      const isAnswer = normalizeText(choice) === normalizeText(current.answer)
+                      const isSelected = normalizeText(choice) === normalizeText(input)
+                      return (
+                        <QuestionOption
+                          key={choice}
+                          className={cn(
+                            result && isAnswer && 'is-correct',
+                            result && isSelected && !isAnswer && 'is-wrong',
+                          )}
+                          aria-pressed={isSelected}
+                          disabled={Boolean(result) || quizInteractionLocked}
+                          onClick={() => {
+                            setInput(choice)
+                            answer(choice)
+                          }}
+                        >
+                          <span className="quiz-option-label">
+                            {result && isAnswer ? (
+                              <Check />
+                            ) : result && isSelected && !isAnswer ? (
+                              <X />
+                            ) : current.type === 'judge' ? (
+                              index === 0 ? (
+                                <Check />
+                              ) : (
+                                <X />
+                              )
+                            ) : (
+                              String.fromCharCode(65 + index)
+                            )}
+                          </span>
+                          <span>{filterProfanity(choice, hideProfanity)}</span>
+                        </QuestionOption>
+                      )
+                    })}
+                  </div>
+                )}
+              </>
             )}
-          </ContentFrame>
-        </div>
+          </QuestionCard>
+        </QuestionWorkspace>
       )}
-    </div>
+    </QuestionPage>
   )
 }

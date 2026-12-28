@@ -102,7 +102,15 @@ const navigation = [
 ]
 
 const FULLSCREEN_STORAGE_KEY = 'classRecord:keepFullscreen'
-const viewportLockedPaths = new Set(['/materials', '/quiz', '/map', '/qb'])
+const viewportLockedPaths = new Set([
+  '/materials',
+  '/quiz',
+  '/games/links',
+  '/games/guess',
+  '/games/exam',
+  '/map',
+  '/qb',
+])
 const wideContentPaths = new Set(['/timeline'])
 
 function navigationPath(pathname: string) {

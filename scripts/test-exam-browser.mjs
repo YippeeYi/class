@@ -120,7 +120,7 @@ try{
   assert.match(new URL(invite).search,/^\?paper=[0-9a-f-]{36}$/)
   await mobile.page.goto(invite)
   await mobile.jump(9)
-  const prompt=async d=>d.page.locator('#page-content h3').last().innerText()
+  const prompt=async d=>d.page.locator('#page-content .quiz-question-prompt').last().innerText()
   assert.equal(await prompt(mobile),await prompt(desktop))
   assert.equal(await mobile.page.locator('.quiz-option[aria-pressed=true]').count(),0)
   await confirm(desktop)

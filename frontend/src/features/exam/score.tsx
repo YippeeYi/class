@@ -1,5 +1,6 @@
 import { Copy, Download, FileImage, Share2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -9,7 +10,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Board } from '@/features/games/shared'
 import type { Paper, Question, Result } from './model'
 
 function inviteUrl(id: string) {
@@ -241,7 +241,10 @@ export function Score({ paper, result }: { paper: Paper; result: Result }) {
     rows,
   }
   return (
-    <Board label={slip.heading} score={slip.reference.slice(0, paper.date ? 10 : 8)}>
+    <section className="grid min-w-0 gap-3">
+      <SectionHeading>
+        {slip.heading} · {slip.reference.slice(0, paper.date ? 10 : 8)}
+      </SectionHeading>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <strong className="text-4xl text-(--seal) tabular-nums">{result.score} 分</strong>
         <ShareSlip slip={slip} challenge={paper.date ? undefined : paper.id} />
@@ -258,6 +261,6 @@ export function Score({ paper, result }: { paper: Paper; result: Result }) {
       </dl>
       {result.hostScore !== null && <p>发起者得分　{result.hostScore} 分</p>}
       {!paper.date && <Invitation id={paper.id} />}
-    </Board>
+    </section>
   )
 }

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import { frontend, readFrontend } from './test-react-helpers.mjs'
 
-const quiz = await readFrontend('src/pages/quiz-page.tsx')
+const quiz = await readFrontend('src/pages/quiz-page.tsx') + await readFrontend('src/features/quiz/workspace.tsx')
 const filterToggle = await readFrontend('src/components/archive/filter-toggle.tsx')
 const engine = await readFrontend('src/features/quiz/quiz-engine.ts')
 const markupContent = await readFrontend('src/components/archive/markup-content.tsx')
@@ -98,7 +98,7 @@ assert.match(
   /content-frame gap-0 py-0[\s\S]*min-h-0 flex-1/,
   'the shared frame must meet the card edge without a padding gap',
 )
-assert.match(quiz, /<ScrollArea key={current.id}/, 'each question must own an internal scroll viewport')
+assert.match(quiz, /<ScrollArea key={id}/, 'each question must own an internal scroll viewport')
 assert.match(quiz, /<CardFooter/, 'answer feedback and next-question controls must remain visible')
 assert.doesNotMatch(
   quiz,

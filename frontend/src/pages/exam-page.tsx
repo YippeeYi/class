@@ -2,7 +2,9 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardPenLine, Users } f
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PageSkeleton } from '@/components/archive/async-state'
-import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
+import { ContentFrame } from '@/components/archive/content-frame'
+import { textLinkClassName } from '@/components/archive/interaction'
+import { SectionHeading } from '@/components/archive/page-heading'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,9 +32,20 @@ import {
 import { openProgress, type ProgressStore, savedPapers } from '@/features/exam/progress'
 import { ExamQuestion } from '@/features/exam/question'
 import { Invitation, Score } from '@/features/exam/score'
-import { Board } from '@/features/games/shared'
+import {
+  QuestionCard,
+  QuestionFooter,
+  QuestionPage,
+  QuestionWorkspace,
+  useQuestionEnter,
+  useQuestionPosition,
+} from '@/features/quiz/workspace'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { recordHref } from '@/lib/record-identity'
+
+function revealNumber(node: HTMLElement | null) {
+  node?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 
 function ExamSheet({
   paper,
@@ -86,7 +99,6 @@ function ExamSheet({
       setConfirm(false)
       setIndex(0)
       update(next)
-      window.scrollTo({ top: 0, behavior: 'instant' })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -94,9 +106,18 @@ function ExamSheet({
       setSending(false)
     }
   }
+  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition()
+  const jump = (i: number) => {
+    if (!paper.submitted) setStatus(store.save({ answers, index: i }))
+    captureQuestionPosition()
+    setIndex(i)
+  }
+  useQuestionEnter(!confirm && index + 1 < questions.length, () => jump(index + 1), index)
   if (paper.submitted && !result)
     return (
-      <Board label="已交卷" score={paper.date ?? ''}>
+      <Card className="grid gap-4 p-5">
+        <SectionHeading>已交卷</SectionHeading>
+        <span>{paper.date}</span>
         <p>
           成绩和排行榜将于北京时间{' '}
           {paper.releaseAt &&
@@ -105,59 +126,22 @@ function ExamSheet({
             })}{' '}
           00:00 公布。
         </p>
-      </Board>
+      </Card>
     )
   if (!question) return null
   const key = result?.key[index]
-  const jump = (i: number) => {
-    if (!paper.submitted) setStatus(store.save({ answers, index: i }))
-    setIndex(i)
-    window.scrollTo({ top: 0, behavior: 'instant' })
-  }
+  const feedback = result ? (result.marks[index] === question.points ? 'correct' : 'wrong') : null
   return (
-    <>
-      {result && <Score paper={paper} result={result} />}
-      {paper.board && (
-        <Board label="每日排行榜" score={paper.date ?? ''}>
-          {paper.board.length === 0 ? (
-            <p>当日暂无人参加排名。</p>
-          ) : (
-            <ol className="max-h-60 divide-y overflow-y-auto">
-              {paper.board.map((entry, i) => (
-                <li
-                  key={JSON.stringify([entry.rank, entry.nickname, i])}
-                  className="flex items-center gap-3 py-2 tabular-nums"
-                >
-                  <span className="min-w-8 text-primary">{entry.rank}</span>
-                  <span>
-                    {entry.nickname}
-                    {entry.mine ? '（我）' : ''}
-                  </span>
-                  <strong className="ml-auto shrink-0">{entry.score} 分</strong>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Board>
-      )}
-      <Board
-        label={result ? '逐题批改' : paper.date || '好友挑战'}
-        score={result ? `共 ${questions.length} 题` : `已答 ${count} / ${questions.length}`}
-      >
-        {!paper.date && !result && <Invitation id={paper.id} />}
-        {!result && (
-          <p className="text-meta text-muted-foreground">{status || '作答进度仅保存在本机。'}</p>
-        )}
-        {paper.closed && (!result || result.practice) && (
-          <p className="text-primary">往期练习，不计入排行榜。</p>
-        )}
-        <nav aria-label="题号" className="flex flex-wrap gap-2">
+    <QuestionWorkspace>
+      <ContentFrame region="tools">
+        <nav aria-label="题号" className="flex gap-2 overflow-x-auto p-2">
           {questions.map((q, i) => {
             const done = result ? result.marks[i] === q.points : complete(q, answers[i])
             return (
               <Button
                 key={q.number}
-                className="relative size-10 tabular-nums"
+                ref={i === index ? revealNumber : undefined}
+                className="relative size-10 shrink-0 tabular-nums"
                 variant={i === index ? 'default' : done ? 'secondary' : 'outline'}
                 aria-label={`第 ${i + 1} 题，${result ? `${result.marks[i]} 分` : done ? '已答' : '未答'}`}
                 aria-current={i === index ? 'step' : undefined}
@@ -169,62 +153,109 @@ function ExamSheet({
             )
           })}
         </nav>
-      </Board>
-      <Board
+      </ContentFrame>
+      <QuestionCard
+        id={index}
+        anchor={questionAnchorRef}
+        icon={ClipboardPenLine}
         label={`第 ${index + 1} 题 · ${titles[question.type]}`}
+        type={question.type}
+        source={paper.date || `好友挑战 · ${paper.id.slice(0, 8)}`}
         score={result ? `${result.marks[index]} / ${question.points} 分` : `${question.points} 分`}
-      >
-        <ExamQuestion
-          key={index}
-          q={question}
-          value={answers[index] ?? null}
-          onChange={result ? undefined : edit}
-        />
-        {key && result && (
-          <div className="grid gap-2 border-t pt-4">
-            <p>你的答案　{describe(question, result.answers[index] ?? null)}</p>
-            <p className="font-semibold text-primary">参考答案　{describe(question, key.answer)}</p>
-            <div className="flex flex-wrap gap-3">
-              {key.sources.map((id, i) => (
-                <Link key={id} className="app-text-link" to={recordHref({ archiveId: id })}>
-                  原文 {i + 1}
-                </Link>
-              ))}
+        result={feedback}
+        footer={
+          <QuestionFooter>
+            <div className="flex w-full gap-1 sm:gap-2">
+              <Button
+                variant="outline"
+                className="min-h-10 px-2"
+                disabled={!index}
+                onClick={() => jump(index - 1)}
+              >
+                <ArrowLeft className="hidden sm:block" />
+                上一题
+              </Button>
+              <Button
+                variant="outline"
+                className="min-h-10 px-2"
+                disabled={index === questions.length - 1}
+                onClick={() => jump(index + 1)}
+              >
+                下一题
+                <ArrowRight className="hidden sm:block" />
+              </Button>
+              {!result && (
+                <Button
+                  className="ml-auto min-h-10 px-2"
+                  onClick={() => {
+                    setError('')
+                    setConfirm(true)
+                  }}
+                >
+                  交卷
+                </Button>
+              )}
             </div>
-          </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={!index}
-            onClick={() => jump(index - 1)}
-          >
-            <ArrowLeft />
-            上一题
-          </Button>
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={index === questions.length - 1}
-            onClick={() => jump(index + 1)}
-          >
-            下一题
-            <ArrowRight />
-          </Button>
-          {!result && (
-            <Button
-              className="ml-auto min-h-11"
-              onClick={() => {
-                setError('')
-                setConfirm(true)
-              }}
-            >
-              交卷
-            </Button>
+          </QuestionFooter>
+        }
+      >
+        <div className="grid min-w-0 gap-4">
+          <p className="text-meta text-muted-foreground">
+            {result ? '逐题批改' : `已答 ${count} / ${questions.length}`}{' '}
+            {!result && <span role="status">{status || '作答进度仅保存在本机。'}</span>}
+          </p>
+          {paper.closed && (!result || result.practice) && (
+            <p className="text-primary">往期练习，不计入排行榜。</p>
+          )}
+          <ExamQuestion
+            key={index}
+            q={question}
+            value={answers[index] ?? null}
+            onChange={result ? undefined : edit}
+          />
+          {key && result && (
+            <div className="grid gap-2 border-t pt-4">
+              <p>你的答案　{describe(question, result.answers[index] ?? null)}</p>
+              <p className="font-semibold text-primary">
+                参考答案　{describe(question, key.answer)}
+              </p>
+              <div className="flex flex-wrap gap-3">
+                {key.sources.map((id, i) => (
+                  <Link key={id} className={textLinkClassName} to={recordHref({ archiveId: id })}>
+                    原文 {i + 1}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+          {!paper.date && !result && <Invitation id={paper.id} />}
+          {result && <Score paper={paper} result={result} />}
+          {paper.board && (
+            <section>
+              <SectionHeading>每日排行榜</SectionHeading>
+              {paper.board.length === 0 ? (
+                <p>当日暂无人参加排名。</p>
+              ) : (
+                <ol className="max-h-60 divide-y overflow-y-auto">
+                  {paper.board.map((entry, i) => (
+                    <li
+                      key={JSON.stringify([entry.rank, entry.nickname, i])}
+                      className="flex items-center gap-3 py-2 tabular-nums"
+                    >
+                      <span className="min-w-8 text-primary">{entry.rank}</span>
+                      <span>
+                        {entry.nickname}
+                        {entry.mine ? '（我）' : ''}
+                      </span>
+                      <strong className="ml-auto shrink-0">{entry.score} 分</strong>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
           )}
         </div>
-      </Board>
+      </QuestionCard>
       <AlertDialog
         open={confirm}
         onOpenChange={(open) => {
@@ -287,7 +318,7 @@ function ExamSheet({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </QuestionWorkspace>
   )
 }
 
@@ -367,14 +398,19 @@ function Exam({ id }: { id: string | null }) {
     }
   }
   return (
-    <>
-      {id ? (
-        <Button variant="ghost" className="justify-self-start" onClick={() => navigate({})}>
-          <ArrowLeft />
-          考试首页
-        </Button>
-      ) : (
-        <>
+    <QuestionPage
+      title="考试"
+      actions={
+        id && (
+          <Button variant="ghost" className="min-h-10" onClick={() => navigate({})}>
+            <ArrowLeft />
+            考试首页
+          </Button>
+        )
+      }
+    >
+      {!id && (
+        <div className="grid gap-4 wrap-anywhere">
           <Card className="gap-4 p-5 sm:p-7">
             <SectionHeading>每日试卷</SectionHeading>
             <p className="text-data">
@@ -441,7 +477,7 @@ function Exam({ id }: { id: string | null }) {
               ))}
             </Card>
           )}
-        </>
+        </div>
       )}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
@@ -464,7 +500,7 @@ function Exam({ id }: { id: string | null }) {
         ) : (
           <PageSkeleton rows={3} />
         ))}
-    </>
+    </QuestionPage>
   )
 }
 
@@ -472,10 +508,5 @@ export function ExamPage() {
   const [params] = useSearchParams()
   const id = params.get('paper')
   const version = useDataVersion()
-  return (
-    <div className="quiz-question-card mx-auto grid max-w-3xl min-w-0 gap-4 wrap-anywhere">
-      <PageHeading title="考试" />
-      <Exam key={`${id}:${version}`} id={id} />
-    </div>
-  )
+  return <Exam key={`${id}:${version}`} id={id} />
 }

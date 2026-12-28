@@ -67,7 +67,7 @@ export function remainingPath(graph: Graph, start: string, goal: string, path: S
   return pathTo(explore(graph, current, new Set(path.map((step) => step.from))).parents, goal)
 }
 
-export function connectionRound(graph: Graph, random = Math.random) {
+export function connectionRound(graph: Graph, random = Math.random, previous?: Step[]) {
   const starts = [...graph.edges.keys()]
   const offset = Math.floor(random() * starts.length)
   let fallback: Step[] = []
@@ -75,9 +75,18 @@ export function connectionRound(graph: Graph, random = Math.random) {
     const start = starts[(i + offset) % starts.length]
     if (!start) continue
     const { distances, parents } = explore(graph, start)
-    const best = [...distances].filter(([, d]) => d >= 2 && d <= 4)
+    const available = (goal: string) =>
+      !(
+        previous &&
+        ((start === previous[0]?.from && goal === previous.at(-1)?.to) ||
+          (goal === previous[0]?.from && start === previous.at(-1)?.to))
+      )
+    const best = [...distances].filter(([goal, d]) => d >= 2 && d <= 4 && available(goal))
     if (!best.length) {
-      const adjacent = Array.from(parents.values())[Math.floor(random() * parents.size)]
+      const neighbors = [...parents.values()].filter(
+        (edge) => edge.from === start && available(edge.to),
+      )
+      const adjacent = neighbors[Math.floor(random() * neighbors.length)]
       if (!fallback.length && adjacent) fallback = [adjacent]
       continue
     }

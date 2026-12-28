@@ -29,7 +29,7 @@ const person = await readFrontend('src/pages/person-page.tsx')
 const mealMap = await readFrontend('src/pages/meal-map-page.tsx')
 const people = await readFrontend('src/pages/people-page.tsx')
 const quotes = await readFrontend('src/pages/quotes-page.tsx')
-const quiz = await readFrontend('src/pages/quiz-page.tsx')
+const quiz = await readFrontend('src/pages/quiz-page.tsx') + await readFrontend('src/features/quiz/workspace.tsx')
 const search = await readFrontend('src/pages/search-page.tsx')
 const timeline = await readFrontend('src/pages/timeline-page.tsx')
 const dailyDistribution = await readFrontend('src/features/timeline/daily-distribution.tsx')
@@ -52,7 +52,7 @@ const dismissOnScroll = await readFrontend('src/hooks/use-dismiss-on-vertical-sc
 const frame = await readFrontend('src/components/archive/content-frame.tsx')
 assert.match(frame, /<Card\s+[\s\S]*content-frame gap-0 py-0[\s\S]*min-h-0 flex-1[\s\S]*shrink-0/, 'bounded views share a shadcn Card and distinct tool/body sizing')
 for (const page of ['person', 'people', 'search', 'quiz']) {
-  assert.match(await readFrontend('src/pages/' + page + '-page.tsx'), /<SectionHeading[\s>]/)
+  assert.match(page==='quiz' ? quiz : await readFrontend('src/pages/' + page + '-page.tsx'), /<SectionHeading[\s>]/)
 }
 assert.match(styles, /--destructive: var\(--poster-deep-red\)/)
 assert.match(styles, /--record-markup-accent: var\(--seal\)/)
@@ -428,7 +428,7 @@ assert.doesNotMatch(quotes, /<Card id=|<CardContent className="pt-4">/, 'quote c
 assert.doesNotMatch(quiz, /preloadQuizImage|quizImagePreloadCache/, 'hidden quiz originals must not preload')
 assert.match(quiz, /<ImageViewer[\s\S]*initialUrl=\{resource\.src\}/, 'hidden quiz images must use the shared large viewer')
 assert.match(quiz, /text-foreground\/90/, 'quiz source text needs sufficient contrast')
-assert.match(quiz, /<ScrollArea key=\{current\.id\}/, 'quiz questions must scroll inside the card')
+assert.match(quiz, /<ScrollArea key=\{id\}/, 'quiz questions must scroll inside the card')
 assert.match(markup, /type: 'blank'; answer: string/, 'quiz blanks must be represented as entity-aware safe AST nodes')
 assert.match(markup, /node\.id === redaction\.id[\s\S]*visibleLabel === redaction\.normalizedLabel/, 'quiz redaction must match both entity identity and exact visible label')
 assert.doesNotMatch(markupContent, /\.split\(/, 'quiz prompts must not globally replace matching display text')
@@ -441,7 +441,7 @@ assert.match(
 )
 assert.match(
   quiz,
-  /quiz-answer-input[\s\S]*quiz-submit-button[\s\S]*<QuizAnswerFeedback/,
+  /<QuizAnswerFeedback[\s\S]*quiz-answer-input[\s\S]*quiz-submit-button/,
   'fill input, submit button, and persistent result region must respond together',
 )
 assert.match(

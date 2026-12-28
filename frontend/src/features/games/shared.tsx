@@ -1,10 +1,10 @@
-import { ArrowUpRight, CheckCircle2, ChevronDown, RotateCcw, XCircle } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { textLinkClassName } from '@/components/archive/interaction'
 import { MarkupContent } from '@/components/archive/markup-content'
-import { SectionHeading } from '@/components/archive/page-heading'
+import { AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { stripMarkup } from '@/lib/markup'
@@ -12,52 +12,13 @@ import { recordAnchorId, recordDisplayTitle, recordReadingHref } from '@/lib/rec
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
 import type { Person, RecordItem } from '@/types/domain'
 
-export function Board({
-  label,
-  score,
-  children,
-}: {
-  label: string
-  score: string
-  children: ReactNode
-}) {
-  return (
-    <Card className="min-w-0 gap-4 px-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/65 pb-3 font-semibold">
-        <SectionHeading>{label}</SectionHeading>
-        <span className="text-primary tabular-nums">{score}</span>
-      </div>
-      {children}
-    </Card>
-  )
-}
-
 export function Feedback({ correct, children }: { correct: boolean; children: ReactNode }) {
-  const Icon = correct ? CheckCircle2 : XCircle
+  const Icon = correct ? Check : X
   return (
-    <div
-      role="status"
-      className={`quiz-result-feedback rounded-md p-3 font-medium ${correct ? 'bg-(--quiz-success-surface)' : 'bg-(--quiz-error-surface)'}`}
-      data-state={correct ? 'correct' : 'wrong'}
-    >
-      <Icon className="size-5" aria-hidden="true" />
-      <span>{children}</span>
+    <div role="status" className="quiz-result-feedback" data-state={correct ? 'correct' : 'wrong'}>
+      <Icon className="quiz-result-icon size-5 shrink-0" aria-hidden="true" />
+      <AlertTitle>{children}</AlertTitle>
     </div>
-  )
-}
-
-export function NextRound({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      className="h-11"
-      onClick={() => {
-        onClick()
-        window.scrollTo({ top: 0, behavior: 'instant' })
-      }}
-    >
-      <RotateCcw />
-      再来一轮
-    </Button>
   )
 }
 
@@ -65,7 +26,7 @@ export function PersonLink({ person }: { person: Person }) {
   return (
     <Link
       to={`/person?id=${encodeURIComponent(person.id)}`}
-      className="app-text-link font-semibold"
+      className={`${textLinkClassName} font-semibold`}
     >
       {person.name}
     </Link>
@@ -97,7 +58,7 @@ export function Evidence({ record, expanded = false }: { record: RecordItem; exp
           {record.date || recordDisplayTitle(record)}
         </CollapsibleTrigger>
         <Link
-          className="app-text-link inline-flex min-h-10 items-center gap-1 text-sm"
+          className={`${textLinkClassName} inline-flex min-h-10 items-center gap-1 text-sm`}
           to={href}
           onClick={(event) => {
             if (isModifiedRecordClick(event)) return

@@ -35,6 +35,11 @@ for(let i=0;i<50;i++){
   path.forEach(({to,record},j)=>assert.ok(moves(graph,start,goal,path.slice(0,j)).get(record).includes(to)))
 }
 
+const single = buildGraph([ab],people,false)
+assert.deepEqual(connectionRound(single,()=>0,connectionRound(single)),[])
+const prior = connectionRound(graph,()=>0)
+const changed = connectionRound(graph,()=>0,prior)
+assert.notDeepEqual([prior[0].from,prior.at(-1).to].sort(),[changed[0].from,changed.at(-1).to].sort())
 const bridge = row('bridge',['a','b','e'])
 const fork = buildGraph([...records,bridge,row('ec',['e','c'])],people,false)
 const initial = connectionChoices(fork,'a','d',[],()=>0.99)

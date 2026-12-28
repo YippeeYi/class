@@ -39,11 +39,23 @@ export default defineConfig({
   },
   build: {
     assetsInlineLimit: 0,
-    // Coalesce the small icons shared by lazy game and archive routes.
+    // Keep shared question and picker code on lazy routes without pulling in their dependencies.
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: 'icons', test: /lucide-react\/dist\/esm\/icons\// }],
+          groups: [
+            { name: 'icons', test: /lucide-react\/dist\/esm\/icons\// },
+            {
+              name: 'questions',
+              test: /src\/(features\/(games|exam|quiz)\/|pages\/(quiz|exam|play)-page)/,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'pickers',
+              test: /@base-ui\/react\/(combobox|select|listbox)\//,
+              includeDependenciesRecursively: false,
+            },
+          ],
         },
       },
     },

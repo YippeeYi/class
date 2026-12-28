@@ -1,7 +1,7 @@
 import { ArrowRight, ClipboardPenLine, ListChecks, Route, ScanFace } from 'lucide-react'
 import { Link } from 'react-router'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
-import { PageHeading } from '@/components/archive/page-heading'
+import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { Card } from '@/components/ui/card'
 import { GAME_TITLES } from '@/lib/page-title'
 
@@ -22,7 +22,7 @@ export function GamesPage() {
             <Card className="h-full flex-row items-center gap-3 px-4 py-6 @min-[48rem]:py-8 @min-[56rem]:gap-4 @min-[56rem]:px-6">
               <Icon className="size-6 shrink-0 text-primary" aria-hidden="true" />
               <div className="grid min-w-0 gap-2">
-                <h2 className="text-section-title font-semibold">{GAME_TITLES[path]}</h2>
+                <SectionHeading>{GAME_TITLES[path]}</SectionHeading>
                 <p className="text-control text-muted-foreground">{description}</p>
               </div>
               <ArrowRight className="ml-auto size-4 shrink-0 text-primary" aria-hidden="true" />

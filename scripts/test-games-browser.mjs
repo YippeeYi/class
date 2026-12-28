@@ -139,8 +139,8 @@ try {
     if(!mobile){
       for(const option of [button('小丁'),event(5)]){
         const geometry=()=>option.evaluate(el=>{
-          const r=el.getBoundingClientRect()
-          return [r.x,r.y+scrollY,r.width,r.height,el.scrollHeight]
+          // Quiz buttons scale on the compositor while pressed. Measure layout independently.
+          return [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight,el.scrollHeight]
         })
         await option.scrollIntoViewIfNeeded()
         const originalBox=await geometry()
@@ -176,12 +176,12 @@ try {
     await click(button('给出答案'))
     await main.getByText('参考最短路径 · 3 步').waitFor()
     assert.equal(await main.getByRole('link',{name:'读原文'}).count(),3)
-    await click(button('再来一轮'))
+    await click(button('重新开始'))
     await step(4,'小丁')
     await click(button('给出答案'))
     await main.getByText('参考最短路径 · 3 步').waitFor()
     assert.equal(await main.getByRole('link',{name:'读原文'}).count(),3)
-    await click(button('再来一轮'))
+    await click(button('重新开始'))
     await step(5,'小己')
     await click(button('给出答案'))
     await main.getByText('已走路径与后续答案 · 5 步').waitFor()
@@ -191,7 +191,7 @@ try {
       ['小戊','小丁','小丙','小乙','小戊','小己','小庚','小辛','小甲','小乙'])
     assert.doesNotMatch(await main.innerText(),/抵达终点！/)
     await capture('answer')
-    await click(button('再来一轮'))
+    await click(button('重新开始'))
     await step(4,'小丁')
     await step(3,'小丙')
     await step(2,'小乙')
@@ -201,6 +201,15 @@ try {
     await click(button('2024-05-04').first())
     await main.locator('.record-markup').first().waitFor()
     await capture('path')
+    const prompt=main.locator('.quiz-question-prompt')
+    const previous=await prompt.textContent()
+    const top=await main.locator('.quiz-question-card').evaluate(n=>n.getBoundingClientRect().top)
+    await click(button('下一题'))
+    assert.notEqual(await prompt.textContent(),previous)
+    await click(button('换一题'))
+    assert.equal(await prompt.textContent(),previous)
+    assert.equal(await main.locator('.quiz-question-card').evaluate(n=>n.getBoundingClientRect().top),top)
+    assert.ok(await confirm.isDisabled())
     await back()
     await page.evaluate(()=>{Math.random=()=>0})
     deduction=true
@@ -236,7 +245,7 @@ try {
     await pick(total-1)
     await main.getByText(/猜测机会已用完/).waitFor()
     await capture('loss')
-    await click(button('再来一轮'))
+    await click(button('下一题'))
     await pick(2)
     await main.getByText(/猜中了/).waitFor()
     assert.ok(await main.locator('a[href*="person?id="]').count())
@@ -263,7 +272,7 @@ try {
     assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('受限事件')),false)
     await click(button('结束本局'))
     await main.getByText(/本局结束/).waitFor()
-    await click(button('再来一轮'))
+    await click(button('下一题'))
     await click(questions.first())
     full=false
     await page.evaluate(()=>window.dispatchEvent(new Event('online')))

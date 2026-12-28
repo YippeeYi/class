@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { MarkupContent } from '@/components/archive/markup-content'
-import { PageHeading } from '@/components/archive/page-heading'
+import { PageHeading, SectionHeading } from '@/components/archive/page-heading'
 import { Card } from '@/components/ui/card'
 import { useArchiveSnapshot, useReadingPosition } from '@/features/archive/archive-context'
 import { useAsyncData } from '@/hooks/use-async-data'
@@ -11,13 +11,13 @@ import { loadScopedCredits } from '@/services/data'
 function CreditSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="grid gap-2 border-b border-(--rule) py-5 last:border-0 @xl:grid-cols-[10rem_minmax(0,1fr)] @xl:gap-6 @xl:py-6">
-      <h2 className="text-xl font-extrabold leading-8 text-foreground">
+      <SectionHeading className="text-xl font-extrabold leading-8 text-foreground">
         <span
           aria-hidden="true"
           className="mr-2 inline-block size-3 -skew-x-12 bg-(--poster-accent)"
         />
         {title}
-      </h2>
+      </SectionHeading>
       <div className="grid min-w-0 gap-3">{children}</div>
     </section>
   )

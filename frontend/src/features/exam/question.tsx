@@ -1,8 +1,9 @@
+import { SectionHeading } from '@/components/archive/page-heading'
 import { PersonPicker } from '@/components/archive/person-picker'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useFilteredText } from '@/features/preferences/content-preferences'
+import { QuestionOption } from '@/features/quiz/workspace'
 import { type Answer, type Question, slots } from './model'
 
 function Text({ text }: { text: string }) {
@@ -24,9 +25,9 @@ export function ExamQuestion({
     const update = (i: number, v: string) => onChange?.(ids.map((x, j) => (i === j ? v : x)))
     return (
       <>
-        <h3 className="text-section-title font-semibold">
+        <SectionHeading className="quiz-question-prompt text-foreground">
           {name(q.start)} → {name(q.end)} · {q.steps} 步
-        </h3>
+        </SectionHeading>
         <p className="text-meta text-muted-foreground">
           逐步填写共同记录和中间人物。人物不可重复，所有连线有效得满分。
         </p>
@@ -131,7 +132,9 @@ export function ExamQuestion({
   if (q.type === 'guess')
     return (
       <>
-        <h3 className="font-semibold">根据往事，找出方框中的同一位同学。</h3>
+        <SectionHeading className="quiz-question-prompt text-foreground">
+          根据往事，找出方框中的同一位同学。
+        </SectionHeading>
         {q.clues.map((text) => (
           <p className="border-l-2 border-primary/40 pl-3" key={text}>
             <Text text={text} />
@@ -149,10 +152,10 @@ export function ExamQuestion({
     )
   return (
     <>
-      <h3 className="font-semibold">{q.prompt}</h3>
-      <p>
+      <SectionHeading className="quiz-question-prompt text-foreground">{q.prompt}</SectionHeading>
+      <blockquote className="quiz-question-source text-foreground/90">
         <Text text={q.body} />
-      </p>
+      </blockquote>
       {onChange &&
         (q.type === 'fill' ? (
           <Input
@@ -164,17 +167,16 @@ export function ExamQuestion({
             onChange={(e) => onChange(e.target.value)}
           />
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="quiz-options grid gap-2">
             {q.options.map((option, i) => (
-              <Button
+              <QuestionOption
                 key={option}
-                variant="outline"
                 aria-pressed={value === String(i)}
-                className="quiz-option h-auto min-h-11 justify-start px-3 py-2 text-left whitespace-normal"
                 onClick={() => onChange(String(i))}
               >
-                {String.fromCharCode(65 + i)}　<Text text={option} />
-              </Button>
+                <span className="quiz-option-label">{String.fromCharCode(65 + i)}</span>
+                <Text text={option} />
+              </QuestionOption>
             ))}
           </div>
         ))}
