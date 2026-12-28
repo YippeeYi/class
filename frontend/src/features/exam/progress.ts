@@ -1,5 +1,12 @@
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
-import { type Answer, examRequest, type LibraryPaper, type Paper, type Question } from './model'
+import {
+  type Answer,
+  type Catalog,
+  examRequest,
+  type LibraryPaper,
+  type Paper,
+  type Question,
+} from './model'
 
 type Progress = { index: number; answers: Answer[] }
 
@@ -34,7 +41,15 @@ async function prefix(token: string) {
   return `classRecord:exam:v1:${btoa(String.fromCharCode(...new Uint8Array(digest)))}:`
 }
 
-export type Entry = LibraryPaper & { answered: number }
+export type Entry = LibraryPaper & { answered: number; draft: boolean }
+
+export async function clearPaper(token: string, id: string) {
+  try {
+    localStorage.removeItem((await prefix(token)) + id)
+  } catch {
+    /* Server decisions survive unavailable storage. */
+  }
+}
 
 function receipt(key: string, paper: Pick<Paper, 'date'>) {
   try {
@@ -74,29 +89,36 @@ export async function savedPapers(token: string, clear: () => Promise<void>, sig
     }
   }
   const entries = new Map<string, Entry>()
-  const ids = [...drafts.keys()].filter((id) => !drafts.get(id)?.submitted)
+  const ids = [...drafts.keys()]
+  let catalog: Catalog
   // Stay below the existing RPC payload limit even after years of local drafts.
   do {
-    const { papers } = await examRequest<{ papers: LibraryPaper[] }>(
+    catalog = await examRequest<Catalog>(
       token,
       clear,
-      'library',
+      'catalog',
       null,
       { ids: ids.splice(0, 150) },
       signal,
     )
-    for (const paper of papers) {
+    for (const paper of catalog.papers) {
       const draft = drafts.get(paper.id)
       if (paper.submitted && !draft?.submitted && getStoredAccessToken() === token)
         receipt(prefixKey + paper.id, paper)
       entries.set(paper.id, {
         ...paper,
+        draft: !!draft && !paper.reviewed && !paper.submitted,
         answered: draft?.answered ?? 0,
         updatedAt: (!paper.submitted && draft?.updatedAt) || paper.updatedAt,
       })
     }
   } while (ids.length)
-  return [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  for (const id of drafts.keys())
+    if (!entries.has(id) || entries.get(id)?.reviewed) await clearPaper(token, id)
+  return {
+    ...catalog,
+    papers: [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+  }
 }
 
 // Called only after a fresh server read. Never store the paper, scoring data or session token.
@@ -117,7 +139,8 @@ export async function openProgress(token: string, paper: Paper, signal?: AbortSi
     key = (await prefix(token)) + paper.id
     if (signal?.aborted || getStoredAccessToken() !== token) throw Error()
     previous = localStorage.getItem(key)
-    if (paper.submitted) receipt(key, paper)
+    if (paper.review) localStorage.removeItem(key)
+    else if (paper.submitted) receipt(key, paper)
     else if (previous) {
       const { index, answers, submitted } = JSON.parse(previous)
       if (submitted) throw Error()

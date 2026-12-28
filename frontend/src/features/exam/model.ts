@@ -47,6 +47,7 @@ export type Paper = {
   submitted: boolean
   questions?: Question[]
   result?: Result
+  review?: Result['key']
   board?: { rank: number; nickname: string; score: number; mine: boolean }[]
 }
 
@@ -76,15 +77,18 @@ export function describe(q: Question, a: Answer) {
   return q.type === 'fill' ? String(a) : q.options[Number(a)] || '未答'
 }
 
-export type History = { days: { id: string; date: string; submitted: boolean }[] }
+export type Catalog = { today: string; releaseAt: string; papers: LibraryPaper[] }
 
 export type LibraryPaper = Pick<Paper, 'id' | 'date' | 'submitted' | 'releaseAt'> & {
   available: boolean
   updatedAt: string
   total?: number
   score?: number
+  reviewed: boolean
+  rank?: number | null
+  practice?: boolean
 }
-export async function examRequest<T extends History | Paper | { papers: LibraryPaper[] } = Paper>(
+export async function examRequest<T extends Catalog | Paper | { deleted: boolean } = Paper>(
   token: string,
   clear: () => Promise<void>,
   action: string,
@@ -103,6 +107,8 @@ export async function examRequest<T extends History | Paper | { papers: LibraryP
     await clear()
     throw Error('访问权限已变更。')
   }
+  if (error?.code === 'PT410') throw Error('挑战记录已删除。', { cause: error.code })
+  if (error?.code === 'PT423') throw Error('已查看答案，无法再作答。')
   if (error?.code === 'PT409') throw Error('考试时间已变更，请刷新试卷。')
   if (error?.code === 'PT429') throw Error('操作过于频繁，请稍后重试。')
   if (error?.code === 'P0002') throw Error('试卷暂不可用，请稍后重试。')

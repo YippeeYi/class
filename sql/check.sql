@@ -703,9 +703,10 @@ select 'annotations.private_and_moderated' as check_item,
   then 'PASS' else 'FAIL' end as result;
 
 select 'exams.private_and_server_graded' as check_item,
-  case when (select count(*)=3 and bool_and(relrowsecurity) from pg_class
-     where relnamespace='class_archive_internal'::regnamespace and relname in ('exam_bank','exam_papers','exam_attempts'))
+  case when (select count(*)=4 and bool_and(relrowsecurity) from pg_class
+     where relnamespace='class_archive_internal'::regnamespace and relname in ('exam_bank','exam_papers','exam_attempts','exam_locks'))
     and position('action=''library''' in pg_get_functiondef('public.class_exam(text,uuid,jsonb)'::regprocedure))>0
+    and position('action=''reveal''' in pg_get_functiondef('public.class_exam'::regproc))>0
     and has_function_privilege('service_role','public.manage_exam_bank(jsonb)','execute')
     and not exists (select from unnest(array['anon','authenticated']) reader
       where has_schema_privilege(reader,'class_archive_internal','usage')
@@ -713,6 +714,7 @@ select 'exams.private_and_server_graded' as check_item,
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v1(jsonb,jsonb)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v2(jsonb,jsonb)','execute')
         or not has_function_privilege(reader,'public.class_exam(text,uuid,jsonb)','execute')
+        or has_table_privilege(reader,'class_archive_internal.exam_locks','select,insert,update,delete')
         or has_table_privilege(reader,'class_archive_internal.exam_papers','select,insert,update,delete')
         or has_table_privilege(reader,'class_archive_internal.exam_attempts','select,insert,update,delete')
         or has_table_privilege(reader,'class_archive_internal.exam_bank','select,insert,update,delete'))

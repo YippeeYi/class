@@ -16,10 +16,12 @@ function Text({ text }: { text: string }) {
 
 export function ExamQuestion({
   q,
+  answer,
   value,
   onChange,
 }: {
   q: Question
+  answer?: Answer
   value: Answer
   onChange?: (a: Answer) => void
 }) {
@@ -143,8 +145,8 @@ export function ExamQuestion({
       <blockquote className="quiz-question-source text-foreground/90">
         <Text text={q.body} />
       </blockquote>
-      {onChange &&
-        (q.type === 'fill' ? (
+      {q.type === 'fill' ? (
+        onChange && (
           <Input
             aria-label="填写答案"
             autoComplete="off"
@@ -153,20 +155,31 @@ export function ExamQuestion({
             value={String(value ?? '')}
             onChange={(e) => onChange(e.target.value)}
           />
-        ) : (
-          <div className="quiz-options grid gap-2">
-            {q.options.map((option, i) => (
-              <QuestionOption
-                key={option}
-                aria-pressed={value === String(i)}
-                onClick={() => onChange(String(i))}
-              >
-                <span className="quiz-option-label">{String.fromCharCode(65 + i)}</span>
-                <Text text={option} />
-              </QuestionOption>
-            ))}
-          </div>
-        ))}
+        )
+      ) : (
+        <div className="quiz-options grid gap-2">
+          {q.options.map((option, i) => (
+            <QuestionOption
+              key={option}
+              aria-pressed={value === String(i)}
+              disabled={!onChange}
+              className={
+                !onChange
+                  ? answer === String(i)
+                    ? 'is-correct'
+                    : value === String(i)
+                      ? 'is-wrong'
+                      : undefined
+                  : undefined
+              }
+              onClick={() => onChange?.(String(i))}
+            >
+              <span className="quiz-option-label">{String.fromCharCode(65 + i)}</span>
+              <Text text={option} />
+            </QuestionOption>
+          ))}
+        </div>
+      )}
     </>
   )
 }

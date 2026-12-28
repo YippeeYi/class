@@ -56,7 +56,7 @@ export async function examFixture(){
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
- const {db,normal,admin,scalar,call,closeDay,bank,source,install,rpc}=await examFixture()
+ const {db,normal,admin,main,scalar,call,closeDay,bank,source,install,rpc}=await examFixture()
  try{
   // The preview mixes a ring of nearly identical students with richer event profiles.
   const pool=archiveFacts(source.records,source.people)
@@ -68,7 +68,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.equal(audit.at(-1).rows[0].result,'PASS')
   for(const token of ['', '0'.repeat(64)])await assert.rejects(call(token,'today'))
   await assert.rejects(rpc(admin,'manage_exam_bank',{bank:null}))
-  for(const table of ['exam_bank','exam_papers','exam_attempts']){
+  for(const table of ['exam_bank','exam_papers','exam_attempts','exam_locks']){
     assert.equal(await scalar("has_table_privilege('anon','class_archive_internal."+table+"','select,insert,update,delete')"),false)
   }
   const library=async(token,ids=[])=> (await call(token,'library',null,{ids})).papers
@@ -81,6 +81,12 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.doesNotMatch(JSON.stringify(paper),/"(solution|answer|key|marks|score|seed|members|board|sources)"|第39场|第40场|遮蔽样例/)
   const id=paper.id
   assert.deepEqual(await library(normal),[])
+  const catalog=async token=>(await call(token,'catalog')).papers
+  const today=(await catalog(normal))[0]
+  assert.equal(today.id,id)
+  assert(!today.submitted && !today.reviewed)
+  await assert.rejects(call(normal,'reveal',id))
+  await assert.rejects(call(normal,'forget',id))
   const [opened]=await library(normal,[id,id])
   assert(opened.available&&!opened.submitted&&opened.total===16)
   const items=await scalar('(select items from class_archive_internal.exam_papers where id=$1)',[id])
@@ -135,6 +141,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.equal(pending.length,1)
   assert(pending[0].submitted && pending[0].releaseAt)
   assert.doesNotMatch(JSON.stringify(pending),/score|marks|answer|nickname|source|question|key|rank|board/i)
+  assert.doesNotMatch(JSON.stringify(await catalog(normal)),/score|rank|marks|nickname|board|sources|answer/i)
+  await assert.rejects(call(normal,'reveal',id))
   assert.deepEqual(saved,await send(admin,answers,'同名'))
   assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),2)
   await db.exec("insert into invite_codes(code_hash,access_level) values (hash_invite_secret('FIXTURE-LATE'),'normal')")
@@ -143,6 +151,18 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   await closeDay()
   const released=await call(normal,'read',id)
   assert.equal(released.result.score,100)
+  assert.equal((await catalog(normal))[0].rank,1)
+  assert.equal((await catalog(admin))[0].rank,1)
+  await assert.rejects(call(normal,'forget',id))
+  const review=await call(main,'reveal',id)
+  assert.deepEqual(review.review,released.result.key)
+  assert.equal(review.submitted,false)
+  assert(!review.result)
+  assert.deepEqual(await call(main,'read',id),review)
+  assert.deepEqual(await call(main,'reveal',id),review)
+  for(const a of ['practice','submit'])await assert.rejects(call(main,a,id,{answers}),e=>e.code==='PT423')
+  assert((await catalog(main))[0].reviewed)
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),2)
   assert.equal((await library(normal))[0].score,100)
   assert.deepEqual(await library(late),[])
   assert.equal(released.result.key.length,16)
@@ -153,6 +173,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   await assert.rejects(call(late,'submit',id,{answers}))
   const practice=await call(late,'practice',id,{answers})
   assert(practice.result.practice && practice.board.length===2)
+  assert.equal((await catalog(late)).find(x=>x.id===id).rank,null)
   const request=randomUUID()
   await assert.rejects(call('','read',id))
   await assert.rejects(call('','challenge',null,{request}))
@@ -161,20 +182,35 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.deepEqual(await call(admin,'read',challenge.id),challenge)
   assert.equal((await library(normal)).find(p=>p.id===challenge.id).submitted,false)
   assert(!(await library(admin)).some(p=>p.id===challenge.id))
+  await assert.rejects(call(normal,'forget',challenge.id))
+  await assert.rejects(call(normal,'reveal',challenge.id))
   const host=await call(normal,'submit',challenge.id,{answers:answers.map(()=>null)})
   assert.equal(host.result.score,0)
   assert(!host.board)
   assert(!(await call(admin,'read',challenge.id)).result)
+  await assert.rejects(call(admin,'forget',challenge.id))
   const friend=await call(admin,'submit',challenge.id,{answers:answers.map(()=>null)})
   assert.equal(friend.result.hostScore,0)
   assert.equal((await library(admin)).find(p=>p.id===challenge.id).score,0)
   assert.equal((await library(normal,[id,challenge.id])).length,2)
+  await assert.rejects(call(admin,'forget',challenge.id,{session_id:randomUUID()}))
+  for(let i=0;i<2;i++)assert.deepEqual(await call(normal,'forget',challenge.id),{deleted:true})
+  for(const key of ['read','submit','practice','reveal'])await assert.rejects(call(normal,key,challenge.id,{answers}),e=>e.code==='PT410')
+  await assert.rejects(call(normal,'challenge',null,{request}),e=>e.code==='PT410')
+  assert(!(await library(normal,[challenge.id])).some(p=>p.id===challenge.id))
+  assert(!(await catalog(normal)).some(p=>p.id===challenge.id))
+  const retained=await call(admin,'read',challenge.id)
+  assert.equal(retained.result.hostScore,null)
+  assert.deepEqual(retained.result.answers,friend.result.answers)
+  assert.deepEqual((await call(main,'read',challenge.id)).questions,challenge.questions)
   for(let i=0;i<5;i++)await call(normal,'challenge',null,{request:randomUUID()})
   await assert.rejects(call(normal,'challenge',null,{request:randomUUID()}),e=>e.code==='PT429')
   await db.query('update class_records set hidden=true where archive_id=$1',[items[0].sources[0]])
   await assert.rejects(call(admin,'read',id))
   const withdrawn=(await library(admin)).find(p=>p.id===id)
   assert(!withdrawn.available && !('score' in withdrawn) && !('total' in withdrawn))
+  await assert.rejects(call(main,'read',id))
+  await db.query('update class_records set hidden=false where archive_id=$1',[items[0].sources[0]])
   // An outstanding legacy challenge and a graded v1 daily stay readable with their own keys.
   const legacy=randomUUID()
   const oldItem={question:{type:'guess',points:10,clues:['旧卷合成线索'],people:pair.question.people},answer:a,sources:pair.sources}
@@ -188,9 +224,12 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   await assert.rejects(call(normal,'read',challenge.id))
   await assert.rejects(call(normal,'history'))
   await assert.rejects(library(normal))
+  for(const action of ['reveal','catalog','forget'])await assert.rejects(call(normal,action,challenge.id),e=>e.code==='42501')
+  await db.exec(await readFile('supabase/rollbacks/20261228163542_exam_review.down.sql','utf8'))
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_locks)'),2)
   await db.exec(await readFile('supabase/rollbacks/20261228022933_exam_pairing.down.sql','utf8'))
   assert.equal(await scalar("has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),false)
-  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),6)
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),5)
   console.log('Exams passed: permissions, frozen daily, alternative paths, duplicate submissions, delayed release, ties, practice, challenges, limits and rollback.')
  }finally{await db.close()}
 }

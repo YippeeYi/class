@@ -38,7 +38,9 @@ try{
   const pairing=await sqlFile('supabase/migrations/'+v2+'.sql')
   const library='20261228115249_exam_library'
   const indexSql=await sqlFile('supabase/migrations/'+library+'.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql)
+  const review='20261228163542_exam_review'
+  const upgrade=await sqlFile('supabase/migrations/'+review+'.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -87,6 +89,11 @@ try{
   const list=callers[0]+"'library');commit;"
   assert.equal(JSON.parse(query(list)).papers[0].score,undefined)
   assert.equal(query(checksum),expected)
+  dump('before_review')
+  restore('before_review')
+  assert.equal(query(checksum,'before_review'),expected)
+  query('begin;'+upgrade+'commit;')
+  assert.equal(query(checksum),expected)
   dump('after_exam')
   restore('after_exam')
   assert.equal(query(checksum,'after_exam'),expected)
@@ -95,13 +102,28 @@ try{
   query('update class_archive_internal.exam_papers set exam_day=exam_day-1','after_exam')
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).result.score,100)
   assert.equal(JSON.parse(query(list,'after_exam')).papers[0].score,100)
+  // Each candidate action must serialize on the same session, even on different connections.
+  const reveal=callers[1]+"'reveal','"+id+"');commit;"
+  const practice=callers[1]+"'practice','"+id+"',jsonb_build_object('answers',"+quote(answers)+"::jsonb));commit;"
+  const racers=await Promise.allSettled([reveal,practice].map(sql=>{
+    const child=asyncRun('psql',[...psql,'-d','after_exam'],{env})
+    child.child.stdin.end(sql)
+    return child
+  }))
+  assert.equal(racers.filter(r=>r.status==='fulfilled').length,1)
+  assert.match(racers.find(r=>r.status==='rejected').reason.stderr,/Read only|Review unavailable/)
+  const outcome=JSON.parse(query(callers[1]+"'read','"+id+"');commit;",'after_exam'))
+  assert.notEqual(Boolean(outcome.review),Boolean(outcome.result))
+  assert.equal(query('select (select count(*) from class_archive_internal.exam_attempts)+(select count(*) from class_archive_internal.exam_locks)','after_exam'),'2')
+  query(await sqlFile('supabase/rollbacks/'+review+'.down.sql'),'after_exam')
+  assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')",'after_exam'),'f')
   query(await sqlFile('supabase/rollbacks/'+library+'.down.sql'))
   assert.equal(query(checksum),expected)
   assert.equal(query("select pg_get_functiondef('public.class_exam'::regproc)"),query("select pg_get_functiondef('public.class_exam'::regproc)",'before_library'))
   query(await sqlFile('supabase/rollbacks/'+v2+'.down.sql'))
   assert.equal(query(checksum),expected)
   assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),'f')
-  console.log('PostgreSQL synthetic migration passed: pre/post dumps restored, archive and attempt snapshots verified, 8 concurrent daily reads, 8 submissions, one result, protective rollback.')
+  console.log('PostgreSQL synthetic migration passed: pre/post dumps restored, archive and attempt snapshots verified, 8 concurrent daily reads, 8 submissions, review vs practice race, one result, protective rollback.')
 }finally{
   if(up)run('pg_ctl',['-D',dir+'/db','-m','fast','-w','stop'])
   await rm(dir,{recursive:true,force:true})

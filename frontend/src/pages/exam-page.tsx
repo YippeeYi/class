@@ -1,10 +1,19 @@
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardPenLine, Users } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  ClipboardPenLine,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
 import { textLinkClassName } from '@/components/archive/interaction'
 import { SectionHeading } from '@/components/archive/page-heading'
+import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,19 +29,26 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { Tabs } from '@/components/ui/tabs'
 import { useAuth } from '@/features/auth/auth-context'
 import {
   type Answer,
   complete,
   describe,
   examRequest,
-  type History,
   type Paper,
   titles,
 } from '@/features/exam/model'
-import { type Entry, openProgress, type ProgressStore, savedPapers } from '@/features/exam/progress'
+import {
+  clearPaper,
+  type Entry,
+  openProgress,
+  type ProgressStore,
+  savedPapers,
+} from '@/features/exam/progress'
 import { ExamQuestion } from '@/features/exam/question'
 import { Invitation, Score, ShareSlip } from '@/features/exam/score'
+import { useFilteredText } from '@/features/preferences/content-preferences'
 import {
   QuestionCard,
   QuestionFooter,
@@ -41,11 +57,30 @@ import {
   useQuestionEnter,
   useQuestionPosition,
 } from '@/features/quiz/workspace'
+import { useAsyncData } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
+import { stripMarkup } from '@/lib/markup'
 import { recordHref } from '@/lib/record-identity'
+import { loadRecords } from '@/services/data'
 
 function revealNumber(node: HTMLElement | null) {
   node?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+// Older papers freeze the key but have no separate explanation field.
+function SourceComparison({ source }: { source: string }) {
+  const { data } = useAsyncData(() => loadRecords())
+  const row = data?.find((r) => r.archiveId === source && !r.hidden && r.chapter === 'main')
+  const body = useFilteredText(row ? stripMarkup(row.content) : '')
+  if (!row) return null
+  return (
+    <div className="grid gap-1">
+      <strong className="text-control">
+        原文对照　{row.date}　{row.author}
+      </strong>
+      <p className="font-book text-data whitespace-pre-wrap">{body}</p>
+    </div>
+  )
 }
 
 function ExamSheet({
@@ -77,10 +112,11 @@ function ExamSheet({
   const [error, setError] = useState('')
   const lock = useRef(false)
   const result = paper.result
+  const readonly = !!result || !!paper.review
   const question = questions[index]
   const count = questions.filter((q, i) => complete(q, answers[i])).length
   const submit = async () => {
-    if (invalid || lock.current || paper.submitted) return
+    if (invalid || lock.current || paper.submitted || readonly) return
     lock.current = true
     setError('')
     setSending(true)
@@ -109,7 +145,7 @@ function ExamSheet({
   }
   const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition()
   const jump = (i: number) => {
-    if (!paper.submitted) setStatus(store.save({ answers, index: i }))
+    if (!paper.submitted && !readonly) setStatus(store.save({ answers, index: i }))
     captureQuestionPosition()
     setIndex(i)
   }
@@ -130,7 +166,7 @@ function ExamSheet({
       </Card>
     )
   if (!question) return null
-  const key = result?.key[index]
+  const key = (result?.key ?? paper.review)?.[index]
   const feedback = result ? (result.marks[index] === question.points ? 'correct' : 'wrong') : null
   return (
     <QuestionWorkspace>
@@ -185,7 +221,7 @@ function ExamSheet({
                 下一题
                 <ArrowRight className="hidden sm:block" />
               </Button>
-              {!result && (
+              {!readonly && (
                 <Button
                   className="ml-auto min-h-10 px-2"
                   onClick={() => {
@@ -201,25 +237,52 @@ function ExamSheet({
         }
       >
         <div className="grid min-w-0 gap-4">
-          <p className="text-meta text-muted-foreground">
-            {result ? '逐题批改' : `已答 ${count} / ${questions.length}`}{' '}
-            {!result && <span role="status">{status || '作答进度仅保存在本机。'}</span>}
-          </p>
-          {paper.closed && (!result || result.practice) && (
+          {paper.review ? (
+            <p className="text-primary">已查看答案 · 只读</p>
+          ) : (
+            !result && (
+              <p className="text-meta text-muted-foreground">
+                已答 {count} / {questions.length}　
+                <span role="status">{status || '作答进度仅保存在本机。'}</span>
+              </p>
+            )
+          )}
+          {paper.closed && !paper.review && (!result || result.practice) && (
             <p className="text-primary">往期练习，不计入排行榜。</p>
           )}
+          {result && index === 0 && <Score paper={paper} result={result} />}
           <ExamQuestion
             key={index}
             q={question}
-            value={answers[index] ?? null}
-            onChange={result ? undefined : edit}
+            value={(result?.answers ?? answers)[index] ?? null}
+            answer={key?.answer}
+            onChange={readonly ? undefined : edit}
           />
-          {key && result && (
+          {key && (
             <div className="grid gap-2 border-t pt-4">
-              <p>你的答案　{describe(question, result.answers[index] ?? null)}</p>
+              {result && <p>你的答案　{describe(question, result.answers[index] ?? null)}</p>}
               <p className="font-semibold text-primary">
                 参考答案　{describe(question, key.answer)}
               </p>
+              {key.sources[0] && question.type !== 'links' && question.type !== 'pair' && (
+                <SourceComparison source={key.sources[0]} />
+              )}
+              {question.type === 'links' &&
+                Array.isArray(key.answer) &&
+                key.answer.map((v, i) =>
+                  i % 2 ? null : (
+                    <p className="text-control" key={JSON.stringify([i, v])}>
+                      第 {i / 2 + 1} 步 · 第 {Number(v) + 1} 则　{question.records[Number(v)]?.date}
+                    </p>
+                  ),
+                )}
+              {question.type === 'pair' &&
+                question.clues.map((clues, i) => (
+                  <p key={clues.join()} className="text-control">
+                    {question.people.find((p) => p.id === key.answer?.[i])?.name} ·{' '}
+                    {clues.join('，')}
+                  </p>
+                ))}
               <div className="flex flex-wrap gap-3">
                 {key.sources.map((id, i) => (
                   <Link key={id} className={textLinkClassName} to={recordHref({ archiveId: id })}>
@@ -230,31 +293,8 @@ function ExamSheet({
             </div>
           )}
           {!paper.date && !result && <Invitation id={paper.id} />}
-          {result && <Score paper={paper} result={result} />}
-          {paper.board && (
-            <section>
-              <SectionHeading>每日排行榜</SectionHeading>
-              {paper.board.length === 0 ? (
-                <p>当日暂无人参加排名。</p>
-              ) : (
-                <ol className="max-h-60 divide-y overflow-y-auto">
-                  {paper.board.map((entry, i) => (
-                    <li
-                      key={JSON.stringify([entry.rank, entry.nickname, i])}
-                      className="flex items-center gap-3 py-2 tabular-nums"
-                    >
-                      <span className="min-w-8 text-primary">{entry.rank}</span>
-                      <span>
-                        {entry.nickname}
-                        {entry.mine ? '（我）' : ''}
-                      </span>
-                      <strong className="ml-auto shrink-0">{entry.score} 分</strong>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </section>
-          )}
+
+          {paper.board && <Leaderboard board={paper.board} />}
         </div>
       </QuestionCard>
       <AlertDialog
@@ -325,148 +365,177 @@ function ExamSheet({
   )
 }
 
-function PaperList({
-  entries,
-  submitted,
-  open,
-}: {
-  entries: Entry[]
-  submitted: boolean
-  open: (id: string) => void
-}) {
-  const rows = entries.filter((entry) => entry.submitted === submitted)
-  const title = submitted ? '已完成' : '未完成'
+function Leaderboard({ board }: { board: NonNullable<Paper['board']> }) {
   return (
-    <section aria-label={title}>
-      <SectionHeading>{title}</SectionHeading>
-      {!rows.length && <p className="mt-2 text-control text-muted-foreground">暂无{title}试卷。</p>}
-      <ul className="mt-2 divide-y border-y empty:hidden">
-        {rows.map((paper) => {
-          const released = paper.score !== undefined
-          return (
-            <li key={paper.id} className="flex flex-wrap items-center gap-3 py-3">
-              <div className="mr-auto grid gap-1">
-                <strong className="text-data tabular-nums">
-                  {paper.date || `好友挑战 · ${paper.id.slice(0, 8)}`}
-                </strong>
-                <span className="text-meta text-muted-foreground">
-                  {!paper.available
-                    ? '试卷暂不可用'
-                    : submitted
-                      ? released
-                        ? `${paper.score} 分`
-                        : '已交卷，待公布'
-                      : `已答 ${paper.answered} / ${paper.total} · 更新于 ${new Date(paper.updatedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}`}
-                </span>
-              </div>
-              {paper.available && (!submitted || released) && (
-                <div className="flex flex-wrap gap-2">
-                  <Button className="min-h-10" variant="outline" onClick={() => open(paper.id)}>
-                    {submitted ? '查看答卷' : '继续作答'}
-                  </Button>
-                  {released && <ShareSlip paper={paper} />}
-                </div>
-              )}
+    <section className="grid basis-full gap-2">
+      <SectionHeading>每日排行榜</SectionHeading>
+      {board.length === 0 ? (
+        <p>当日暂无人参加排名。</p>
+      ) : (
+        <ol className="max-h-60 divide-y overflow-y-auto">
+          {board.map((entry, i) => (
+            <li
+              key={JSON.stringify([entry.rank, entry.nickname, i])}
+              className="flex items-center gap-3 py-2 tabular-nums"
+            >
+              <span className="min-w-8 text-primary">{entry.rank}</span>
+              <span>
+                {entry.nickname}
+                {entry.mine ? '（我）' : ''}
+              </span>
+              <strong className="ml-auto shrink-0">{entry.score} 分</strong>
             </li>
-          )
-        })}
-      </ul>
+          ))}
+        </ol>
+      )}
     </section>
   )
 }
 
+const tabs = [
+  { value: 'daily', label: '每日试卷', icon: CalendarDays },
+  { value: 'challenge', label: '好友挑战', icon: Users },
+]
+type Library = Awaited<ReturnType<typeof savedPapers>>
+
 function Exam({ id }: { id: string | null }) {
   const { token, clearAccess } = useAuth()
-  const [, navigate] = useSearchParams()
+  const [params, navigate] = useSearchParams()
   const [attempt, setAttempt] = useState<{ paper: Paper; store: ProgressStore }>()
-  const [entries, setEntries] = useState<Entry[]>()
-  const [history, setHistory] = useState<History>()
+  const [catalog, setCatalog] = useState<Library>()
+  const [ranking, setRanking] = useState<Paper>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState('')
+  const [confirm, setConfirm] = useState<Entry>()
   const busy = !!loading
   const request = useRef('')
   const [retry, setRetry] = useState(0)
   const paper = attempt?.paper
+  const daily = params.get('tab') !== 'challenge'
+  const open = (paper: string) => navigate({ paper })
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly starts another read.
   useEffect(() => {
     const controller = new AbortController()
-    setError('')
-    if (!id) {
-      savedPapers(token, clearAccess, controller.signal)
-        .then((rows) => {
-          if (!controller.signal.aborted) setEntries(rows)
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) {
-            setEntries(undefined)
-            setError(e.message)
-          }
-        })
-      return () => controller.abort()
+    const { signal } = controller
+    async function load() {
+      try {
+        if (!id) {
+          const value = await savedPapers(token, clearAccess, signal)
+          if (!signal.aborted) setCatalog(value)
+        } else {
+          const next = await examRequest(token, clearAccess, 'read', id, {}, signal)
+          const store = await openProgress(token, next, signal)
+          if (!signal.aborted)
+            setAttempt((previous) =>
+              previous?.paper.submitted && !next.submitted
+                ? previous
+                : {
+                    paper: next,
+                    store: previous && !next.submitted && !next.review ? previous.store : store,
+                  },
+            )
+        }
+        if (!signal.aborted) setError('')
+      } catch (e) {
+        if (signal.aborted) return
+        if (id && e instanceof Error && e.cause === 'PT410') await clearPaper(token, id)
+        setError((e as Error).message)
+        setCatalog(undefined)
+        setAttempt(undefined)
+      }
     }
-    examRequest(token, clearAccess, 'read', id, {}, controller.signal)
-      .then(async (next) => {
-        const store = await openProgress(token, next, controller.signal)
-        if (!controller.signal.aborted)
-          setAttempt((previous) =>
-            previous?.paper.submitted && !next.submitted
-              ? previous
-              : { paper: next, store: previous && !next.submitted ? previous.store : store },
-          )
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message)
-      })
+    void load()
     return () => controller.abort()
   }, [token, clearAccess, id, retry])
-  const releaseAt = paper?.closed
-    ? null
-    : (paper?.releaseAt ?? entries?.find((entry) => entry.releaseAt)?.releaseAt)
+  const releaseAt = paper?.closed ? null : (paper?.releaseAt ?? catalog?.releaseAt)
   useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') setRetry((v) => v + 1)
+    const refresh = () => setRetry((v) => v + 1)
+    const visible = () => {
+      if (document.visibilityState === 'visible') refresh()
     }
-    document.addEventListener('visibilitychange', refresh)
-    // The timer only requests a new server decision, including for an open receipt.
+    const changed = (e: StorageEvent) => {
+      if (e.key?.startsWith('classRecord:exam:v1:') && (!id || e.key.endsWith(id))) {
+        if (e.newValue && !e.newValue.includes('"submitted"')) return
+        if (!e.newValue) setAttempt(undefined)
+        refresh()
+      }
+    }
+    window.addEventListener('storage', changed)
+    document.addEventListener('visibilitychange', visible)
     const timer = releaseAt
-      ? window.setTimeout(refresh, Math.max(15000, Date.parse(releaseAt) - Date.now() + 250))
+      ? window.setTimeout(visible, Math.max(15000, Date.parse(releaseAt) - Date.now() + 250))
       : undefined
     return () => {
       clearTimeout(timer)
-      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('storage', changed)
+      document.removeEventListener('visibilitychange', visible)
     }
-  }, [releaseAt])
-  const begin = async (action: 'today' | 'challenge' | 'history') => {
+  }, [releaseAt, id])
+  const act = async (
+    action: 'today' | 'challenge' | 'reveal' | 'forget' | 'board',
+    entry?: Entry,
+  ) => {
     if (busy) return
     setLoading(action)
     setError('')
     try {
-      if (action === 'history') {
-        setHistory(await examRequest<History>(token, clearAccess, 'history'))
+      if (action === 'forget' && entry) {
+        await examRequest<{ deleted: boolean }>(token, clearAccess, action, entry.id)
+        await clearPaper(token, entry.id)
+        setCatalog(
+          (prev) => prev && { ...prev, papers: prev.papers.filter((p) => p.id !== entry.id) },
+        )
+        setConfirm(undefined)
+        return
+      }
+      if (action === 'board' && ranking?.id === entry?.id) {
+        setRanking(undefined)
         return
       }
       if (action === 'challenge' && !request.current) request.current = crypto.randomUUID()
       const next = await examRequest(
         token,
         clearAccess,
-        action,
-        null,
+        action === 'board' ? 'read' : action,
+        entry?.id ?? null,
         action === 'challenge' ? { request: request.current } : {},
       )
+      if (action === 'board') {
+        setRanking(next)
+        return
+      }
       await openProgress(token, next)
-      navigate({ paper: next.id })
+      open(next.id)
     } catch (e) {
       setError((e as Error).message)
     } finally {
       setLoading('')
     }
   }
+  const today = catalog?.papers.find((p) => p.date === catalog.today)
+  const groups = daily
+    ? [
+        {
+          title: '往期试卷',
+          rows: catalog?.papers
+            .filter((p) => p.date && p.date < catalog.today)
+            .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')),
+        },
+      ]
+    : [false, true].map((done) => ({
+        title: done ? '已完成' : '未完成',
+        rows: catalog?.papers.filter((p) => !p.date && p.submitted === done),
+      }))
   return (
     <QuestionPage
       title="考试"
       actions={
         id && (
-          <Button variant="ghost" className="min-h-10" onClick={() => navigate({})}>
+          <Button
+            variant="ghost"
+            className="min-h-10"
+            onClick={() => navigate(paper?.date ? {} : { tab: 'challenge' })}
+          >
             <ArrowLeft />
             考试首页
           </Button>
@@ -474,78 +543,167 @@ function Exam({ id }: { id: string | null }) {
       }
     >
       {!id && (
-        <div className="grid gap-6 p-1 wrap-anywhere">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Card className="gap-3 p-4">
-              <SectionHeading>每日试卷</SectionHeading>
-              <p className="flex-1 text-data">
-                满分 100 分，建议用时 15～20 分钟。每日北京时间 00:00 换卷并公布上一日成绩。
-              </p>
-              <Button
-                className="min-h-11"
-                disabled={busy}
-                aria-busy={loading === 'today'}
-                onClick={() => begin('today')}
-              >
-                {loading === 'today' ? <Spinner /> : <ClipboardPenLine />}
-                进入每日试卷
-              </Button>
-            </Card>
-            <Card className="gap-3 p-4">
-              <SectionHeading>好友挑战</SectionHeading>
-              <p className="flex-1 text-data">
-                随机生成一份新卷，分享链接即可同卷作答。交卷即公布成绩，不参加每日排名。
-              </p>
-              <Button
-                className="min-h-11"
-                variant="outline"
-                disabled={busy}
-                aria-busy={loading === 'challenge'}
-                onClick={() => begin('challenge')}
-              >
-                {loading === 'challenge' ? <Spinner /> : <Users />}
-                发起好友挑战
-              </Button>
-            </Card>
-          </div>
-          {entries
-            ? [false, true].map((submitted) => (
-                <PaperList
-                  key={String(submitted)}
-                  entries={entries}
-                  submitted={submitted}
-                  open={(paper) => navigate({ paper })}
-                />
-              ))
-            : !error && <PageSkeleton rows={2} />}
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={busy}
-            aria-busy={loading === 'history'}
-            onClick={() => begin('history')}
+        <div className="grid gap-5 p-1 wrap-anywhere">
+          <Tabs
+            value={daily ? 'daily' : 'challenge'}
+            onValueChange={(value) => {
+              setError('')
+              setRanking(undefined)
+              navigate(value === 'daily' ? {} : { tab: 'challenge' }, { replace: true })
+            }}
           >
-            {loading === 'history' ? <Spinner /> : <CalendarDays />}往期试卷与排行榜
-          </Button>
-          {history && (
-            <Card className="max-h-96 gap-1 overflow-auto p-3">
-              {!history.days.length && <p className="p-2 text-meta">暂无已公布的每日试卷。</p>}
-              {history.days.map((day) => (
-                <Button
-                  variant="ghost"
-                  key={day.id}
-                  className="min-h-11 justify-between"
-                  onClick={() => navigate({ paper: day.id })}
-                >
-                  {day.date}
-                  <span>{day.submitted ? '成绩' : '练习'} · 排行榜</span>
-                </Button>
+            <SegmentedTabsList
+              items={tabs}
+              ariaLabel="试卷类型"
+              value={daily ? 'daily' : 'challenge'}
+              className="w-full sm:w-fit"
+              triggerClassName="min-h-10 px-5"
+            />
+          </Tabs>
+          {catalog ? (
+            <>
+              <ContentFrame
+                region="tools"
+                className="flex flex-row flex-wrap items-center gap-3 p-4"
+              >
+                <div className="mr-auto grid gap-1">
+                  {daily && (
+                    <SectionHeading>
+                      {catalog.today +
+                        ' · ' +
+                        (!today?.available && today
+                          ? '暂不可用'
+                          : today?.submitted
+                            ? '已交卷，待公布'
+                            : today?.draft
+                              ? '作答中'
+                              : '未作答')}
+                    </SectionHeading>
+                  )}
+                  <p className="text-meta text-muted-foreground">
+                    {daily
+                      ? '满分 100 分 · 北京时间 00:00 换卷并公布前一天的成绩。'
+                      : '分享链接即可同卷作答，交卷即公布成绩，不参加排名。'}
+                  </p>
+                </div>
+                {(!daily || !today || (today.available && !today.submitted)) && (
+                  <Button
+                    className="min-h-11"
+                    disabled={busy}
+                    onClick={() => act(daily ? 'today' : 'challenge')}
+                  >
+                    {(loading === 'today' || loading === 'challenge') && <Spinner />}
+                    {daily ? (today?.draft ? '继续作答' : '开始作答') : '发起挑战'}
+                  </Button>
+                )}
+              </ContentFrame>
+              {groups.map(({ title, rows }) => (
+                <section key={title} aria-label={title}>
+                  <SectionHeading>{title}</SectionHeading>
+                  {!rows?.length ? (
+                    <p className="mt-2 text-meta text-muted-foreground">
+                      {daily ? '暂无往期试卷。' : '暂无挑战。'}
+                    </p>
+                  ) : (
+                    <ul className="mt-2 divide-y border-y">
+                      {rows.map((p) => (
+                        <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
+                          <div className="mr-auto grid gap-1">
+                            <strong className="text-data tabular-nums">
+                              {p.date || `好友挑战 · ${p.id.slice(0, 8)}`}
+                            </strong>
+                            <span className="text-meta text-muted-foreground">
+                              {!p.available
+                                ? '试卷暂不可用'
+                                : p.reviewed
+                                  ? '已查看答案'
+                                  : p.submitted
+                                    ? `${p.practice ? '往期练习' : '已交卷'} · ${p.score} 分`
+                                    : p.draft
+                                      ? `未提交 · 已答 ${p.answered} / ${p.total}`
+                                      : daily
+                                        ? '未参加'
+                                        : '未作答'}
+                              {daily && p.available
+                                ? ` · ${p.rank ? `第 ${p.rank} 名` : '未参加排名'}`
+                                : ''}
+                              {!daily &&
+                                ' · ' +
+                                  (p.submitted ? '完成于 ' : '更新于 ') +
+                                  new Date(p.updatedAt).toLocaleString('zh-CN', {
+                                    timeZone: 'Asia/Shanghai',
+                                    hour12: false,
+                                  })}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {p.available && (
+                              <>
+                                {daily && (
+                                  <Button
+                                    variant="ghost"
+                                    aria-expanded={ranking?.id === p.id}
+                                    disabled={busy}
+                                    onClick={() => act('board', p)}
+                                  >
+                                    排行榜
+                                  </Button>
+                                )}
+                                {!p.reviewed && (
+                                  <Button
+                                    variant="outline"
+                                    className="min-h-10"
+                                    onClick={() => open(p.id)}
+                                  >
+                                    {p.submitted
+                                      ? '查看答卷'
+                                      : daily
+                                        ? p.draft
+                                          ? '继续练习'
+                                          : '开始练习'
+                                        : '继续作答'}
+                                  </Button>
+                                )}
+                                {daily && !p.submitted && (
+                                  <Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => (p.reviewed ? open(p.id) : setConfirm(p))}
+                                  >
+                                    查看答案
+                                  </Button>
+                                )}
+                                {p.submitted && <ShareSlip paper={p} />}
+                              </>
+                            )}
+                            {!daily && p.submitted && (
+                              <Button
+                                variant="ghost"
+                                aria-label="删除挑战记录"
+                                disabled={busy}
+                                onClick={() => setConfirm(p)}
+                              >
+                                <Trash2 />
+                              </Button>
+                            )}
+                          </div>
+                          {p.available && !daily && p.submitted && <Invitation id={p.id} compact />}
+                          {p.available && ranking?.id === p.id && ranking.board && (
+                            <Leaderboard board={ranking.board} />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               ))}
-            </Card>
+            </>
+          ) : (
+            !error && <PageSkeleton rows={2} />
           )}
         </div>
       )}
-      {error && (
+      {error && !confirm && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
           {error}
           <Button variant="outline" onClick={() => setRetry(retry + 1)}>
@@ -557,13 +715,51 @@ function Exam({ id }: { id: string | null }) {
         !error &&
         (attempt ? (
           <ExamSheet
-            key={attempt.paper.id + String(attempt.paper.submitted)}
+            key={String(attempt.paper.submitted) + String(!!attempt.paper.review)}
             {...attempt}
             update={(paper) => setAttempt({ ...attempt, paper })}
           />
         ) : (
           <PageSkeleton rows={3} />
         ))}
+      <AlertDialog
+        open={!!confirm}
+        onOpenChange={(open) => {
+          if (!busy && !open) {
+            setConfirm(undefined)
+            setError('')
+          }
+        }}
+      >
+        <AlertDialogContent className="app-overlay">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm?.date ? '查看答案？' : '永久删除挑战记录？'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm?.date
+                ? '查看答案后，将无法再作答这套试卷'
+                : '删除后无法恢复自己的答卷及成绩，不会删除朋友的答卷。'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant={confirm?.date ? 'default' : 'destructive'}
+              disabled={busy}
+              onClick={() => act(confirm?.date ? 'reveal' : 'forget', confirm)}
+            >
+              {busy && <Spinner />}
+              {confirm?.date ? '确认查看' : '确认删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </QuestionPage>
   )
 }

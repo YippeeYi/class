@@ -1,6 +1,5 @@
 import { Copy, Download, FileImage, Share2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -20,7 +19,7 @@ function inviteUrl(id: string) {
   return url.href
 }
 
-export function Invitation({ id }: { id: string }) {
+export function Invitation({ id, compact }: { id: string; compact?: boolean }) {
   const [status, setStatus] = useState('')
   const url = inviteUrl(id)
   const copy = async () => {
@@ -31,6 +30,13 @@ export function Invitation({ id }: { id: string }) {
       setStatus('请选择链接并手动复制')
     }
   }
+  if (compact)
+    return (
+      <Button variant="ghost" className="text-muted-foreground" onClick={copy} title={url}>
+        <Copy />
+        {status || '复制同卷链接'}
+      </Button>
+    )
   return (
     <div className="grid min-w-0 gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -54,11 +60,9 @@ export function Invitation({ id }: { id: string }) {
 }
 
 function sections(questions: Question[], result: Result) {
-  const rows = [
-    '普通答题',
-    '连线',
-    questions.some((q) => q.type === 'pair') ? '人物配对' : '猜人',
-  ].map((name) => ({ name, total: 0, score: 0 }))
+  const rows = ['答题', '连线', questions.some((q) => q.type === 'pair') ? '人物配对' : '猜人'].map(
+    (name) => ({ name, total: 0, score: 0 }),
+  )
   questions.forEach((q, i) => {
     const row = rows[q.type === 'links' ? 1 : q.type === 'guess' || q.type === 'pair' ? 2 : 0]
     if (row) {
@@ -75,79 +79,75 @@ type Slip = {
   score: number
   nickname: string | null
   rows: ReturnType<typeof sections>
+  comparison: string
 }
 
 // Only this allowlist of printed values reaches the canvas.
-async function printSlip(slip: Slip) {
-  const canvas = document.createElement('canvas')
+
+function draw(canvas: HTMLCanvasElement, slip: Slip) {
   canvas.width = 1600
-  canvas.height = 2080
+  canvas.height = 2000
   const c = canvas.getContext('2d')
   if (!c) throw Error()
   c.scale(2, 2)
   const ink = '#161310',
-    red = '#ad2a13',
+    paper = '#fff0d3',
+    red = '#dd351b',
     blue = '#1727be'
+  const block = (color: string, x: number, y: number, w: number, h: number) => {
+    c.fillStyle = color
+    c.fillRect(x, y, w, h)
+  }
   const text = (
     value: string,
     x: number,
     y: number,
     size: number,
     color = ink,
+    width = 700,
     align: CanvasTextAlign = 'left',
-    weight = 500,
   ) => {
     c.fillStyle = color
-    c.font = `${weight} ${size}px "Songti SC","Noto Serif CJK SC",serif`
+    c.font = `900 ${size}px Arial,"PingFang SC","Microsoft YaHei",sans-serif`
     c.textAlign = align
-    c.fillText(value, x, y, 632)
+    c.fillText(value, x, y, width)
   }
-  const line = (x: number, y: number, x2: number, y2: number, color = ink, width = 1) => {
-    c.beginPath()
-    c.strokeStyle = color
-    c.lineWidth = width
-    c.moveTo(x, y)
-    c.lineTo(x2, y2)
-    c.stroke()
-  }
-  c.fillStyle = '#fff5df'
-  c.fillRect(0, 0, 800, 1040)
-  c.setLineDash([6, 7])
-  line(42, 40, 42, 1000, '#917e68')
-  c.setLineDash([])
-  text('编日史', 82, 84, 30, blue, 'left', 800)
-  text('考  试  成  绩  单', 734, 84, 19, ink, 'right')
-  line(82, 108, 734, 108, ink, 3)
-  line(82, 115, 734, 115)
-  text(slip.heading, 408, 195, 44, ink, 'center', 700)
-  text(slip.reference, 408, 242, 22, ink, 'center')
-  if (slip.nickname) text(`署名　${slip.nickname}`, 408, 292, 22, ink, 'center')
+  block(paper, 0, 0, 800, 1000)
+  block(ink, 42, 42, 716, 8)
   c.save()
-  c.translate(410, 435)
-  c.rotate(-0.075)
-  text(String(slip.score), 0, 40, 156, red, 'center', 700)
-  c.beginPath()
-  c.ellipse(0, -10, 165, 103, 0, 0, 2 * Math.PI)
-  c.strokeStyle = red
-  c.lineWidth = 3
-  c.stroke()
+  c.transform(1, 0, -0.23, 1, 0, 0)
+  block(blue, 91, 75, 230, 84)
+  text('编日史', 112, 140, 60, paper)
+  block(ink, 334, 75, 19, 84)
+  block(red, 365, 75, 19, 84)
   c.restore()
-  text('题　型', 116, 616, 21)
-  text('满　分', 470, 616, 21, ink, 'center')
-  text('得　分', 649, 616, 21, ink, 'center')
-  line(82, 577, 734, 577, ink, 2)
-  line(82, 637, 734, 637)
+  text(slip.heading, 758, 110, 39, ink, 364, 'right')
+  text(slip.reference, 758, 155, 30, blue, 364, 'right')
+  block(ink, 42, 182, 716, 3)
+  c.save()
+  c.translate(42, 245)
+  c.rotate(-0.075)
+  text(String(slip.score), -12, 317, 368, red, 580)
+  text('/100', 714, 315, 68, ink, 150, 'right')
+  block(ink, -10, 344, 740, 12)
+  c.restore()
+  if (slip.nickname) text(slip.nickname, 42, 661, 29, ink, 425)
+  if (slip.comparison) text(slip.comparison, 756, 661, 29, blue, 266, 'right')
+  block(blue, 0, 704, 800, 254)
   slip.rows.forEach(({ name, score, total }, i) => {
-    const y = 690 + i * 80
-    text(`${['一', '二', '三'][i]}　${name}`, 116, y, 25)
-    text(String(total), 470, y, 25, ink, 'center')
-    text(String(score), 649, y, 39, red, 'center', 700)
-    line(82, y + 27, 734, y + 27, '#917e68')
+    const x = 44 + i * 248
+    if (i) block(paper, x - 22, 738, 2, 177)
+    text(name, x, 786, 35, paper, 207)
+    text(String(score), x, 896, 98, paper, 124)
+    text(`/${total}`, x + 124, 893, 39, paper, 85)
   })
-  line(385, 577, 385, 877)
-  line(558, 577, 558, 877)
-  text('编 日 史　·　班 级 纪 事', 82, 966, 18, blue)
-  text('满分 100 分', 734, 966, 18, ink, 'right')
+  block(red, 0, 958, 248, 42)
+  block(ink, 248, 958, 552, 42)
+}
+
+async function printSlip(slip: Slip) {
+  const canvas = document.createElement('canvas')
+  draw(canvas, slip)
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject()), 'image/png'),
   )
@@ -205,7 +205,9 @@ export function ShareSlip({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
           <DialogHeader>
             <DialogTitle>考试成绩单</DialogTitle>
             <DialogDescription>
-              {challenge ? '系统分享将附上同卷挑战链接。' : '图片仅含考试日期、成绩及自选昵称。'}
+              {challenge
+                ? '系统分享将附上同卷挑战链接。'
+                : '图片包含考试日期、成绩及已公开的个人排名和昵称。'}
             </DialogDescription>
           </DialogHeader>
           {busy && <Spinner aria-label="正在生成成绩单" />}
@@ -252,9 +254,15 @@ export function ShareSlip({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
 
 function scoreSlip(paper: Paper, result: Result) {
   const rows = sections(paper.questions ?? [], result)
+  const mine = paper.board?.find((entry) => entry.mine)
   return {
+    comparison: mine
+      ? `当日第 ${mine.rank} 名`
+      : result.hostScore != null
+        ? `发起者得分 ${result.hostScore} 分`
+        : '',
     heading: result.practice ? '往期练习' : paper.date ? '每日试卷' : '好友挑战',
-    reference: paper.date || paper.id,
+    reference: paper.date || paper.id.slice(0, 8),
     score: result.score,
     nickname: result.nickname,
     rows,
@@ -264,25 +272,25 @@ function scoreSlip(paper: Paper, result: Result) {
 export function Score({ paper, result }: { paper: Paper; result: Result }) {
   const slip = scoreSlip(paper, result)
   return (
-    <section className="grid min-w-0 gap-3">
-      <SectionHeading>
-        {slip.heading} · {slip.reference.slice(0, paper.date ? 10 : 8)}
-      </SectionHeading>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <strong className="text-4xl text-(--seal) tabular-nums">{result.score} 分</strong>
-        <ShareSlip paper={paper} />
-      </div>
-      <dl className="grid grid-cols-3 divide-x text-center">
-        {slip.rows.map((r) => (
-          <div key={r.name}>
-            <dt className="text-meta text-muted-foreground">{r.name}</dt>
-            <dd className="font-semibold tabular-nums">
-              {r.score} / {r.total}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {result.hostScore !== null && <p>发起者得分　{result.hostScore} 分</p>}
+    <section className="grid min-w-0 justify-items-center gap-3">
+      <canvas
+        role="img"
+        aria-label={
+          slip.heading +
+          ' ' +
+          slip.reference +
+          ' ' +
+          slip.score +
+          ' 分 ' +
+          slip.rows.map((r) => `${r.name + r.score}/${r.total}`).join(' ')
+        }
+        className="aspect-[4/5] w-full max-w-sm"
+        ref={(canvas) => {
+          if (canvas) draw(canvas, slip)
+        }}
+      />
+      {slip.comparison && <span className="sr-only">{slip.comparison}</span>}
+      <ShareSlip paper={paper} />
       {!paper.date && <Invitation id={paper.id} />}
     </section>
   )
