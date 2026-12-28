@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { buildQuestions, pickQuestion } from '../frontend/src/features/quiz/quiz-engine.ts'
 import { buildGraph, explore, remainingPath, shuffled } from '../frontend/src/features/games/graph.ts'
-import { archiveFacts, partitions } from '../frontend/src/features/games/guess.ts'
+import { archiveFacts, balancedFacts } from '../frontend/src/features/games/guess.ts'
 import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
 import { stripMarkup, extractParticipantIds, extractMarkupReferences } from '../frontend/src/lib/markup.ts'
 import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
@@ -120,11 +120,13 @@ function pairings({students,facts},random){
   if(students.length<5)return []
   for(let draw=0;draw<240&&items.size<40;draw++){
     const people=shuffled(students,random).slice(0,6)
-    const questions=partitions(people,shuffled(facts,random))
+    // A frozen clue must have a record source. Profile-only hints belong to free play.
+    const questions=balancedFacts(people,facts.filter(f=>f.category!=='profile'),random)
     const eligible=people.map(p=>{
       const group=[]
       let matching=people
-      for(const f of questions){
+      for(const f of shuffled(questions,random)){
+        if(group.some(g=>g.category===f.category))continue
         if(!f.evidence.has(p))continue
         const next=matching.filter(x=>f.evidence.has(x))
         if(next.length<matching.length){
@@ -137,6 +139,8 @@ function pairings({students,facts},random){
     }).filter(g=>g.length>=2)
     if(eligible.length<3)continue
     const groups=shuffled(eligible,random).slice(0,3)
+    const clues=groups.flat()
+    if(new Set(clues.map(f=>f.category)).size<4 || clues.filter(f=>f.category==='contact').length>2)continue
     const solutions=assignments(people,groups)
     if(solutions.length!==1)continue
     const answer=solutions[0].map(p=>p.id)

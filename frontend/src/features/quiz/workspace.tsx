@@ -72,7 +72,12 @@ export function useQuestionEnter(enabled: boolean, next: () => void, step = 0) {
 }
 export function ChangeQuestion({ next, disabled }: { next: () => void; disabled?: boolean }) {
   return (
-    <Button className="min-h-10 sm:min-h-9" variant="outline" onClick={next} disabled={disabled}>
+    <Button
+      className="min-h-10 only:max-sm:ml-auto sm:min-h-9"
+      variant="outline"
+      onClick={next}
+      disabled={disabled}
+    >
       <RefreshCw data-icon="inline-start" />
       换一题
     </Button>

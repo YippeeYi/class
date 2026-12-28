@@ -73,8 +73,18 @@ try {
       if(shots)await page.screenshot({path:path.join(shots,name+width+'.png'),animations:'disabled'})
       if(!full)assert.doesNotMatch(await main.innerText(),/受限事件|小藏/)
     }
+    const member=async (label,name)=>{
+      await click(page.getByLabel(label,{exact:true}))
+      const search=page.getByLabel('搜索班级成员')
+      await search.fill(name)
+      const item=page.getByRole('option',{name,exact:true})
+      await item.waitFor()
+      if(mobile)await item.tap()
+      else {await search.press('ArrowDown');await search.press('Enter')}
+      await search.waitFor({state:'hidden'})
+    }
     const pick=async index=>{
-      await page.getByLabel('猜测人物').selectOption({index:index+1})
+      await member('猜测人物',await candidates.nth(index).textContent())
       await click(button('提交猜测'))
     }
     await page.goto(origin+'games/')
@@ -128,16 +138,16 @@ try {
     const options=main.locator('button[aria-pressed]')
     const step=async (n,person)=>{
       await click(event(n))
-      await click(button(person))
+      await member('选择下一位人物',person)
       await click(confirm)
     }
     await event(4).waitFor()
     assert.ok(await confirm.isDisabled())
     const original=await options.allTextContents()
-    assert.equal(original.length,7)
+    assert.equal(original.length,3)
     await capture('links')
     if(!mobile){
-      for(const option of [button('小丁'),event(5)]){
+      for(const option of [event(5)]){
         const geometry=()=>option.evaluate(el=>{
           // Quiz buttons scale on the compositor while pressed. Measure layout independently.
           return [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight,el.scrollHeight]
@@ -153,20 +163,20 @@ try {
       }
       await click(button('重新开始'))
     }
-    await click(button('小丁'))
+    await member('选择下一位人物','小丁')
     assert.ok(await confirm.isDisabled())
     await click(event(5))
     await click(confirm)
     await main.getByText('回答错误，请重新选择').waitFor()
     assert.deepEqual(await options.allTextContents(),original)
-    assert.equal(await main.locator('button[aria-pressed=true]').count(),2)
+    assert.equal(await main.locator('button[aria-pressed=true]').count(),1)
     assert.ok(await button('上一步').isDisabled())
     await capture('wrong')
     await click(event(4))
     if(mobile) await click(confirm)
     else await confirm.press('Enter')
     await main.getByText('已走 1 步').waitFor()
-    assert.equal(await button('小戊').count(),0)
+    assert.equal(await page.getByLabel('选择下一位人物').innerText(),'选择下一位人物')
     await click(button('上一步'))
     await main.getByText('已走 0 步').waitFor()
     await step(5,'小己')
@@ -222,13 +232,34 @@ try {
     const total=await candidates.count()
     assert(total>=12&&total<=16)
     const mark=candidates.first()
+    const picker=page.getByLabel('猜测人物',{exact:true})
+    const names=await candidates.allTextContents()
+    await member('猜测人物',names[0])
+    assert.ok(await button('提交猜测').isEnabled())
     await click(mark)
+    assert.ok(await button('提交猜测').isDisabled())
+    await click(picker)
+    await page.getByRole('option').first().waitFor()
+    assert.deepEqual(await page.getByRole('option').allTextContents(),names.slice(1))
+    await page.keyboard.press('Escape')
     assert.equal(await mark.getAttribute('aria-pressed'),'true')
     if(mobile)await click(mark)
     else await mark.press('Enter')
     assert.equal(await mark.getAttribute('aria-pressed'),'false')
+    if(!mobile){
+      for(const item of await candidates.all())await click(item)
+      await main.getByText(/恢复选择/).waitFor()
+      assert(await picker.isDisabled())
+      await click(button('重新开始'))
+      assert.deepEqual(await candidates.allTextContents(),names)
+    }
     await click(candidates.last())
     await pick(0)
+    assert(await mark.isDisabled())
+    await click(picker)
+    await page.getByRole('option').first().waitFor()
+    assert.deepEqual(await page.getByRole('option').allTextContents(),names.slice(1,-1))
+    await page.keyboard.press('Escape')
     assert.equal(await history.count(),0)
     assert.equal(await candidates.count(),total)
     assert.equal(await candidates.last().getAttribute('aria-pressed'),'true')
@@ -242,11 +273,16 @@ try {
     assert.equal(await main.locator('fieldset[aria-label=问题] button:enabled').count(),0)
     assert.doesNotMatch(await main.innerText(),/读原文|剩余|未猜中|揭晓|□□|小藏/)
     await capture('guess')
-    await pick(total-1)
+    await pick(total-2)
     await main.getByText(/猜测机会已用完/).waitFor()
     await capture('loss')
     await click(button('下一题'))
-    await pick(2)
+    await click(questions.first())
+    await click(mark)
+    await click(button('换一题'))
+    assert.equal(await history.count(),0)
+    assert.equal(await main.locator('button[aria-pressed=true]').count(),0)
+    await pick(1)
     await main.getByText(/猜中了/).waitFor()
     assert.ok(await main.locator('a[href*="person?id="]').count())
     assert.equal(hiddenReads,0)

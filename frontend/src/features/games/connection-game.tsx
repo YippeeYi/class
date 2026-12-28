@@ -2,6 +2,7 @@ import { CornerUpLeft, RotateCcw, Route } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
+import { PersonPicker } from '@/components/archive/person-picker'
 import { Button } from '@/components/ui/button'
 import {
   ChangeQuestion,
@@ -167,20 +168,15 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
             </p>
             {!over && (
               <>
-                <div className="flex flex-wrap gap-2">
-                  {choices.people.map((id) => (
-                    <QuestionOption
-                      key={id}
-                      aria-pressed={person === id}
-                      onClick={() => {
-                        setPerson(id)
-                        setWrong(false)
-                      }}
-                    >
-                      {name(id)}
-                    </QuestionOption>
-                  ))}
-                </div>
+                <PersonPicker
+                  people={choices.people.map((value) => ({ value, label: name(value) }))}
+                  value={person}
+                  label="选择下一位人物"
+                  onChange={(id) => {
+                    setPerson(id)
+                    setWrong(false)
+                  }}
+                />
                 <div className="grid min-w-0 gap-2">
                   <h3 className="text-control font-semibold">选择共同记录</h3>
                   {choices.records.map((row) => (

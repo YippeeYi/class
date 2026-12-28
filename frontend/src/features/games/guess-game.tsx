@@ -2,8 +2,8 @@ import { RotateCcw, ScanFace } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
+import { PersonPicker } from '@/components/archive/person-picker'
 import { Button } from '@/components/ui/button'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   ChangeQuestion,
   QuestionCard,
@@ -58,7 +58,8 @@ export function GuessGame({ pool }: { pool: Pool }) {
       </QuestionPage>
     )
   const { people, menu, target } = round
-  const choice = people.find((p) => p.id === id)
+  const available = people.filter((p) => !marked.includes(p) && !guesses.includes(p))
+  const choice = available.find((p) => p.id === id)
   const result = over && !ended ? (won ? 'correct' : 'wrong') : null
   return (
     <QuestionPage title="猜人" actions={<ChangeQuestion next={next} />}>
@@ -113,39 +114,39 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 <fieldset aria-label="候选同学" className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {people.map((p) => {
                     const excluded = marked.includes(p)
+                    const missed = guesses.includes(p)
                     return (
                       <QuestionOption
                         key={p.id}
-                        className={`justify-center px-1 ${excluded ? 'line-through' : ''}`}
+                        className={`justify-center px-1 ${missed ? 'is-wrong' : excluded ? 'line-through' : ''}`}
+                        disabled={missed}
                         aria-pressed={excluded}
-                        onClick={() =>
+                        onClick={() => {
+                          if (id === p.id) select('')
                           mark(excluded ? marked.filter((x) => x !== p) : [...marked, p])
-                        }
+                        }}
                       >
                         {p.name}
+                        {missed && ' ×'}
                       </QuestionOption>
                     )
                   })}
                 </fieldset>
                 <div className="flex min-w-0 gap-2">
-                  <NativeSelect
-                    aria-label="猜测人物"
-                    className="min-w-0 flex-1 [&_select]:h-11"
-                    value={id}
-                    onChange={(e) => select(e.target.value)}
-                  >
-                    <NativeSelectOption value="">选择同学</NativeSelectOption>
-                    {people.map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id} disabled={guesses.includes(p)}>
-                        {p.name}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                  <div className="min-w-0 flex-1">
+                    <PersonPicker
+                      label="猜测人物"
+                      people={available.map((p) => ({ value: p.id, label: p.name }))}
+                      value={id}
+                      disabled={!available.length}
+                      onChange={select}
+                    />
+                  </div>
                   <Button
                     className="min-h-11"
                     disabled={!choice}
                     onClick={() => {
-                      if (choice && !guesses.includes(choice)) {
+                      if (choice) {
                         guess([...guesses, choice])
                         select('')
                       }
@@ -154,6 +155,11 @@ export function GuessGame({ pool }: { pool: Pool }) {
                     提交猜测
                   </Button>
                 </div>
+                {!available.length && (
+                  <p role="status" className="text-control text-muted-foreground">
+                    请点击已划除的姓名恢复选择。
+                  </p>
+                )}
               </>
             )}
             <p aria-live="polite" className="min-h-5 text-control text-(--seal)">
@@ -165,7 +171,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 <fieldset aria-label="问题" className="quiz-options grid gap-2">
                   {menu.map((f) => (
                     <QuestionOption
-                      key={f.text}
+                      key={f.id}
                       disabled={asked.includes(f) || asked.length >= questionLimit}
                       className="justify-between"
                       onClick={() => ask([...asked, f])}
@@ -191,7 +197,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
               {asked.map((f) => {
                 const yes = f.evidence.has(target)
                 return (
-                  <li key={f.text} className="flex justify-between gap-3 py-2">
+                  <li key={f.id} className="flex justify-between gap-3 py-2">
                     <span>{f.text}？</span>
                     <strong className={yes ? 'text-primary' : 'text-(--seal)'}>
                       {yes ? '是' : '否'}
@@ -206,6 +212,11 @@ export function GuessGame({ pool }: { pool: Pool }) {
             {over ? (
               <>
                 <SectionHeading>原文依据</SectionHeading>
+                {asked.some((f) => f.category === 'profile') && (
+                  <p className="text-control">
+                    姓名与别名见人物档案 · <PersonLink person={target} />
+                  </p>
+                )}
                 {[
                   ...new Set([
                     ...asked.flatMap((f) => f.evidence.get(target) ?? []),

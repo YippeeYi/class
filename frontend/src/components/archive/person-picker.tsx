@@ -22,7 +22,7 @@ export function PersonPicker({
   disabled?: boolean
   label: string
 }) {
-  const selected = people.find((item) => item.value === value)
+  const selected = value ? people.find((item) => item.value === value) : null
   return (
     <Combobox
       items={people}

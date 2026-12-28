@@ -93,7 +93,7 @@ const pool=archiveFacts([...events,...records], [...classmates,...people])
 assert(!pool.students.some(p=>p.id==='g'||p.id==='f'))
 assert.equal(guessRound(archiveFacts(records,people)),null)
 assert.equal(guessRound(archiveFacts(events.slice(0,2),classmates)),null)
-const paired=archiveFacts([ab,records[1]],people).facts.find(f=>f.text==='与合成b在多则记录中共同出现')
+const paired=archiveFacts([ab,records[1]],people).facts.find(f=>f.id==='peer:b')
 assert.equal(paired.evidence.get(people[0]).length,2)
 const clean=archiveFacts(events,classmates)
 for(let i=0;i<32;i++){
@@ -102,12 +102,31 @@ for(let i=0;i<32;i++){
   const {people:board,menu,target}=round
   assert(board.length>=12&&board.length<=16&&board.includes(target))
   assert(menu.length>=5)
+  assert(new Set(menu.map(f=>f.category)).size>=4)
+  assert(menu.filter(f=>f.category==='contact').length*3<=menu.length)
+  assert.equal(new Set(menu.map(f=>f.id)).size,menu.length)
+  assert(menu.filter(f=>f.id.startsWith('writer:')).length<=1)
   const masks=menu.map(f=>board.filter(p=>f.evidence.has(p)))
   assert(masks.every(v=>v.length>=2&&v.length<=board.length-2))
   assert.equal(new Set(masks.map(m=>board.map(p=>Number(m.includes(p)===m.includes(board[0]))).join(''))).size,menu.length)
   assert(plan(board,menu,5))
   assert.notEqual(guessRound(clean,target).target,target)
 }
+const evidence=archiveFacts([
+  {...ab,author:'a',recordType:'supplement',content:ab.content+'教室[[hide:运动会]][[quote:sample|大家好]]'},
+  {...ab,chapter:'continuation',content:ab.content+'班会'},
+  {...ab,hidden:true,content:ab.content+'食堂'},
+],people.map((p,i)=>i? p:{...p,alias:'笔名'}))
+assert(evidence.facts.some(f=>f.id==='signed-supplement'))
+assert(evidence.facts.some(f=>f.id==='alias' && f.category==='profile'))
+assert.deepEqual(evidence.facts.filter(f=>f.category==='topic').map(f=>f.text),['出现在提到“教室”的记录中'])
+assert(evidence.facts.some(f=>f.id==='quote' && f.category==='form'))
+assert(!evidence.facts.some(f=>/说过|发言|参加过|他的名言/.test(f.text)))
+const fixed=guessRound(clean,undefined,()=>0)
+const other=guessRound(clean,fixed.target,()=>0)
+assert.notEqual(other.target,fixed.target)
+assert.deepEqual(other.menu.map(f=>f.id),fixed.menu.map(f=>f.id))
+assert.deepEqual(other.people,fixed.people)
 const twins=archiveFacts(classmates.map(p=>({author:'',content:'[[person:'+p.id+'|同学]]'})),classmates)
 assert.equal(guessRound(twins),null)
 console.log('Game rules passed: scoped evidence, solvable paths, distinct facts and five-question decision trees.')

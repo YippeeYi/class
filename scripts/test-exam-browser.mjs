@@ -27,6 +27,14 @@ async function device(token,width,path=home){
   const button=name=>page.getByRole('button',{name,exact:true})
   const click=el=>mobile?el.tap():el.click()
   const press=name=>click(button(name))
+  const choose=async(label,index)=>{
+    const trigger=page.getByLabel(label,{exact:true})
+    await click(trigger)
+    const options=page.getByRole('listbox').getByRole('option')
+    await click(index===-1?options.last():options.nth(index))
+    await page.getByLabel('搜索班级成员').waitFor({state:'hidden'})
+    return trigger.innerText()
+  }
   const jump=async n=>{
     await click(page.getByRole('button',{name:new RegExp('^第 '+n+' 题，')}))
     await page.getByText('第 '+n+' 题 ·',{exact:false}).first().waitFor()
@@ -38,7 +46,7 @@ async function device(token,width,path=home){
     if(process.env.EXAM_SHOTS)await page.screenshot({path:process.env.EXAM_SHOTS+'/'+name+width+'.png',animations:'disabled',fullPage:true})
   }
   await page.goto(path)
-  return {page,button,press,click,jump,capture}
+  return {page,button,press,click,jump,capture,choose}
 }
 try{
   const desktop=await device('DEMO',1280)
@@ -59,16 +67,14 @@ try{
     await page.getByLabel('填写答案').fill('填空练习')
     await jump(13)
     await page.getByLabel('第 1 步共同记录').selectOption('0')
-    await page.getByLabel('第 1 步到达人物').selectOption({index:1})
+    d.firstStep=await d.choose('第 1 步到达人物',0)
     await capture('links')
     await jump(15)
-    const one=page.getByLabel('甲对应人物'),two=page.getByLabel('乙对应人物')
-    await one.selectOption({index:1})
-    await two.selectOption({index:2})
-    const initial=await one.inputValue()
-    await one.selectOption({index:2})
-    assert.equal(await two.inputValue(),initial)
-    await page.getByLabel('丙对应人物').selectOption({index:3})
+    const initial=await d.choose('甲对应人物',0)
+    const second=await d.choose('乙对应人物',1)
+    assert.equal(await d.choose('甲对应人物',1),second)
+    assert.equal(await page.getByLabel('乙对应人物').innerText(),initial)
+    d.paired=[second,initial,await d.choose('丙对应人物',2)]
     await capture('pair')
     await press('交卷')
     await page.getByText(/还有 12 题/).waitFor()
@@ -93,14 +99,14 @@ try{
     await page.getByText('已恢复本机进度').waitFor()
     await page.getByText('第 15 题 · 人物配对').waitFor()
     for(const [i,slot] of Array.from('甲乙丙').entries()){
-      assert.equal(await page.getByLabel(slot+'对应人物').inputValue(),draft.answers[14][i])
+      assert.equal(await page.getByLabel(slot+'对应人物').innerText(),d.paired[i])
     }
-    await page.getByLabel('丙对应人物').selectOption('')
+    await d.choose('丙对应人物',-1)
     assert.equal(await page.getByRole('button',{name:'第 15 题，未答'}).count(),1)
     await jump(11)
     assert.equal(await page.getByLabel('填写答案').inputValue(),'填空练习')
     await jump(13)
-    assert.equal(await page.getByLabel('第 1 步到达人物').inputValue(),draft.answers[12][1])
+    assert.equal(await page.getByLabel('第 1 步到达人物').innerText(),d.firstStep)
     await jump(1)
     assert.equal(await page.locator('.quiz-option[aria-pressed=true]').count(),1)
     await d.click(page.locator('.quiz-option').nth(1))

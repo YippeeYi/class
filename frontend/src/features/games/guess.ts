@@ -1,10 +1,24 @@
-import { extractMarkupReferences } from '../../lib/markup.ts'
+import { extractMarkupReferences, stripMarkup, visiblePersonAliases } from '../../lib/markup.ts'
 import type { Person, RecordItem } from '../../types/domain.ts'
 import { shuffled } from './graph.ts'
 
-export type Fact = { text: string; evidence: Map<Person, RecordItem[]> }
+type Category = 'identity' | 'form' | 'topic' | 'contact' | 'profile' | 'structure'
+export type Fact = {
+  id: string
+  category: Category
+  text: string
+  evidence: Map<Person, RecordItem[]>
+}
 export const questionLimit = 5
 export const guessLimit = 2
+
+// Literal matches in visible text only. These describe the record, not attendance.
+const topics = {
+  place: ['教室', '食堂', '黑板'],
+  event: ['运动会', '篮球', '晚会', '班会'],
+  study: ['体育课', '考试', '作业'],
+  routine: ['课间', '放学'],
+}
 
 // Never infer a speaker from proximity to a quotation. Only structured, ordinary
 // archive references count, and an event can contribute once per person.
@@ -19,14 +33,17 @@ export function archiveFacts(records: RecordItem[], people: Person[]) {
     new Set(ids.map((id) => lookup.get(id)).filter((p): p is Person => !!p))
   const seen = new Map<Person, RecordItem>()
   const facts = new Map<string, Fact>()
-  const add = (text: string, p: Person, row: RecordItem) => {
-    let fact = facts.get(text)
+  const names = new Map<string, number>()
+  for (const p of people) names.set(p.name, (names.get(p.name) ?? 0) + 1)
+  const uniqueName = (p: Person) => names.get(p.name) === 1
+  const add = (category: Category, id: string, text: string, p: Person, row?: RecordItem) => {
+    let fact = facts.get(id)
     if (!fact) {
-      fact = { text, evidence: new Map() }
-      facts.set(text, fact)
+      fact = { id, category, text, evidence: new Map() }
+      facts.set(id, fact)
     }
     const rows = fact.evidence.get(p) ?? []
-    if (rows.length < 2 && !rows.includes(row)) rows.push(row)
+    if (row && rows.length < 2 && !rows.includes(row)) rows.push(row)
     fact.evidence.set(p, rows)
   }
   for (const row of records) {
@@ -34,34 +51,46 @@ export function archiveFacts(records: RecordItem[], people: Person[]) {
     const refs = extractMarkupReferences(row.content)
     const members = resolve(refs.participantIds)
     const authors = resolve([row.author, ...refs.extraAuthorIds])
-    for (const p of authors) add('撰写过记录', p, row)
+    const text = stripMarkup(row.content)
+    const mentioned = Object.entries(topics).flatMap(([kind, words]) =>
+      words.filter((word) => text.includes(word)).map((word) => ({ kind, word })),
+    )
+    for (const p of authors) {
+      add('identity', 'author', '有署名的记录', p, row)
+      if (row.recordType === 'supplement')
+        add('identity', 'signed-supplement', '署名撰写过页补充', p, row)
+    }
     for (const p of members) {
       if (p.role !== 'student') continue
       seen.set(p, row)
-      if (refs.quoteIds.length) add('出现在有名言的记录中', p, row)
-      if (refs.materialIds.length) add('出现在引用资料的记录中', p, row)
-      if (refs.illustrationPaths.length) add('出现在有插图的记录中', p, row)
-      if (row.recordType === 'message') add('出现在箴言中', p, row)
-      if (row.recordType === 'supplement') add('出现在页补充中', p, row)
-      if (row.recordKind === 'date_entry') add('出现在日期条目中', p, row)
-      for (const a of authors) add(`出现在${a.name}的记录中`, p, row)
-      for (const peer of members)
-        if (p !== peer) {
-          if (peer.role === 'teacher') add('与老师在同一则记录中出现', p, row)
-          if (peer.role === 'student') {
-            add(`与${peer.name}共同出现过`, p, row)
-            add(`与${peer.name}在多则记录中共同出现`, p, row)
-          }
-        }
+      const mark = (category: Category, id: string, label: string) =>
+        add(category, id, label, p, row)
+      if (refs.quoteIds.length) mark('form', 'quote', '出现在收录名言的记录中')
+      if (refs.materialIds.length) mark('form', 'material', '出现在引用资料的记录中')
+      if (refs.illustrationPaths.length) mark('form', 'image', '出现在附插图的记录中')
+      if (row.recordType === 'message') mark('form', 'message', '出现在箴言中')
+      if (row.recordType === 'supplement') mark('form', 'supplement', '出现在页补充中')
+      if (row.recordKind === 'date_entry') mark('structure', 'dated', '出现在日期条目中')
+      if (refs.extraAuthorIds.length) mark('structure', 'extra', '出现在正文另有署名标记的记录中')
+      if (authors.has(p))
+        mark('structure', 'self', '同一则记录中既有本人的署名，也有本人的人物标记')
+      for (const { kind, word } of mentioned)
+        mark('topic', `topic:${kind}:${word}`, `出现在提到“${word}”的记录中`)
+      for (const a of authors)
+        if (uniqueName(a)) mark('contact', `writer:${a.id}`, `出现在${a.name}署名的记录中`)
+      for (const peer of members) {
+        if (peer === p) continue
+        if (peer.role === 'teacher') mark('contact', 'teacher', '与老师在同一则记录中出现')
+        if (peer.role === 'student' && uniqueName(peer))
+          mark('contact', `peer:${peer.id}`, `与${peer.name}共同出现过`)
+      }
     }
   }
-  const students = [...seen.keys()].filter(
-    (p) => people.filter((other) => other.name === p.name).length === 1,
-  )
-  for (const { text, evidence } of facts.values())
-    if (text.endsWith('在多则记录中共同出现')) {
-      for (const [person, rows] of evidence) if (rows.length < 2) evidence.delete(person)
-    }
+  const students = [...seen.keys()].filter(uniqueName)
+  for (const p of students) {
+    if (visiblePersonAliases(p).length) add('profile', 'alias', '人物档案列有别名', p)
+    if (Array.from(p.name.trim()).length === 3) add('profile', 'length', '档案姓名为三个字', p)
+  }
   return { students, seen, facts: [...facts.values()] }
 }
 export type Pool = ReturnType<typeof archiveFacts>
@@ -102,6 +131,52 @@ export function plan(people: Person[], facts: Fact[], left = questionLimit): Fac
   return null
 }
 
+// Select the least represented category first. Among equal candidates prefer
+// the split that separates the most still-indistinguishable classmates.
+export function balancedFacts(people: Person[], facts: Fact[], random: () => number) {
+  const options = partitions(
+    people,
+    shuffled(facts, random).sort(
+      (a, b) => Number(a.category === 'contact') - Number(b.category === 'contact'),
+    ),
+  )
+  const menu: Fact[] = []
+  let groups = [people]
+  const counts = new Map<Category, number>()
+  const templates = new Set<string>()
+  const template = (f: Fact) => f.id.replace(/:[^:]+$/, '')
+  while (menu.length < 10) {
+    let best: Fact | undefined
+    let score = -1
+    for (const f of options) {
+      const count = counts.get(f.category) ?? 0
+      if (count >= (f.category === 'profile' ? 1 : f.category === 'contact' ? 2 : 3)) continue
+      if (templates.has(template(f))) continue
+      const gain = groups.reduce((sum, g) => {
+        const yes = g.filter((p) => f.evidence.has(p)).length
+        return sum + yes * (g.length - yes)
+      }, 0)
+      const priority = (3 - count) * people.length ** 2 + gain
+      if (priority > score) {
+        score = priority
+        best = f
+      }
+    }
+    if (!best) break
+    const chosen = best
+    menu.push(chosen)
+    templates.add(template(chosen))
+    counts.set(chosen.category, (counts.get(chosen.category) ?? 0) + 1)
+    groups = groups
+      .flatMap((g) => [
+        g.filter((p) => chosen.evidence.has(p)),
+        g.filter((p) => !chosen.evidence.has(p)),
+      ])
+      .filter((g) => g.length)
+  }
+  return menu
+}
+
 export function guessRound({ students, facts }: Pool, previous?: Person, random = Math.random) {
   const pool = shuffled(students, random)
   const distinct = [
@@ -112,11 +187,15 @@ export function guessRound({ students, facts }: Pool, previous?: Person, random 
       0,
       Math.min(distinct.length, 12 + Math.floor(random() * 5)),
     )
-    const options = partitions(people, shuffled(facts, random))
-    if (options.length < questionLimit) continue
-    const tree = plan(people, options)
-    if (!tree) continue
-    const menu = shuffled(new Set([...tree, ...options.slice(0, 6)]), random)
+    const options = balancedFacts(people, facts, random)
+    if (
+      options.length < questionLimit ||
+      new Set(options.map((f) => f.category)).size < 4 ||
+      options.filter((f) => f.category === 'contact').length * 3 > options.length ||
+      !plan(people, options)
+    )
+      continue
+    const menu = shuffled(options, random)
     const target = shuffled(people, random).find((p) => p !== previous)
     if (target) return { people, menu, target }
   }

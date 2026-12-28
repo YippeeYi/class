@@ -6,6 +6,10 @@ import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
 import { type Answer, type Question, slots } from './model'
 
+function options(people: { id: string; name: string }[]) {
+  return [...people.map((p) => ({ value: p.id, label: p.name })), { value: '', label: '清空选择' }]
+}
+
 function Text({ text }: { text: string }) {
   return <span className="font-book text-reading whitespace-pre-wrap">{useFilteredText(text)}</span>
 }
@@ -46,9 +50,9 @@ export function ExamQuestion({
             {Array.from({ length: q.steps }, (_, i) => i).map((i) => (
               <div
                 key={`edge-${i + 1}`}
-                className="grid grid-cols-[auto_1fr_1fr] items-center gap-2"
+                className="grid grid-cols-2 items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
               >
-                <span className="text-control">第 {i + 1} 步</span>
+                <span className="col-span-2 text-control sm:col-span-1">第 {i + 1} 步</span>
                 <NativeSelect
                   className="w-full min-w-0 [&_select]:h-11"
                   aria-label={`第 ${i + 1} 步共同记录`}
@@ -65,21 +69,12 @@ export function ExamQuestion({
                 {i === q.steps - 1 ? (
                   <strong className="text-center text-primary">{name(q.end)}</strong>
                 ) : (
-                  <NativeSelect
-                    className="w-full min-w-0 [&_select]:h-11"
-                    aria-label={`第 ${i + 1} 步到达人物`}
-                    value={ids[2 * i + 1]}
-                    onChange={(e) => update(2 * i + 1, e.target.value)}
-                  >
-                    <NativeSelectOption value="">到达人物</NativeSelectOption>
-                    {q.people
-                      .filter((p) => p.id !== q.start && p.id !== q.end)
-                      .map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
-                          {p.name}
-                        </NativeSelectOption>
-                      ))}
-                  </NativeSelect>
+                  <PersonPicker
+                    label={`第 ${i + 1} 步到达人物`}
+                    value={ids[2 * i + 1] ?? ''}
+                    onChange={(id) => update(2 * i + 1, id)}
+                    people={options(q.people.filter((p) => p.id !== q.start && p.id !== q.end))}
+                  />
                 )}
               </div>
             ))}
@@ -102,26 +97,18 @@ export function ExamQuestion({
                 <Text key={c} text={c} />
               ))}
               {onChange && (
-                <NativeSelect
-                  aria-label={`${slot}对应人物`}
-                  className="w-full min-w-0 [&_select]:h-11"
-                  value={ids[i]}
-                  onChange={(e) => {
-                    const next = e.target.value
+                <PersonPicker
+                  label={`${slot}对应人物`}
+                  value={ids[i] ?? ''}
+                  people={options(q.people)}
+                  onChange={(next) => {
                     onChange(
                       ids.map((id, j) =>
                         i === j ? next : next && id === next ? (ids[i] ?? '') : id,
                       ),
                     )
                   }}
-                >
-                  <NativeSelectOption value="">选择同学</NativeSelectOption>
-                  {q.people.map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
-                      {p.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                />
               )}
             </div>
           </div>
