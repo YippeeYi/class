@@ -65,7 +65,7 @@
   font-weight: 750;
   font-size: clamp(1.0625rem, 2.25cqi, 1.25rem);
 }
-.search-row p + p {
+.search-row p + .text-data {
   font-family: var(--font-book);
   font-size: 1rem;
   line-height: 1.8;

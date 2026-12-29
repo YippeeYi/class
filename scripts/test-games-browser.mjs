@@ -359,10 +359,21 @@ try {
     assert.equal(await page.getByLabel('猜测人物',{exact:true}).count(),0)
     const names=await candidates.allTextContents()
     const submit=button('提交猜测')
-    const normal=await bounds()
+    const guessBounds=async()=>{
+      const result=[]
+      for(const [w,h] of mobile?[[375,812],[568,320],[width,730]]:[[width,860]]){
+        if(mobile)await page.setViewportSize({width:w,height:h})
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+        const box=await bounds()
+        assert.equal(box[3],h===320?49:57)
+        assert(await footer.evaluate(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1))
+        result.push(...box)
+      }
+      return result
+    }
+    const normal=await guessBounds()
     const steady=async()=>{
-      const now=await bounds()
-      assert.equal(now[3],57)
+      const now=await guessBounds()
       assert(now.every((v,i)=>Math.abs(v-normal[i])<=1),JSON.stringify({normal,now}))
     }
     await click(candidates.last())

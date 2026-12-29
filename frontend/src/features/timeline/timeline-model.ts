@@ -105,7 +105,7 @@ export function groupTimelinePeriods(records: RecordItem[]) {
 export function timelineMonthStats(
   selectedRecords: RecordItem[],
   metric: TimelineMetric,
-  knownQuotes: ReadonlyMap<string, string>,
+  knownQuotes: ReadonlyMap<string, unknown>,
   daysInMonth: number,
 ) {
   const people = countTimelineBy(

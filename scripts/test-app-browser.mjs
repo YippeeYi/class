@@ -27,6 +27,8 @@ records[0].content = records[0].content.replace('原话r1', '原话r1[[red:[[und
 records[0].content += ' [[latex:z+[[quote:math|a+[[person:p2|b]]]]]]'
 records[0].content += ' [[quote:covered|[[hide:[[red:[[person:p2|幕内人名]]]]]]]]'
 records[1].content = records[1].content.replace('原话r2', '原话r2[[hide:[[red:幕中文字]]]][[del:甲[[anno:说明|删文注释]][[person:p2|姓名]]乙]][[del:甲[[anno:上方|①]][[anno:下方|[[sub:下注]]]]乙]][[anno:人物注释|[[person:p1|同学]]]]')
+// Full reading still supports nested controls, unlike the projected quote card.
+records[0].content += ' [[del:甲[[anno:说明|删文注释]][[person:p2|姓名]]乙]]'
 const people = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, name: id === 'p1' ? '人物一' : `人物${id}`, aliases: [], alias: '', role: 'student', subject: '', main: false, bio: '人物简介', avatar_url: '' }))
 people[0].archive_id = 'archive-p1'
 records[0].content += ' [[author:p1|本人记录]] [[person:archive-p1|本人归档]]'
@@ -725,16 +727,33 @@ try {
     }
     if (route === 'quotes') {
       const quote = page.locator('#quote-qr2')
-      const redaction = quote.locator('.record-redacted')
+      const preview=quote.locator('blockquote')
+      await preview.waitFor()
+      assert.match(await preview.innerText(),/原话r2〔隐藏〕甲删文注释姓名乙/)
+      assert.doesNotMatch(await preview.innerHTML(),/幕中文字|人物注释|上方|下方|说明/)
+      assert.equal(await preview.locator('a,button,.record-redacted,.record-annotation').count(),0)
+      assert.equal(await quote.locator('a a,button button,a button,button a').count(),0)
+      assert.equal(await preview.locator('del').first().evaluate(el=>getComputedStyle(el).textDecorationLine),'line-through')
+      const scripts = quote.locator('del').nth(1)
+      const centers = await scripts.evaluate(el=>[el.querySelector('.record-sup'),el,el.querySelector('.record-sub')].map(n=>{
+        const rect=n.getBoundingClientRect()
+        return rect.top+rect.height/2
+      }))
+      assert.ok(centers[0]<centers[1] && centers[1]<centers[2], 'annotation labels must follow the script baseline')
+      await page.mouse.move(0,0)
+      await quote.locator('[data-quote-source]').click()
+      await jumpPanel.waitFor()
+      assert.equal(await jumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
+      assert.deepEqual(await overlayPaint(jumpPanel), paper, 'jump actions share the annotation outline and shadow')
+      const redaction = page.locator('#record-r2 .record-body .record-redacted')
       await redaction.waitFor()
       assert.equal(await redaction.innerText(),'幕中文字')
       const ink = () => redaction.locator('.record-red').evaluate(el=>getComputedStyle(el).color)
       const concealed = await ink()
       await redaction.focus()
       assert.notEqual(await ink(),concealed)
-      assert.equal(await quote.locator('a a,button button,a button,button a').count(),0)
-      await quote.locator('.person-link').first().waitFor()
-      const ordinary = quote.locator('del').first()
+      await page.locator('#record-r1 del .person-link').waitFor()
+      const ordinary = page.locator('#record-r1 .record-body del').first()
       const marked = ordinary.getByRole('button',{name:'删文注释'})
       const assertNativeLine = async () => {
         assert.deepEqual(await ordinary.evaluate(el=>{
@@ -753,17 +772,7 @@ try {
       await assertNativeLine()
       await page.locator('.record-annotation-popup[data-open]').waitFor()
       await assertNativeLine()
-      const scripts = quote.locator('del').nth(1)
-      const centers = await scripts.evaluate(el=>[el.querySelector('.record-sup'),el,el.querySelector('.record-sub')].map(n=>{
-        const rect=n.getBoundingClientRect()
-        return rect.top+rect.height/2
-      }))
-      assert.ok(centers[0]<centers[1] && centers[1]<centers[2], 'annotation labels must follow the script baseline')
       await page.mouse.move(0,0)
-      await redaction.locator('.record-red').click()
-      await jumpPanel.waitFor()
-      assert.equal(await jumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
-      assert.deepEqual(await overlayPaint(jumpPanel), paper, 'jump actions share the annotation outline and shadow')
       const pieces = page.locator('#record-r2 .quote-link[href$="#quote-qr2"]')
       const body = page.locator('#record-r2 .record-body')
       assert.deepEqual(await body.locator('.person-link').allTextContents(), ['人物一'])
@@ -799,10 +808,11 @@ try {
       await assertLines(0, 0)
       await covered.click()
       await page.waitForURL(/quotes#quote-qr2$/)
-      await redaction.press('Enter')
+      await quote.locator('[data-quote-source]').press('Enter')
       await jumpPanel.waitFor()
       await jumpPanel.getByRole('button', { name: '返回' }).click()
       await quote.waitFor()
+      await quote.locator('[data-quote-source]').click()
       await ordinary.locator('.person-link').click()
       await page.waitForURL(/person\?id=p2$/)
       await page.getByRole('heading', {level:1, name:'人物p2'}).waitFor()
@@ -1055,12 +1065,14 @@ try {
     await visitRoute(touch, route)
     assert.equal(await touch.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `mobile ${route}`)
     if (route === 'quotes') {
-      await touch.locator('#quote-qr2 .record-redacted').tap()
+      await touch.locator('#quote-qr2 [data-quote-source]').tap()
       await mobileJumpPanel.waitFor()
       assert.equal(await mobileJumpPanel.evaluate(el => el.parentElement.previousElementSibling.id), 'record-r2')
       await touch.locator('#record-r2 del .quote-link').filter({hasText:'姓名'}).tap()
       await touch.waitForURL(/quotes#quote-qr2$/)
-      await touch.locator('#quote-qr2 del .person-link').tap()
+      assert.equal(await touch.locator('#quote-qr2 del .person-link').count(),0)
+      await touch.locator('#quote-qr2 [data-quote-source]').tap()
+      await touch.locator('#record-r1 del .person-link').tap()
       await touch.waitForURL(/person\?id=p2$/)
       await touch.getByRole('heading', {level:1, name:'人物p2'}).waitFor()
     }

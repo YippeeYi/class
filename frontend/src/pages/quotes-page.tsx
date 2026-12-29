@@ -1,17 +1,10 @@
 import { ArrowUpRight } from 'lucide-react'
-import {
-  type KeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
-import { MarkupContent } from '@/components/archive/markup-content'
+import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -24,31 +17,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
-import { stripMarkup } from '@/lib/markup'
+import { parseQuizMarkup, previewText } from '@/lib/markup'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
-
-// Redactions sit above the card link for hover and focus. Forward their
-// activation to that link, leaving embedded references and controls alone.
-function activateRedaction(event: ReactMouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) {
-  const hit = event.target
-  if (
-    event.defaultPrevented ||
-    !(hit instanceof Element) ||
-    !event.currentTarget.contains(hit) ||
-    !hit.closest('.record-redacted') ||
-    hit.closest('a, button, video, [role="button"]')
-  )
-    return
-  const source = event.currentTarget.querySelector<HTMLAnchorElement>('[data-quote-source]')
-  if ('key' in event) {
-    if (event.key !== 'Enter' || !hit.matches('.record-redacted')) return
-    event.preventDefault()
-    source?.click()
-  } else {
-    source?.dispatchEvent(new MouseEvent('click', event.nativeEvent))
-  }
-}
 
 export function QuotesPage() {
   const [sort, setSort] = useState<'id' | 'quote'>('id')
@@ -64,8 +35,8 @@ export function QuotesPage() {
   const quotes = useMemo(
     () =>
       [...(resource.data?.quotes || [])].sort((a, b) => {
-        const left = sort === 'quote' ? stripMarkup(a.quote) : a.id
-        const right = sort === 'quote' ? stripMarkup(b.quote) : b.id
+        const left = sort === 'quote' ? previewText(parseQuizMarkup(a.quote)) : a.id
+        const right = sort === 'quote' ? previewText(parseQuizMarkup(b.quote)) : b.id
         return left.localeCompare(right, 'zh-CN') * (recordOrder === 'descending' ? -1 : 1)
       }),
     [recordOrder, resource.data, sort],
@@ -136,8 +107,6 @@ export function QuotesPage() {
                 id={id}
                 key={quote.id}
                 className={`${interactiveSurfaceVariants({ kind: 'card', selected: anchor === id })} quote-record-link relative min-w-0 scroll-mt-24`}
-                onClick={activateRedaction}
-                onKeyDown={activateRedaction}
               >
                 <Link
                   data-quote-source
@@ -176,8 +145,8 @@ export function QuotesPage() {
                         {quote.id}
                       </span>
                     </div>
-                    <blockquote id={`text-${id}`} className="my-4">
-                      <MarkupContent content={quote.quote} className="font-book font-medium" />
+                    <blockquote id={`text-${id}`} className="my-4 font-book font-medium">
+                      <QuizMarkupContent content={quote.quote} />
                     </blockquote>
                     <div className="quote-card-footer flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-meta">
                       <div id={`source-${id}`} className="grid min-w-0 gap-1">

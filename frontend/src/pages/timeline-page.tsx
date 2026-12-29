@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { textLinkClassName } from '@/components/archive/interaction'
+import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -12,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs } from '@/components/ui/tabs'
 import { useArchive, useReadingPosition } from '@/features/archive/archive-context'
-import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { DailyDistributionCell, dailyAuthorColor } from '@/features/timeline/daily-distribution'
 import {
   AuthorDistributionChartPanel,
@@ -29,8 +29,6 @@ import {
   topTimelineEntries as topEntries,
 } from '@/features/timeline/timeline-model'
 import { usePersistentHighlight } from '@/hooks/use-persistent-highlight'
-import { stripMarkup } from '@/lib/markup'
-import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import { recordAuthorHref } from '@/lib/record-identity'
 import { prepareRecordJump, recordClientHref, recordPeriodLink } from '@/lib/record-navigation'
@@ -47,7 +45,6 @@ function jumpToPeriod(id: string) {
 }
 
 export function TimelinePage() {
-  const { hideProfanity } = useContentPreferences()
   const resource = useArchive()
   const navigate = useNavigate()
   const [routeParams, setParams] = useSearchParams()
@@ -148,24 +145,14 @@ export function TimelinePage() {
       ),
     [resource.data?.people],
   )
-  const knownQuotes = useMemo(
-    () =>
-      new Map(
-        chapterQuotes.map((quote) => [
-          quote.id,
-          filterProfanity(stripMarkup(quote.quote), hideProfanity),
-        ]),
-      ),
-    [hideProfanity, chapterQuotes],
-  )
   const quoteById = useMemo(
     () => new Map(chapterQuotes.map((quote) => [quote.id, quote])),
     [chapterQuotes],
   )
   const daysInMonth = year && month ? new Date(Number(year), Number(month), 0).getDate() : 31
   const { people, authors, quotes, activeDays, daily } = useMemo(
-    () => timelineMonthStats(selectedRecords, metric, knownQuotes, daysInMonth),
-    [daysInMonth, knownQuotes, metric, selectedRecords],
+    () => timelineMonthStats(selectedRecords, metric, quoteById, daysInMonth),
+    [daysInMonth, quoteById, metric, selectedRecords],
   )
   const authorColors = useMemo(
     () =>
@@ -597,7 +584,9 @@ export function TimelinePage() {
                       {
                         title: '高频名言',
                         values: topEntries(quotes, 8),
-                        label: (id: string) => knownQuotes.get(id) || id,
+                        label: (id: string) => (
+                          <QuizMarkupContent content={quoteById.get(id)?.quote || id} />
+                        ),
                         href: undefined,
                         onSelect: openQuoteSource,
                       },
@@ -611,7 +600,11 @@ export function TimelinePage() {
                             group.values.map(([id, value]) => {
                               const content = (
                                 <>
-                                  <span>{group.label(id)}</span>
+                                  {group.onSelect ? (
+                                    group.label(id)
+                                  ) : (
+                                    <span>{group.label(id)}</span>
+                                  )}
                                   <Badge variant="secondary">
                                     {value.toLocaleString()} {unit}
                                   </Badge>
@@ -623,6 +616,7 @@ export function TimelinePage() {
                                   key={id}
                                   variant="ghost"
                                   size="sm"
+                                  className="h-auto min-h-8 whitespace-normal text-left"
                                   onClick={() => group.onSelect?.(id)}
                                 >
                                   {content}

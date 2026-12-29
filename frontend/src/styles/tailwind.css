@@ -1406,10 +1406,22 @@ body .app-interactive-media:not(:disabled):active {
     color: currentColor;
   }
   .quiz-safe-markup {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     color: inherit;
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
+  }
+  .quiz-safe-markup .record-latex {
+    display: inline-block;
+    max-width: calc(100% - 0.24em);
+    overflow-x: auto;
+    vertical-align: middle;
+  }
+  .quiz-safe-markup .record-latex--block {
+    display: block;
   }
   .quiz-markup-table {
     overflow: visible;
@@ -1786,18 +1798,6 @@ body .app-interactive-media:not(:disabled):active {
 .quote-record-link .record-markup {
   font-size: var(--quote-size);
   line-height: 1.7;
-}
-
-.quote-record-link .record-redacted {
-  cursor: pointer;
-}
-
-/* Let references inside a quotation receive clicks above its separate source link. */
-.quote-record-link
-  .record-markup
-  :is(a, button, .record-annotation, video, .record-redacted, .record-table-scroll) {
-  position: relative;
-  z-index: 2;
 }
 
 /* The quote source action already owns layout space. Only paint changes during
