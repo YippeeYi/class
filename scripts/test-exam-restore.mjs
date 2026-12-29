@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { examFixture } from './test-exams.mjs'
+import { examFixture,priorBank,testGrades } from './test-exams.mjs'
 
 const dir=await mkdtemp('/tmp/class-exam-pg-')
 const env={PATH:process.env.PATH,HOME:dir,LC_ALL:'C',PGHOST:dir,PGPORT:'58379',PGUSER:'exam_test',PGDATABASE:'postgres'}
@@ -43,7 +43,10 @@ try{
   const discard='20261229074303_exam_draft_forget'
   const draftSql=await sqlFile('supabase/migrations/'+discard+'.sql')
   const down=await sqlFile('supabase/rollbacks/'+discard+'.down.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql)
+  const paths='20261229151128_exam_variable_paths'
+  const v3=await sqlFile('supabase/migrations/'+paths+'.sql')
+  const revert=await sqlFile('supabase/rollbacks/'+paths+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -68,7 +71,7 @@ try{
   query('begin;'+pairing+'commit;')
   assert.equal(query('select grader from class_archive_internal.exam_papers'),'1')
   query("delete from class_archive_internal.exam_papers where items='[]'")
-  query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(bank))+'::jsonb)')
+  query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(priorBank(bank)))+'::jsonb)')
   const callers=['NORMAL','ADMIN'].map(role=>{
     const token=query("select verify_invite_code('NATIVE-"+role+"')->>'accessToken'")
     return "begin;set local role anon;set local request.headers="+quote(JSON.stringify({'x-class-record-access':token}))+";select class_exam("
@@ -105,6 +108,15 @@ try{
   query('begin;'+draftSql+'commit;')
   query('begin;'+draftSql+down+'commit;','pre_draft')
   assert.equal(query(rpc,'pre_draft'),previous)
+  const beforeV3=query(rpc)
+  query('begin;'+v3+revert+'commit;')
+  assert.equal(query(rpc),beforeV3)
+  query('begin;'+v3+'commit;')
+  await testGrades(async (item,value)=>JSON.parse(query('select class_archive_internal.exam_marks_v3('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
+  assert.equal(query("select grader from class_archive_internal.exam_papers where id="+quote(id)),'2')
+  query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(bank))+'::jsonb)')
+  assert.equal(JSON.parse(query(callers[0]+"'today');commit;")).id,id)
+  assert.equal(query("select has_function_privilege('anon','class_archive_internal.exam_marks_v3(jsonb,jsonb)','execute')"),'f')
   dump('after_exam')
   restore('after_exam')
   assert.equal(query(checksum,'after_exam'),expected)
@@ -139,6 +151,7 @@ try{
   assert.match(race.find(r=>r.status==='rejected').reason.stderr,/Removed|Challenge state changed/)
   assert.equal(query("select count(*) from class_archive_internal.exam_attempts where paper_id="+quote(raceId),'after_exam'),race[1].status==='fulfilled'?'1':'0')
   const blank=challenge()
+  assert.equal(query('select grader from class_archive_internal.exam_papers where id='+quote(blank),'after_exam'),'3')
   const results=await Promise.all(Array.from({length:4},()=>{
     const child=asyncRun('psql',[...psql,'-d','after_exam'],{env})
     child.child.stdin.end(discardDraft(blank))

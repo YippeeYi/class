@@ -2,10 +2,10 @@
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { buildQuestions, pickQuestion } from '../frontend/src/features/quiz/quiz-engine.ts'
-import { buildGraph, explore, remainingPath, shuffled } from '../frontend/src/features/games/graph.ts'
+import { buildGraph, explore, shuffled } from '../frontend/src/features/games/graph.ts'
 import { archiveFacts, balancedFacts } from '../frontend/src/features/games/guess.ts'
 import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
-import { stripMarkup, extractParticipantIds, extractMarkupReferences } from '../frontend/src/lib/markup.ts'
+import { parseQuizMarkup, previewText, connectionPreview, extractParticipantIds } from '../frontend/src/lib/markup.ts'
 import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
 
 export const blueprint = [
@@ -14,6 +14,20 @@ export const blueprint = [
   { type:'pair', count:2, points:10 },
 ]
 
+// Blanks in the free quiz retain local answers for feedback. A paper never may.
+function freeze(nodes) {
+  return nodes.map(n=>{
+    if(n.type==='blank')return {type:'text',value:'____'}
+    if(n.type==='style')return {...n,children:freeze(n.children)}
+    if(n.type==='table')return {...n,rows:n.rows.map(row=>row.map(freeze))}
+    return n
+  })
+}
+function content(nodes){
+  const body=previewText(nodes)
+  return nodes.some(n=>n.type!=='text') ? {body,preview:nodes} : {body}
+}
+
 function ordinary(records,people) {
   const bySource = new Map(records.map(r=>['record:'+recordStableKey(r),r]))
   return buildQuestions(records,people,[]).flatMap(template=>{
@@ -21,15 +35,14 @@ function ordinary(records,people) {
     const row=bySource.get(q.sourceId)
     if(!row || q.body.length<9 || q.body.length>420 || !q.answer.trim() ||
        q.answer.length>64 || q.choices.some(s=>s.length>80) || /\[\[|\]\]/.test(q.body))return []
-    let body=q.body
-    if(q.blankReference){
-      if(!body.includes(q.answer))return []
-      body=body.replaceAll(q.answer,'____')
-    }
-    if(q.sideText)body+='\n记录人　'+q.sideText
+    const nodes=freeze(parseQuizMarkup(q.markupBody||q.body,q.blankReference))
+    if(q.sideText)nodes.push({type:'text',value:'\n记录人　'+q.sideText})
+    const projected=content(nodes)
+    const body=projected.body
+    if(q.blankReference&&(!body.includes('____')||body.includes(q.answer)))return []
     if(q.type==='fill' && q.content==='author' && !/^[a-z]{2,8}$/i.test(row.author))return []
     if(q.content==='date' && body.includes(q.answer))return []
-    const question={type:q.type,prompt:q.prompt,body,options:q.choices}
+    const question={type:q.type,prompt:q.prompt,...projected,options:q.choices}
     const answer=q.choices.length ? String(q.choices.indexOf(q.answer)) : q.answer
     if(answer==='-1')return []
     return [{question,answer,group:row.archiveId,sources:[row.archiveId]}]
@@ -37,69 +50,98 @@ function ordinary(records,people) {
 }
 
 const option = p=>({id:p.id,name:p.name})
-// Preserve marked names even when an event falls near the end of a long record.
-function excerpt(record){
-  const body=stripMarkup(record.content).trim()
-  if(body.length<=120)return body
-  const spans=[]
-  for(const marker of extractMarkupReferences(record.content).personMarkers){
-    const name=stripMarkup(marker.label).trim()
-    const i=body.indexOf(name)
-    if(name&&i>=0)spans.push([Math.max(0,i-16),Math.min(body.length,i+name.length+16)])
+// Independent bounded BFS over only frozen choices, with record indices as answer values.
+export function shortestPath({question:q,members}) {
+  const queue=[{id:q.start,path:[]}]
+  const seen=new Set([q.start])
+  for(const {id,path} of queue){
+    for(const [index,group] of members.entries()){
+      if(!group.includes(id))continue
+      for(const next of group){
+        if(seen.has(next)||!q.people.some(p=>p.id===next))continue
+        const route=[...path,String(index)]
+        if(next===q.end)return route
+        seen.add(next)
+        if(route.length<11)queue.push({id:next,path:[...route,next]})
+      }
+    }
   }
-  let end=0,text=''
-  for(const [left,right] of spans.sort((a,b)=>a[0]-b[0])){
-    if(right<=end)continue
-    text+=(left>end?'…':'')+body.slice(Math.max(left,end),right)
-    end=right
-  }
-  return text && text.length<=220 ? text+(end<body.length?'…':'') : ''
+  return null
 }
 
 function connections(graph,random){
   const list=[]
-  const ids=[...graph.appearances.keys()]
-  const marked=new Map()
-  for(const id of ids){
-    for(const r of graph.appearances.get(id)){
-      if(!marked.has(r))marked.set(r,[])
-      marked.get(r).push(id)
+  const summaries=new Map()
+  for(const [id,records] of graph.appearances){
+    for(const row of records){
+      if(!summaries.has(row)){
+        const summary=content(connectionPreview(row.content))
+        summaries.set(row,{summary,key:row.date+'|'+summary.body.replace(/\s/g,''),ids:[]})
+      }
+      summaries.get(row).ids.push(id)
     }
   }
-  for(const start of shuffled(ids,random)){
-    const {distances}=explore(graph,start)
-    const goals=shuffled([...distances].filter(([,n])=>n>=2 && n<=4),random)
-    for(const [end,steps] of goals.slice(0,5)){
-      const route=remainingPath(graph,start,end,[])
-      const rows=new Set(route.map(s=>s.record))
-      const names=new Set([start,...route.map(s=>s.to)])
-      // Include alternate shortest routes when they fit the fixed board.
-      for(const mid of shuffled(graph.edges.get(start).keys(),random)){
-        if(names.has(mid))continue
-        const tail=remainingPath(graph,mid,end,[])
-        if(tail.length!==steps-1)continue
-        rows.add(graph.edges.get(start).get(mid)[0])
-        names.add(mid)
-        for(const edge of tail){rows.add(edge.record);names.add(edge.to)}
+  // Use actual markers and require both endpoint names in the visible prefix.
+  const adjacency=new Map()
+  for(const [row,{summary,ids}] of summaries){
+    const visible=ids.filter(id=>summary.body.includes(graph.names.get(id).name))
+    for(const id of visible)for(const to of visible){
+      if(id===to)continue
+      if(!adjacency.has(id))adjacency.set(id,new Map())
+      const edges=adjacency.get(id)
+      if(!edges.has(to))edges.set(to,[])
+      edges.get(to).push(row)
+    }
+  }
+  const scoped={...graph,edges:adjacency}
+  for(const start of shuffled(adjacency.keys(),random)){
+    const {distances,parents}=explore(scoped,start)
+    const goals=shuffled([...distances].filter(([,n])=>n>=2&&n<=4),random)
+    for(const [end,d] of goals.slice(0,8)){
+      const route=[end]
+      while(route[0]!==start)route.unshift(parents.get(route[0]).from)
+      const back=explore(scoped,end,new Set([start]))
+      const routes=[]
+      // Try different first hops, including a detour one hop beyond their shortest continuation.
+      for(const mid of shuffled(adjacency.get(start).keys(),random)){
+        if(!back.distances.has(mid))continue
+        for(const next of shuffled(adjacency.get(mid).keys(),random)){
+          if(!back.distances.has(next))continue
+          const chain=[start,mid,next]
+          while(chain.at(-1)!==end)chain.push(back.parents.get(chain.at(-1)).from)
+          if(chain.length>7||new Set(chain).size!==chain.length||chain.join()===route.join())continue
+          routes.push(chain)
+          if(routes.length>=48)break
+        }
+        if(routes.length>=48)break
+      }
+      routes.sort((a,b)=>Number(a.length===d+1)-Number(b.length===d+1))
+      for(const alternate of routes){
+        const ids=new Set([...route,...alternate])
+        const rows=new Map()
+        let valid=true
+        for(const path of [route,alternate])for(let j=1;j<path.length;j++){
+          const edges=adjacency.get(path[j-1]).get(path[j])
+          const row=edges.find(r=>rows.get(summaries.get(r).key)===r)||
+            shuffled(edges,random).find(r=>!rows.has(summaries.get(r).key))
+          if(!row){valid=false;break}
+          rows.set(summaries.get(row).key,row)
+        }
+        if(!valid||rows.size<3)continue
+        const fixed=shuffled(rows.values(),random)
+        const question={type:'links',start,end,maxSteps:6,
+          people:shuffled(ids,random).map(id=>option(graph.names.get(id))),
+          records:fixed.map((r,i)=>({number:i+1,date:r.date,...summaries.get(r).summary}))}
+        const item={question,group:[start,end].sort().join('/'),sources:fixed.map(r=>r.archiveId),
+          members:fixed.map(r=>summaries.get(r).ids.filter(id=>ids.has(id)))}
+        const answer=shortestPath(item)
+        if(!answer||answer.length<3||answer.length>11)continue
+        if(![route,alternate].every(path=>path.slice(1).every((id,i)=>
+          item.members.some(group=>group.includes(id)&&group.includes(path[i])))))continue
+        list.push({...item,answer})
         break
       }
-      for(const r of shuffled(marked.keys(),random)){
-        if(rows.size>=steps+4)break
-        const members=marked.get(r)
-        if(members.length>=2 && members.some(id=>names.has(id)))rows.add(r)
-      }
-      for(const id of shuffled(ids,random)){
-        if(names.size>=8)break
-        names.add(id)
-      }
-      const fixed=shuffled(rows,random)
-      const question={type:'links',start,end,steps,
-        people:shuffled(names,random).map(id=>option(graph.names.get(id))),
-        records:fixed.map((r,i)=>({number:i+1,date:r.date,body:excerpt(r)}))}
-      if(question.records.some(r=>!r.body.trim()))continue
-      const answer=route.flatMap(s=>[String(fixed.indexOf(s.record)),s.to]).slice(0,-1)
-      list.push({question,answer,group:[start,end].sort().join('/'),sources:fixed.map(r=>r.archiveId),
-        members:fixed.map(r=>marked.get(r).filter(id=>names.has(id)))})
+      if(list.length>=120)return list
     }
   }
   return list
@@ -163,7 +205,7 @@ export function compileBank(input,random=Math.random){
     if(new Set(items.filter(i=>i.question.type===section.type).map(i=>i.group)).size<section.count)
       throw Error('Insufficient distinct sources for '+section.type)
   }
-  return {version:randomUUID(),rules:blueprint,items}
+  return {version:randomUUID(),grader:3,rules:blueprint,items}
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){

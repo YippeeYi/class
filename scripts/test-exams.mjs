@@ -5,9 +5,38 @@ import {fileURLToPath} from 'node:url'
 import {annotationFixture} from './test-annotations.mjs'
 import {classmates,events} from './sample/deduction.mjs'
 import {archiveFacts,guessRound} from '../frontend/src/features/games/guess.ts'
-import {assignments,compileBank} from './exam-bank.mjs'
+import {assignments,compileBank,shortestPath} from './exam-bank.mjs'
 
 const migration='20261228001600_archive_exams'
+export function priorBank(bank){
+  const copy=structuredClone(bank)
+  copy.version=randomUUID()
+  delete copy.grader
+  for(const {question:q,answer} of copy.items){
+    delete q.preview
+    if(q.type==='links'){
+      delete q.maxSteps
+      q.steps=(answer.length+1)/2
+      q.records.forEach(r=>{delete r.preview})
+    }
+  }
+  return copy
+}
+
+export async function testGrades(grade){
+  const routes=['abz','acz','adez','afghz','aijklz','amnopqz']
+  const people=[...new Set(routes.join(''))].map(id=>({id,name:id}))
+  const members=[]
+  const paths=routes.map(s=>[...s.slice(1)].flatMap((p,i)=>[String(members.push([s[i],p])-1),p]).slice(0,-1))
+  const item={question:{type:'links',maxSteps:6,people,start:'a',end:'z',records:members.map(()=>({}))},members,answer:paths.at(-1)}
+  const scores=[]
+  for(const path of paths)scores.push(await grade(item,path))
+  assert.deepEqual(scores,[10,10,8,6,4,2])
+  for(const a of [null,'1',[],['0'],['0','b'],['0','','1'],['0','b','0','a','0','b','1'],['0','b','3'],['999','b','1'],[0,'b','1'],['0','unknown','1'],[...paths.at(-1),'x','0']]){
+    assert.equal(await grade(item,a),0)
+  }
+  console.log('Server path scores for 2/2/3/4/5/6 steps:',scores.join('/'),'invalid=0')
+}
 export async function examFixture(){
   const fixture=await annotationFixture()
   const {db,scalar,rpc}=fixture
@@ -45,7 +74,15 @@ export async function examFixture(){
   }
   assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例/)
   for(const item of bank.items.filter(i=>i.question.type==='links')){
-    for(const record of item.question.records)assert.match(record.body,/小.和小./)
+    assert.equal(item.question.steps,undefined)
+    assert.equal(item.question.maxSteps,6)
+    assert.deepEqual(item.answer,shortestPath(item))
+    const summaries=item.question.records.map(r=>r.date+r.body)
+    assert.equal(new Set(summaries).size,summaries.length)
+    for(const record of item.question.records){
+      assert(Array.from(record.body).length<=21)
+      if(item.question.start.startsWith('s'))assert.match(record.body,/小.和小./)
+    }
   }
   assert.equal(await install(bank),bank.version)
   const call=(token,action,paper_id=null,payload={})=>rpc(token,'class_exam',{action,paper_id,payload})
@@ -100,8 +137,9 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     assert.deepEqual(await pairGrade(value),[expected])
   }
   for(const invalid of [[a,a,c],[a,b,'missing'],[a,b],[a,b,null],a,[1,2,3]])await assert.rejects(pairGrade(invalid))
-  assert.equal(await scalar('(select grader from class_archive_internal.exam_papers where id=$1)',[id]),2)
-  const multi=bank.items.find(i=>i.question.type==='links'&&i.question.steps===4)
+  assert.equal(await scalar('(select grader from class_archive_internal.exam_papers where id=$1)',[id]),3)
+  await testGrades(async(item,value)=>(await scalar('class_archive_internal.exam_marks_v3($1::jsonb,$2::jsonb)',[JSON.stringify([item]),JSON.stringify([value])]))[0])
+  const multi=priorBank(bank).items.find(i=>i.question.type==='links'&&i.question.steps===4)
   assert(multi,'ring has two shortest routes')
   const q=multi.question
   const alternate=[]
@@ -116,6 +154,13 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   }
   const grade=a=>scalar('class_archive_internal.exam_marks_v1($1::jsonb,$2::jsonb)',[JSON.stringify([{...multi,question:{...q,points:10}}]),JSON.stringify([a])])
   assert.deepEqual(await grade(alternate),[10])
+  for(const v of [2,3]){
+    const path=v===2?multi:bank.items.find(i=>i.group===multi.group)
+    for(const a of [alternate,multi.answer]){
+      const marks=await scalar('class_archive_internal.exam_marks_v'+v+'($1::jsonb,$2::jsonb)',[JSON.stringify([{...path,question:{...path.question,points:10}}]),JSON.stringify([a])])
+      assert.deepEqual(marks,[10])
+    }
+  }
   assert.deepEqual(await grade(multi.answer),[10])
   assert.deepEqual(await grade([alternate[2],...alternate.slice(1)]),[0])
   await db.exec("update class_records set content='归档后修订' where file_name='fixture-0'")
@@ -260,6 +305,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   await assert.rejects(library(normal))
   for(const action of ['reveal','catalog','forget'])await assert.rejects(call(normal,action,challenge.id),e=>e.code==='42501')
   await assert.rejects(call(normal,'forget',blank.id,draft),e=>e.code==='42501')
+  await assert.rejects(db.exec(await readFile('supabase/rollbacks/20261229151128_exam_variable_paths.down.sql','utf8')),/Keep the active/)
   await db.exec(await readFile('supabase/rollbacks/20261229074303_exam_draft_forget.down.sql','utf8'))
   await db.exec(await readFile('supabase/rollbacks/20261228163542_exam_review.down.sql','utf8'))
   assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_locks)'),15)
