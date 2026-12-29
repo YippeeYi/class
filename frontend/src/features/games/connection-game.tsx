@@ -25,7 +25,7 @@ import {
   type Step,
   sharesRecord,
 } from './graph'
-import { Evidence, Excerpt, Feedback, PersonLink } from './shared'
+import { CompactFeedback, Excerpt, Feedback, steadyAction } from './shared'
 
 function sameTrail(a: Step[], b: Step[]) {
   return (
@@ -37,17 +37,7 @@ function sameTrail(a: Step[], b: Step[]) {
   )
 }
 
-function Trail({
-  graph,
-  path,
-  title,
-  expanded = true,
-}: {
-  graph: Graph
-  path: Step[]
-  title?: string
-  expanded?: boolean
-}) {
+function Trail({ graph, path, title }: { graph: Graph; path: Step[]; title?: string }) {
   const first = graph.names.get(path[0]?.from ?? '')
   if (!first) return null
   return (
@@ -57,16 +47,16 @@ function Trail({
           {title} · {path.length} 步
         </SectionHeading>
       )}
-      <PersonLink person={first} />
+      <strong>{first.name}</strong>
       {path.map((step) => {
         const next = graph.names.get(step.to)
         return (
           <div key={step.to}>
             <div className="my-1 ml-2 border-l-2 border-primary/40 pl-4">
-              {!expanded && <Excerpt record={step.record} />}
-              <Evidence record={step.record} expanded={expanded} />
+              <span className="text-meta text-primary">{step.record.date || '日期待考'}</span>
+              <Excerpt record={step.record} />
             </div>
-            {next && <PersonLink person={next} />}
+            {next && <strong>{next.name}</strong>}
           </div>
         )
       })}
@@ -141,7 +131,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
           prompt={<Endpoints start={name(start)} goal={name(goal)} />}
           footer={
             <QuestionFooter>
-              <div className="min-w-0 flex-1 text-sm leading-[1.25] [&_[data-slot=alert-title]]:mb-0">
+              <CompactFeedback>
                 {notice ? (
                   <span role="status">{notice}</span>
                 ) : won ? (
@@ -156,9 +146,9 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 ) : wrong ? (
                   <Feedback correct={false}>该记录未同时包含两人</Feedback>
                 ) : null}
-              </div>
+              </CompactFeedback>
               <Button
-                className="min-h-10 [--app-press-scale-x:1] [--app-press-scale-y:1] [--app-press-shift:0px]"
+                className={steadyAction}
                 disabled={!over && (!person || !record)}
                 onClick={over ? next : confirm}
               >
@@ -222,9 +212,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                       }}
                     >
                       <span className="block text-meta text-primary">{row.date || '日期待考'}</span>
-                      <span className="font-normal">
-                        <Excerpt record={row} />
-                      </span>
+                      <Excerpt record={row} />
                     </QuestionOption>
                   ))}
                 </div>
@@ -276,7 +264,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                     路径详情
                   </CollapsibleTrigger>
                   <CollapsibleContent className="py-2">
-                    <Trail graph={graph} path={path} expanded={false} />
+                    <Trail graph={graph} path={path} />
                   </CollapsibleContent>
                 </Collapsible>
               )

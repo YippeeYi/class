@@ -2,12 +2,11 @@ import { ArrowUpRight, Check, ChevronDown, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { textLinkClassName } from '@/components/archive/interaction'
-import { MarkupContent } from '@/components/archive/markup-content'
+import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { useFilteredText } from '@/features/preferences/content-preferences'
-import { stripMarkup } from '@/lib/markup'
+import { connectionPreview } from '@/lib/markup'
 import { recordAnchorId, recordDisplayTitle, recordReadingHref } from '@/lib/record-identity'
 import { isModifiedRecordClick, prepareRecordJump, recordClientHref } from '@/lib/record-navigation'
 import type { Person, RecordItem } from '@/types/domain'
@@ -34,9 +33,10 @@ export function PersonLink({ person }: { person: Person }) {
 }
 
 export function Excerpt({ record }: { record: RecordItem }) {
-  const text = useFilteredText(stripMarkup(record.content))
   return (
-    <span className="line-clamp-2 font-book text-data whitespace-normal">{text || '查看原文'}</span>
+    <div className="min-w-0 max-w-full font-book text-data whitespace-normal">
+      <QuizMarkupContent content={connectionPreview(record.content)} />
+    </div>
   )
 }
 
@@ -72,8 +72,18 @@ export function Evidence({ record, expanded = false }: { record: RecordItem; exp
         </Link>
       </div>
       <CollapsibleContent className="min-w-0 py-2">
-        <MarkupContent content={record.content} interactionMode="references" />
+        <QuizMarkupContent content={record.content} />
       </CollapsibleContent>
     </Collapsible>
   )
 }
+
+export function CompactFeedback({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-w-0 flex-1 text-sm leading-[1.25] [&_[data-slot=alert-title]]:mb-0">
+      {children}
+    </div>
+  )
+}
+export const steadyAction =
+  'min-h-10 [--app-press-scale-x:1] [--app-press-scale-y:1] [--app-press-shift:0px]'

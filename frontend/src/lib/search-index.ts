@@ -1,5 +1,12 @@
 import { normalizeText, personRole, roleLabels, unique } from '@/lib/archive'
-import { extractMarkupReferences, stripMarkup, visiblePersonAliases } from '@/lib/markup'
+import {
+  extractMarkupReferences,
+  parseQuizMarkup,
+  previewText,
+  type QuizMarkupNode,
+  stripMarkup,
+  visiblePersonAliases,
+} from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { quoteRecordTarget } from '@/lib/quote-navigation'
 import {
@@ -22,6 +29,7 @@ export type SearchResult = {
   href: string
   sortKey: string
   normalized: string
+  preview?: QuizMarkupNode[]
   relatedPeople?: RecordPerson[]
 }
 
@@ -70,7 +78,8 @@ export function buildSearchIndex({
 
   return [
     ...[...records].sort(compareEventDates).map((record, index) => {
-      const content = visiblePlainText(record.content, hideProfanity)
+      const preview = parseQuizMarkup(record.content)
+      const content = filterProfanity(previewText(preview), hideProfanity).trim()
       const chapter = record.chapter === 'continuation' ? '续篇' : '正篇'
       const title = recordDisplayTitle(record)
       const date = record.date || (!record.recordType && '日期待考')
@@ -101,6 +110,7 @@ export function buildSearchIndex({
             .join(' · '),
           meta,
           relatedPeople,
+          preview,
           text: content,
           href: recordReadingHref(record),
           sortKey: String(index).padStart(10, '0'),
@@ -146,6 +156,7 @@ export function buildSearchIndex({
           type: 'quote' as const,
           id: quote.id,
           title: content,
+          preview: parseQuizMarkup(quote.quote || quote.content),
           meta: `${chapter} · ${quote.sourceDate || '日期待考'}`,
           text: content,
           href: target.href,
@@ -168,6 +179,15 @@ export function buildSearchIndex({
           id: material.id,
           title,
           meta: related.length ? `资料 · 关联 ${related.length} 条记录` : '资料',
+          preview: [
+            ...parseQuizMarkup(material.content),
+            ...(relatedText
+              ? [
+                  { type: 'text' as const, value: ' · 关联记录：' },
+                  ...related.flatMap((r) => parseQuizMarkup(r.content)),
+                ]
+              : []),
+          ],
           text: [content, relatedText && `关联记录：${relatedText}`].filter(Boolean).join(' · '),
           href: `/materials?id=${encodeURIComponent(material.id)}`,
           sortKey: title,

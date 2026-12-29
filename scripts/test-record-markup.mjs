@@ -43,7 +43,29 @@ assert.match(serializedQuizTree, /人物标签/)
 assert.match(serializedQuizTree, /注释标签/)
 assert.doesNotMatch(serializedQuizTree, /插图标签/)
 assert.match(serializedQuizTree, /来源标签/)
-assert.match(serializedQuizTree, /隐藏内容已省略/)
+assert.match(serializedQuizTree, /〔隐藏〕/)
+assert.match(serializedQuizTree,/〔插图〕/)
+const all='[[author:aid0|作者]][[material:mid0|资料]][[quote:qid0|[[del:删]]]][[right:[[sub:乙]][[sup:甲]]]][[under:线]][[table:1x1|[[video:secret.mp4]]]][[latex-block:a+b]]'
+const safe=markup.parseQuizMarkup(all)
+assert.equal(markup.previewText(safe),'作者资料删乙甲线〔视频〕◊')
+assert.doesNotMatch(JSON.stringify(safe),/aid0|mid0|qid0|secret/)
+for(const token of ['[[latex:x+[[red:[[hide:secret]]]]]]','[[latex:[[hide:[[red:secret]]]]]]','[[latex:[[anno:secret|[[hide:x]]]]]]']){
+ const projection=markup.parseQuizMarkup(token)
+ assert.doesNotMatch(JSON.stringify(projection),/secret/)
+ assert.equal(markup.previewText(projection),'〔隐藏〕')
+}
+for(const length of [19,20,21]){
+ const plain='甲'.repeat(length)
+ assert.equal(markup.previewText(markup.connectionPreview('[[red:'+plain+']]')),plain.slice(0,20)+(length===21?'…':''))
+}
+for(const [atom,label] of [['👩‍💻','👩‍💻'],['é','é'],['[[hide:secret]]','〔隐藏〕'],['[[illu:secret.png]]','〔插图〕'],['[[video:secret.mp4]]','〔视频〕'],['[[latex:\\frac{x}{y}]]','◊']]){
+ const prefix='文'.repeat(19)
+ const nodes=markup.connectionPreview(prefix+'[[under:'+atom+'尾巴]]')
+ assert.equal(markup.previewText(nodes),prefix+label+'…')
+ assert.doesNotMatch(JSON.stringify(nodes),/尾巴|secret/)
+ if(label==='◊')assert.equal(nodes[1].children[0].source,'\\frac{x}{y}')
+}
+assert.match(JSON.stringify(markup.parseMarkup(all)),/secret.mp4/)
 assert.doesNotMatch(serializedQuizTree, /p-secret|标准答案|answer\.png|黑幕答案|answer-record/)
 const redactedIdentityTree = markup.parseQuizMarkup(
   '[[person:p1|乙]]和普通文字乙以及[[person:p1|乙]][[person:p1|小乙]][[person:p2|乙]]',
@@ -249,10 +271,10 @@ assert.doesNotMatch(JSON.stringify(quizMarkedFormula), /p01|\\[\\[|\\]\\]/)
 assert.ok(quizMarkedFormula[0].markers.some((marker) => marker.nodes[0]?.type === 'style'))
 assert.deepEqual(
   markup.parseQuizMarkup('[[latex:x+[[person:p01|a]]]]', { kind: 'person', id: 'p01', label: 'a' }),
-  [],
+  [{type:'placeholder',value:'〔隐藏〕'}],
 )
-assert.deepEqual(markup.parseQuizMarkup('[[latex:x+[[hide:私密内容]]]]'), [])
-assert.deepEqual(markup.parseQuizMarkup('[[latex:x+[[illu:a.png]]]]'), [])
+assert.deepEqual(markup.parseQuizMarkup('[[latex:x+[[hide:私密内容]]]]'), [{type:'placeholder',value:'〔隐藏〕'}])
+assert.deepEqual(markup.parseQuizMarkup('[[latex:x+[[illu:a.png]]]]'), [{type:'placeholder',value:'〔隐藏〕'}])
 assert.doesNotMatch(JSON.stringify(markup.parseQuizMarkup('[[video:a.mp4]][[illu:a.png]]')), /a\\.mp4|a\\.png/)
 console.log('Media, LaTeX and block layout AST checks passed.')
 const serializedFormula = JSON.parse('{"content":"[[latex:\\\\frac{a+b}{c}]]"}').content

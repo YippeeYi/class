@@ -1,8 +1,7 @@
-import { ScanFace } from 'lucide-react'
+import { ScanFace, X } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
-import { PersonPicker } from '@/components/archive/person-picker'
 import { Button } from '@/components/ui/button'
 import {
   ChangeQuestion,
@@ -17,7 +16,7 @@ import {
 import { recordStableKey } from '@/lib/record-identity'
 import type { Person } from '@/types/domain'
 import { type Fact, guessLimit, guessRound, type Pool, questionLimit } from './guess'
-import { Evidence, Feedback, PersonLink } from './shared'
+import { CompactFeedback, Evidence, Feedback, PersonLink, steadyAction } from './shared'
 
 export function GuessGame({ pool }: { pool: Pool }) {
   const [round, setRound] = useState(() => guessRound(pool))
@@ -79,28 +78,26 @@ export function GuessGame({ pool }: { pool: Pool }) {
           }
           prompt={over ? '本局回顾' : undefined}
           footer={
-            <QuestionFooter
-              result={result}
-              feedback={
-                notice ? (
+            <QuestionFooter>
+              <CompactFeedback>
+                {notice ? (
                   <span role="status">{notice}</span>
                 ) : over ? (
                   <Feedback correct={won}>
-                    {won ? '猜中了！' : ended ? '本局结束。' : '猜测机会已用完。'} 谜底是{' '}
-                    <PersonLink person={target} />。
+                    {won ? '猜中了！' : ended ? '本局结束。' : '猜测机会已用完。'}
+                    <PersonLink person={target} />
                   </Feedback>
-                ) : undefined
-              }
-            >
-              {over ? (
-                <Button className="min-h-10" onClick={next}>
-                  下一题
-                </Button>
-              ) : (
-                <Button variant="ghost" className="min-h-10" onClick={() => end(true)}>
-                  结束本局
-                </Button>
-              )}
+                ) : guesses.length > 0 && !id ? (
+                  <Feedback correct={false}>猜错了 · 剩余{guessLimit - guesses.length}次</Feedback>
+                ) : null}
+              </CompactFeedback>
+              <Button
+                className={steadyAction + ' w-20'}
+                variant={over ? 'default' : 'ghost'}
+                onClick={over ? next : () => end(true)}
+              >
+                {over ? '下一题' : '结束本局'}
+              </Button>
             </QuestionFooter>
           }
         >
@@ -115,43 +112,35 @@ export function GuessGame({ pool }: { pool: Pool }) {
                     const excluded = marked.includes(p)
                     const missed = guesses.includes(p)
                     return (
-                      <QuestionOption
-                        key={p.id}
-                        aria-label={
-                          missed
-                            ? `${p.name}，已猜错`
-                            : excluded
-                              ? `${p.name}，已划除，可恢复`
-                              : p.name
-                        }
-                        className={`relative min-h-11 justify-center px-2 py-1 ${missed ? 'is-wrong' : excluded ? 'line-through' : ''}`}
-                        disabled={missed}
-                        aria-pressed={excluded}
-                        onClick={() => {
-                          if (id === p.id) select('')
-                          mark(excluded ? marked.filter((x) => x !== p) : [...marked, p])
-                        }}
-                      >
-                        {p.name}
-                        {missed && (
-                          <span className="absolute right-1" aria-hidden="true">
-                            ×
-                          </span>
-                        )}
-                      </QuestionOption>
+                      <div key={p.id} className="relative min-w-0">
+                        <QuestionOption
+                          aria-label={missed ? `${p.name}，已猜错` : p.name}
+                          className={`w-full min-h-11 justify-center pl-1 pr-10 py-1 ${missed ? 'is-wrong' : excluded ? 'line-through' : ''}`}
+                          disabled={excluded || missed}
+                          aria-pressed={id === p.id}
+                          onClick={() => select(id === p.id ? '' : p.id)}
+                        >
+                          {p.name}
+                        </QuestionOption>
+                        <Button
+                          data-question-option=""
+                          aria-label={`${excluded ? '恢复' : '划除'}${p.name}`}
+                          aria-pressed={excluded}
+                          disabled={missed}
+                          variant="ghost"
+                          className="absolute right-0 top-0 h-full w-10 px-0 aria-pressed:text-primary"
+                          onClick={() => {
+                            if (id === p.id) select('')
+                            mark(excluded ? marked.filter((x) => x !== p) : [...marked, p])
+                          }}
+                        >
+                          <X />
+                        </Button>
+                      </div>
                     )
                   })}
                 </fieldset>
-                <div className="flex min-w-0 gap-2 border-b pb-4">
-                  <div className="min-w-0 flex-1">
-                    <PersonPicker
-                      label="猜测人物"
-                      people={available.map((p) => ({ value: p.id, label: p.name }))}
-                      value={id}
-                      disabled={!available.length}
-                      onChange={select}
-                    />
-                  </div>
+                <div className="flex justify-end border-b pb-4">
                   <Button
                     className="min-h-11"
                     disabled={!choice}
@@ -167,7 +156,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 </div>
                 {!available.length && (
                   <p role="status" className="text-control text-muted-foreground">
-                    请点击已划除的姓名恢复选择。
+                    请使用姓名右侧的叉号恢复选择。
                   </p>
                 )}
               </>

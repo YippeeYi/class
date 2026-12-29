@@ -63,7 +63,8 @@ function checkTurns(g,path,random) {
   assert.ok(choices.people.length<=4 && choices.records.length<=3)
   assert.equal(new Set(choices.people).size,choices.people.length)
   assert.equal(new Set(choices.records.map(r=>r.id)).size,choices.records.length)
-  assert.ok(choices.records.every(r=>!r.hidden))
+  assert.ok(choices.records.every(r=>!r.hidden && choices.people.some(to=>sharesRecord(g,current,to,r))))
+  assert.ok(choices.people.every(to=>choices.records.some(r=>sharesRecord(g,current,to,r))))
   const visited=new Set(['a',...path.map(step=>step.to)])
   const answer=remainingPath(g,'a','d',path)
   assert.equal(answer.at(-1)?.to,'d')
@@ -83,6 +84,14 @@ function checkTurns(g,path,random) {
 }
 for(const g of [graph,fork])for(const n of [0,0.2,0.5,0.99])checkTurns(g,[],()=>n)
 
+const branches=buildGraph(['ab','bd','ac','ce','ed','af','fg','ge'].map(k=>row(k,[...k])),people,false)
+const orders=new Set()
+for(const n of [0,0.25,0.99]){
+ const choices=connectionChoices(branches,'a','d',[],()=>n)
+ orders.add(choices.people.join())
+ assert.deepEqual(choices.people.sort(),['b','c','f'])
+}
+assert(orders.size>1)
 const sample=sampleArchive(false).tables.class_archive_records
 for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   const preview=buildGraph(rows,samplePeople,false)

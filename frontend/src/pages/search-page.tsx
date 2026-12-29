@@ -53,7 +53,11 @@ const SearchRow = memo(function SearchRow({
     <>
       <div className="flex min-w-0 items-start justify-between gap-3">
         <h3 className="text-base font-semibold leading-6">
-          <Snippet text={result.title} query={query} />
+          <Snippet
+            preview={result.type === 'quote' ? result.preview : undefined}
+            text={result.title}
+            query={query}
+          />
         </h3>
         {result.href && (
           <span className="flex shrink-0 items-center gap-1 text-meta font-medium leading-6 text-primary">
@@ -66,9 +70,9 @@ const SearchRow = memo(function SearchRow({
         <Snippet text={searchResultMeta(result, query)} query={query} />
       </p>
       {result.text && result.text !== result.title && (
-        <p className="mt-1.5 text-data">
-          <Snippet text={result.text} query={query} excerpt />
-        </p>
+        <div className="mt-1.5 text-data">
+          <Snippet text={result.text} preview={result.preview} query={query} excerpt />
+        </div>
       )}
     </>
   )

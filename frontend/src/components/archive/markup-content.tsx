@@ -211,7 +211,7 @@ type GeometryMarkupNode = MarkupNode | QuizMarkupNode
 function markupNodesText(nodes: readonly GeometryMarkupNode[]): string {
   return nodes
     .map((node) => {
-      if (node.type === 'text') return node.value
+      if (node.type === 'text' || node.type === 'placeholder') return node.value
       if (node.type === 'blank') return node.answer
       if (node.type === 'style' || node.type === 'reference' || node.type === 'annotation')
         return markupNodesText(node.children)
@@ -514,14 +514,13 @@ export function MarkupContent({
   recordBody?: boolean
   className?: string
   onRecordReference?: (recordId: string, source: HTMLElement) => void
-  interactionMode?: 'full' | 'references' | 'plain' | 'preview'
+  interactionMode?: 'full' | 'references' | 'plain'
 }) {
-  const preview = interactionMode === 'preview'
   const { layout, plainMath } = useMemo(() => {
-    if (!preview && recordBody && content.includes('[[quote:') && content.includes('[[person:'))
+    if (recordBody && content.includes('[[quote:') && content.includes('[[person:'))
       return recordQuoteLayout(parseMarkup(content))
-    return { layout: preview ? [] : normalizeMarkup(parseMarkup(content)), plainMath: undefined }
-  }, [preview, content, recordBody])
+    return { layout: normalizeMarkup(parseMarkup(content)), plainMath: undefined }
+  }, [content, recordBody])
   const navigate = useNavigate()
   const { hideProfanity } = useContentPreferences()
 
@@ -530,20 +529,8 @@ export function MarkupContent({
       const key = `${path}-${node.type}-${position}`
       if (node.type === 'text')
         return <Fragment key={key}>{filterProfanity(node.value, hideProfanity)}</Fragment>
-      if (preview && node.type === 'media')
-        return <Fragment key={key}>{node.mediaType === 'image' ? '〔图片〕' : '〔视频〕'}</Fragment>
-      if (
-        preview &&
-        node.type === 'latex' &&
-        node.markers?.some(({ node }) => node.type === 'style' && node.style === 'hide')
-      )
-        return <Fragment key={key}>〔黑幕〕</Fragment>
-      if (preview && node.type === 'table') return <Fragment key={key}>〔表格〕</Fragment>
       if (node.type === 'style') {
-        if (preview && node.style === 'hide') return <Fragment key={key}>〔黑幕〕</Fragment>
         const children = mathContent === undefined ? renderNodes(node.children, key) : mathContent
-        if (preview && (node.style === 'center' || node.style === 'right'))
-          return <Fragment key={key}>{children} </Fragment>
         if (node.style === 'del')
           return (
             <del key={key} className="record-delete">
@@ -561,7 +548,7 @@ export function MarkupContent({
         )
       }
       if (node.type === 'reference') {
-        if (interactionMode === 'plain' || preview)
+        if (interactionMode === 'plain')
           return (
             <Fragment key={key}>
               {mathContent === undefined ? renderNodes(node.children, key) : mathContent}
@@ -669,7 +656,7 @@ export function MarkupContent({
               source={node.source}
               mathSource={node.mathSource}
               markers={node.markers}
-              displayMode={!preview && node.displayMode === 'block'}
+              displayMode={node.displayMode === 'block'}
               renderMarker={(className, content) => {
                 const marker = node.markers?.find((item) => item.className === className)
                 return marker && !plainMath?.has(marker.node)
@@ -726,7 +713,6 @@ export function MarkupContent({
       )
     })
 
-  if (preview) return <>{renderNodes(parseMarkup(content), 'preview')}</>
   return (
     <div className={`record-markup ${className}`}>
       {layout.map((part) =>
@@ -807,15 +793,20 @@ function decorateQuizText({
 export function QuizMarkupContent({
   content,
   blankReference,
+  highlight,
   corrections = [],
   revealed = false,
 }: {
-  content: string
+  content: string | QuizMarkupNode[]
+  highlight?: string
   blankReference?: { kind: 'person' | 'quote'; id: string; label: string }
   corrections?: QuizCorrection[]
   revealed?: boolean
 }) {
-  const tree = useMemo(() => parseQuizMarkup(content, blankReference), [blankReference, content])
+  const tree = useMemo(
+    () => (typeof content === 'string' ? parseQuizMarkup(content, blankReference) : content),
+    [blankReference, content],
+  )
   const { hideProfanity } = useContentPreferences()
   const renderMathMarker = (nodes: QuizMarkupNode[], content: ReactNode): ReactNode => {
     const node = nodes.length === 1 ? nodes[0] : null
@@ -831,6 +822,19 @@ export function QuizMarkupContent({
   const renderNodes = (nodes: QuizMarkupNode[], path: string): ReactNode =>
     nodes.map((node, position) => {
       const key = `${path}-${node.type}-${position}`
+      if (node.type === 'placeholder') return <Fragment key={key}>{node.value}</Fragment>
+      if (highlight && node.type === 'text') {
+        const value = filterProfanity(node.value, hideProfanity)
+        const i = value.toLowerCase().indexOf(highlight.toLowerCase())
+        if (i >= 0)
+          return (
+            <Fragment key={key}>
+              {value.slice(0, i)}
+              <mark>{value.slice(i, i + highlight.length)}</mark>
+              {value.slice(i + highlight.length)}
+            </Fragment>
+          )
+      }
       if (node.type === 'blank')
         return (
           <QuizAnswerBlank

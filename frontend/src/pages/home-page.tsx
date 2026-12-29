@@ -24,7 +24,7 @@ import { Switch } from '@/components/ui/switch'
 import { useArchive } from '@/features/archive/archive-context'
 import { useContentPreferences } from '@/features/preferences/content-preferences'
 import { usePosterPointer } from '@/hooks/use-poster-pointer'
-import { stripMarkup } from '@/lib/markup'
+import { parseQuizMarkup, previewText } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { recordAnchorId } from '@/lib/record-identity'
 import { prepareRecordJump } from '@/lib/record-navigation'
@@ -33,8 +33,8 @@ import { hasAdminAccess } from '@/services/data'
 import '@/styles/home.css'
 
 const HistoryMarkup = lazy(() =>
-  import('@/components/archive/markup-content').then(({ MarkupContent }) => ({
-    default: MarkupContent,
+  import('@/components/archive/markup-content').then(({ QuizMarkupContent }) => ({
+    default: QuizMarkupContent,
   })),
 )
 
@@ -343,7 +343,10 @@ export function HomePage({
   }, [historyRecord])
   const excerpt = historyRecord?.content.trim() || ''
   const preview = useMemo(
-    () => filterProfanity(stripMarkup(excerpt), hideProfanity).replace(/\s+/g, ' ').trim(),
+    () =>
+      filterProfanity(previewText(parseQuizMarkup(excerpt)), hideProfanity)
+        .replace(/\s+/g, ' ')
+        .trim(),
     [excerpt, hideProfanity],
   )
 
@@ -431,7 +434,7 @@ export function HomePage({
                     <span className="guide-history-excerpt">
                       {excerpt.includes('[[') ? (
                         <Suspense fallback={preview}>
-                          <HistoryMarkup content={excerpt} interactionMode="preview" />
+                          <HistoryMarkup content={excerpt} />
                         </Suspense>
                       ) : (
                         preview || '这一天留下了记录。'

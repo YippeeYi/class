@@ -1,4 +1,4 @@
-import { extractParticipantIds } from '../../lib/markup.ts'
+import { connectionPreview, extractParticipantIds, previewText } from '../../lib/markup.ts'
 import { recordStableKey } from '../../lib/record-identity.ts'
 import { visibleRecords } from '../../lib/record-stream.ts'
 import type { Person, RecordItem } from '../../types/domain.ts'
@@ -133,43 +133,47 @@ export function connectionChoices(
   path: Step[],
   random = Math.random,
 ) {
-  const first = remainingPath(graph, start, goal, path)[0]
-  if (!first) return { people: [], records: [] }
-  const current = first.from
-  const options = moves(graph, start, goal, path)
-  const reachable = new Set([...options.values()].flat())
-  const people = new Set([first.to])
+  const current = path.at(-1)?.to ?? start
+  const people = new Set<string>()
   const records = new Map<string, RecordItem>()
-  // Always offer a shortest continuation, and a second route when one exists.
-  for (const id of shuffled(reachable, random)) {
-    if (people.size >= 2) break
-    people.add(id)
+  if (current === goal) return { people: [], records: [] }
+  const { distances } = explore(graph, goal, new Set([start, ...path.map((s) => s.to)]))
+  const neighbors = graph.edges.get(current)
+  const candidates = [...(neighbors?.keys() ?? [])].filter((id) => distances.has(id))
+  const coverage = new Map<RecordItem, number>()
+  for (const id of candidates)
+    for (const row of neighbors?.get(id) ?? []) coverage.set(row, (coverage.get(row) ?? 0) + 1)
+  const lengths = new Set<number>()
+  const keys = new Map<RecordItem, string>()
+  function key(r: RecordItem) {
+    if (!keys.has(r))
+      keys.set(r, r.date + '|' + previewText(connectionPreview(r.content)).replace(/\s/g, ''))
+    return keys.get(r) as string
   }
-  const adjacent = graph.edges.get(current)
-  for (const id of people) {
-    const evidence = adjacent?.get(id) ?? []
-    const record = evidence[Math.floor(random() * evidence.length)]
-    if (record) records.set(recordStableKey(record), record)
-  }
-
-  // A distractor must never make a real co-occurrence lead into a dead end.
-  const visited = new Set([start, ...path.map((step) => step.to)])
-  for (const id of shuffled(graph.appearances.keys(), random)) {
-    if (people.size >= 4) break
-    if (!visited.has(id) && (!adjacent?.has(id) || reachable.has(id))) people.add(id)
-  }
-  const addRecords = (rows: RecordItem[]) => {
-    for (const row of shuffled(rows, random)) {
-      if (records.size >= 3) break
-      records.set(recordStableKey(row), row)
+  // Pick a real edge for each new distance first, then fill from other reachable branches.
+  while (people.size < 4) {
+    const priority = (id: string) => {
+      const d = distances.get(id) ?? 0
+      return !people.size ? d : (lengths.has(d) ? 1 : 0) - d / (distances.size + 1)
     }
-  }
-  addRecords(graph.appearances.get(current) ?? [])
-  if (records.size < 3) {
-    for (const id of shuffled(graph.appearances.keys(), random)) {
-      addRecords(graph.appearances.get(id) ?? [])
-      if (records.size >= 3) break
+    candidates.sort((a, b) => priority(a) - priority(b))
+    let found = false
+    for (const id of candidates) {
+      if (people.has(id)) continue
+      const rows = shuffled(neighbors?.get(id) ?? [], random).sort(
+        (a, b) => (coverage.get(b) ?? 0) - (coverage.get(a) ?? 0),
+      )
+      const row =
+        (records.size < 3 && rows.find((r) => !records.has(key(r)))) ||
+        rows.find((r) => records.get(key(r)) === r)
+      if (!row) continue
+      people.add(id)
+      lengths.add(distances.get(id) ?? 0)
+      records.set(key(row), row)
+      found = true
+      break
     }
+    if (!found) break
   }
   return { people: shuffled(people, random), records: shuffled(records.values(), random) }
 }

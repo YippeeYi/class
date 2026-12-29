@@ -34,6 +34,7 @@ export type LatexMarker = {
 }
 
 export type QuizMarkupNode =
+  | { type: 'placeholder'; value: '〔隐藏〕' | '〔视频〕' | '〔插图〕' }
   | { type: 'text'; value: string }
   | {
       type: 'style'
@@ -61,7 +62,6 @@ export type MarkupReferences = {
 }
 
 const treeCache = new Map<string, MarkupNode[]>()
-const quizTreeCache = new Map<string, QuizMarkupNode[]>()
 const referenceCache = new Map<string, MarkupReferences>()
 
 function escapedAt(source: string, index: number) {
@@ -409,7 +409,6 @@ export function projectMarkup(
 
 export function clearMarkupCaches() {
   treeCache.clear()
-  quizTreeCache.clear()
   referenceCache.clear()
 }
 
@@ -423,15 +422,7 @@ export function parseMarkup(value: unknown) {
   return tree
 }
 
-const quizSafeStyles = new Set<Extract<MarkupNode, { type: 'style' }>['style']>([
-  'del',
-  'under',
-  'sup',
-  'sub',
-  'red',
-  'center',
-  'right',
-])
+const hidden: QuizMarkupNode = { type: 'placeholder', value: '〔隐藏〕' }
 
 /**
  * Reduce the shared record AST to the non-interactive subset that is safe in a quiz prompt.
@@ -451,9 +442,14 @@ function quizSafeNodes(
   redaction?: NormalizedQuizMarkupRedaction,
 ): QuizMarkupNode[] {
   return nodes.flatMap((node): QuizMarkupNode[] => {
-    if (node.type === 'text') return [node]
+    if (node.type === 'text')
+      return [
+        /\[\[(?:hide|anno|illu|video|person|record|material|quote|author):/.test(node.value)
+          ? hidden
+          : node,
+      ]
     if (node.type === 'style') {
-      if (!quizSafeStyles.has(node.style)) return [{ type: 'text', value: '〔隐藏内容已省略〕' }]
+      if (node.style === 'hide') return [hidden]
       return [{ ...node, children: quizSafeNodes(node.children, redaction) }]
     }
     if (node.type === 'reference') {
@@ -468,19 +464,15 @@ function quizSafeNodes(
       return quizSafeNodes(node.children, redaction)
     }
     if (node.type === 'annotation') return quizSafeNodes(node.children, redaction)
-    if (node.type === 'media') return []
+    if (node.type === 'media')
+      return [{ type: 'placeholder', value: node.mediaType === 'image' ? '〔插图〕' : '〔视频〕' }]
     if (node.type === 'latex') {
+      if ((node.mathSource || node.source).includes('[[')) return [hidden]
       if (!node.markers?.length)
-        return (node.mathSource || node.source).includes('[[')
-          ? []
-          : [
-              {
-                type: 'latex',
-                source: node.mathSource || node.source,
-                displayMode: node.displayMode,
-              },
-            ]
-      if (!node.mathSource) return []
+        return [
+          { type: 'latex', source: node.mathSource || node.source, displayMode: node.displayMode },
+        ]
+      if (!node.mathSource) return [hidden]
       const markers = node.markers.map((marker) => ({
         className: marker.className,
         nodes: quizSafeNodes([marker.node], redaction),
@@ -489,10 +481,10 @@ function quizSafeNodes(
         nodes.some(
           (item) =>
             item.type === 'blank' ||
-            (item.type === 'text' && item.value === '〔隐藏内容已省略〕') ||
+            item.type === 'placeholder' ||
             (item.type === 'style' && concealed(item.children)),
         )
-      if (markers.some((marker) => concealed(marker.nodes))) return []
+      if (markers.some((marker) => concealed(marker.nodes))) return [hidden]
       return [
         {
           type: 'latex',
@@ -514,18 +506,62 @@ function quizSafeNodes(
 
 export function parseQuizMarkup(value: unknown, redaction?: QuizMarkupRedaction) {
   const source = String(value ?? '')
-  const cacheKey = redaction
-    ? `${redaction.kind}\u0000${redaction.id}\u0000${redaction.label}\u0000${source}`
-    : source
-  const cached = quizTreeCache.get(cacheKey)
-  if (cached) return cached
   const normalizedRedaction = redaction
     ? { ...redaction, normalizedLabel: redaction.label.trim().normalize('NFC') }
     : undefined
-  const tree = quizSafeNodes(parseMarkup(source), normalizedRedaction)
-  if (quizTreeCache.size > 1000) quizTreeCache.clear()
-  quizTreeCache.set(cacheKey, tree)
-  return tree
+  // Preview parsing must not retain the source, including as a cache key.
+  return quizSafeNodes(parseNodes(source), normalizedRedaction)
+}
+
+const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' })
+
+export function previewText(nodes: QuizMarkupNode[]): string {
+  return nodes
+    .map((n) => {
+      if (n.type === 'style') return previewText(n.children)
+      if (n.type === 'table') return n.rows.flat().map(previewText).join('')
+      if (n.type === 'latex') return '◊'
+      if (n.type === 'blank') return '____'
+      return n.value
+    })
+    .join('')
+}
+
+// Slice projected leaves only. Never split a formula, placeholder or grapheme cluster.
+export function previewSlice(nodes: QuizMarkupNode[], limit = 20, start = 0) {
+  let offset = 0
+  const end = start + limit
+  function visit(nodes: QuizMarkupNode[]): QuizMarkupNode[] {
+    const result: QuizMarkupNode[] = []
+    for (const node of nodes) {
+      if (offset > end) break
+      if (node.type === 'style') {
+        const children = visit(node.children)
+        if (children.length) result.push({ ...node, children })
+      } else if (node.type === 'table') {
+        const rows = node.rows
+          .map((row) => row.map(visit))
+          .filter((row) => row.some((cell) => cell.length))
+        if (rows.length) result.push({ type: 'table', rows })
+      } else if (node.type === 'text') {
+        let value = ''
+        for (const { segment } of graphemes.segment(node.value)) {
+          if (offset++ >= end) break
+          if (offset > start) value += segment
+        }
+        if (value) result.push({ type: 'text', value })
+      } else if (offset++ >= start && offset <= end) result.push(node)
+    }
+    return result
+  }
+  const result = visit(nodes)
+  if (start > 0) result.unshift({ type: 'text', value: '…' })
+  if (offset > end) result.push({ type: 'text', value: '…' })
+  return result
+}
+
+export function connectionPreview(source: string) {
+  return previewSlice(parseQuizMarkup(source.trim()))
 }
 
 function nodesToText(nodes: MarkupNode[]): string {

@@ -84,7 +84,7 @@ export function TargetPreview({ target, query = '' }: { target: Target; query?: 
       </span>
       {result.text && (
         <span className="mt-1 line-clamp-2 text-data">
-          <Snippet text={result.text} query={query} excerpt />
+          <Snippet preview={result.preview} text={result.text} query={query} excerpt />
         </span>
       )}
     </>
