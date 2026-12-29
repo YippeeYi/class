@@ -236,7 +236,15 @@ try {
       if(over)assert.equal(await button('重新开始').count(),0)
     }
     await checkFooter()
-    await click(confirm)
+    await capture('before-click')
+    if(mobile)await confirm.tap()
+    else {
+      await confirm.hover()
+      await page.mouse.down()
+      await confirm.evaluate(async el=>Promise.all(el.getAnimations().map(anim=>anim.finished)))
+      await checkFooter()
+      await page.mouse.up()
+    }
     const incorrect=main.getByText('该记录未同时包含两人')
     await incorrect.waitFor()
     await checkFooter()
@@ -247,6 +255,7 @@ try {
     await click(event(4))
     await incorrect.waitFor({state:'detached'})
     await checkFooter()
+    await capture('after-clear')
     console.log(engine.name(),width,'steady footer',baseline[3])
     if(width===320){
       for(const [w,h] of [[375,812],[568,320]]){

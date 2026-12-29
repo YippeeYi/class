@@ -157,15 +157,13 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   <Feedback correct={false}>该记录未同时包含两人</Feedback>
                 ) : null}
               </div>
-              {over ? (
-                <Button className="min-h-10" onClick={next}>
-                  下一题
-                </Button>
-              ) : (
-                <Button className="min-h-10" disabled={!person || !record} onClick={confirm}>
-                  确认
-                </Button>
-              )}
+              <Button
+                className="min-h-10 [--app-press-scale-x:1] [--app-press-scale-y:1] [--app-press-shift:0px]"
+                disabled={!over && (!person || !record)}
+                onClick={over ? next : confirm}
+              >
+                {over ? '下一题' : '确认'}
+              </Button>
             </QuestionFooter>
           }
         >
