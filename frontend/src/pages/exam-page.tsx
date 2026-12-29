@@ -7,11 +7,12 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
 import { textLinkClassName } from '@/components/archive/interaction'
+import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { SegmentedTabsList } from '@/components/archive/segmented-tabs'
 import {
@@ -45,11 +46,11 @@ import {
   type Entry,
   openProgress,
   type ProgressStore,
+  prefix,
   savedPapers,
 } from '@/features/exam/progress'
 import { ExamQuestion } from '@/features/exam/question'
 import { Invitation, Score } from '@/features/exam/score'
-import { useFilteredText } from '@/features/preferences/content-preferences'
 import {
   QuestionCard,
   QuestionFooter,
@@ -60,7 +61,6 @@ import {
 } from '@/features/quiz/workspace'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
-import { stripMarkup } from '@/lib/markup'
 import { recordHref } from '@/lib/record-identity'
 import { loadRecords } from '@/services/data'
 
@@ -72,14 +72,15 @@ function revealNumber(node: HTMLElement | null) {
 function SourceComparison({ source }: { source: string }) {
   const { data } = useAsyncData(() => loadRecords())
   const row = data?.find((r) => r.archiveId === source && !r.hidden && r.chapter === 'main')
-  const body = useFilteredText(row ? stripMarkup(row.content) : '')
   if (!row) return null
   return (
     <div className="grid gap-1">
       <strong className="text-control">
         原文对照　{row.date}　{row.author}
       </strong>
-      <p className="font-book text-data whitespace-pre-wrap">{body}</p>
+      <div className="font-book text-data whitespace-pre-wrap">
+        <QuizMarkupContent content={row.content} />
+      </div>
     </div>
   )
 }
@@ -88,10 +89,12 @@ function ExamSheet({
   paper,
   store,
   update,
+  removed,
 }: {
   paper: Paper
   store: ProgressStore
   update: (paper: Paper) => void
+  removed: () => void
 }) {
   const { token, clearAccess } = useAuth()
   const questions = paper.questions ?? []
@@ -112,6 +115,8 @@ function ExamSheet({
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const lock = useRef(false)
+  const submission = useRef<AbortController | null>(null)
+  useEffect(() => () => submission.current?.abort(), [])
   const result = paper.result
   const readonly = !!result || !!paper.review
   const question = questions[index]
@@ -119,11 +124,14 @@ function ExamSheet({
   const submit = async () => {
     if (invalid || lock.current || paper.submitted || readonly) return
     lock.current = true
+    submission.current = new AbortController()
     setError('')
     setSending(true)
     try {
       const clean = questions.map((q, i) =>
-        q.type === 'pair' || complete(q, answers[i]) ? answers[i] : null,
+        q.type === 'pair' || (q.type === 'links' && q.maxSteps) || complete(q, answers[i])
+          ? answers[i]
+          : null,
       )
       const next = await examRequest(
         token,
@@ -131,6 +139,7 @@ function ExamSheet({
         paper.closed ? 'practice' : 'submit',
         paper.id,
         { answers: clean, nickname: ranked ? nickname : null },
+        submission.current.signal,
       )
       store.finish()
       setAnswers([])
@@ -138,7 +147,10 @@ function ExamSheet({
       setIndex(0)
       update(next)
     } catch (e) {
-      setError((e as Error).message)
+      if (e instanceof Error && e.cause === 'PT410') {
+        await clearPaper(token, paper.id)
+        removed()
+      } else setError((e as Error).message)
     } finally {
       lock.current = false
       setSending(false)
@@ -268,6 +280,32 @@ function ExamSheet({
               {key.sources[0] && question.type !== 'links' && question.type !== 'pair' && (
                 <SourceComparison source={key.sources[0]} />
               )}
+              {question.type === 'links' && question.maxSteps && Array.isArray(key.answer) && (
+                <p className="text-control">
+                  最短路径 {(key.answer.length + 1) / 2} 步
+                  {result && (
+                    <>
+                      {' '}
+                      · 作答{' '}
+                      {Array.isArray(result.answers[index])
+                        ? (result.answers[index].length + 1) / 2
+                        : 0}{' '}
+                      步 ·{' '}
+                      {result.marks[index] === 10
+                        ? '已走最短路径'
+                        : result.marks[index]
+                          ? '多走 ' +
+                            (Array.isArray(result.answers[index])
+                              ? (result.answers[index].length - key.answer.length) / 2
+                              : 0) +
+                            ' 步，扣 ' +
+                            (10 - Number(result.marks[index])) +
+                            ' 分'
+                          : '路径不完整或无效'}
+                    </>
+                  )}
+                </p>
+              )}
               {question.type === 'links' &&
                 Array.isArray(key.answer) &&
                 key.answer.map((v, i) =>
@@ -284,13 +322,15 @@ function ExamSheet({
                     {clues.join('，')}
                   </p>
                 ))}
-              <div className="flex flex-wrap gap-3">
-                {key.sources.map((id, i) => (
-                  <Link key={id} className={textLinkClassName} to={recordHref({ archiveId: id })}>
-                    原文 {i + 1}
-                  </Link>
-                ))}
-              </div>
+              {question.type !== 'links' && (
+                <div className="flex flex-wrap gap-3">
+                  {key.sources.map((id, i) => (
+                    <Link key={id} className={textLinkClassName} to={recordHref({ archiveId: id })}>
+                      原文 {i + 1}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -430,6 +470,20 @@ function Exam({ id }: { id: string | null }) {
   const [attempt, setAttempt] = useState<{ paper: Paper; store: ProgressStore }>()
   const [catalog, setCatalog] = useState<Library>()
   const catalogRead = useRef<AbortController | null>(null)
+  const discard = useCallback(
+    (removed: string) => {
+      if (id && id !== removed) return
+      catalogRead.current?.abort()
+      setConfirm((prev) => (prev?.id === removed ? undefined : prev))
+      setCatalog((prev) => prev && { ...prev, papers: prev.papers.filter((p) => p.id !== removed) })
+      if (id) {
+        setAttempt(undefined)
+        setError('挑战记录已删除。')
+        void clearPaper(token, id)
+      }
+    },
+    [token, id],
+  )
   const [conflict, setConflict] = useState('')
 
   const [error, setError] = useState('')
@@ -446,11 +500,11 @@ function Exam({ id }: { id: string | null }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly starts another read.
   useEffect(() => {
     const controller = new AbortController()
+    catalogRead.current = controller
     const { signal } = controller
     async function load() {
       try {
         if (!id) {
-          catalogRead.current = controller
           const value = await savedPapers(token, clearAccess, signal)
           if (!signal.aborted) setCatalog(value)
         } else {
@@ -484,9 +538,18 @@ function Exam({ id }: { id: string | null }) {
     const visible = () => {
       if (document.visibilityState === 'visible') refresh()
     }
-    const changed = (e: StorageEvent) => {
-      if (e.key?.startsWith('classRecord:exam:v1:') && (!id || e.key.endsWith(id))) {
-        if (e.newValue && !e.newValue.includes('"submitted"')) return
+    const scope = prefix(token)
+    let active = true
+    const changed = async (e: StorageEvent) => {
+      const key = await scope
+      if (!active || !e.key?.startsWith(key)) return
+      const paper = e.key.slice(key.length)
+      if (paper === 'removed') {
+        if (e.newValue && (!id || id === e.newValue)) {
+          discard(e.newValue)
+          if (!id) refresh()
+        }
+      } else if ((!id || paper === id) && (!e.newValue || e.newValue.includes('"submitted"'))) {
         if (!e.newValue) setAttempt(undefined)
         refresh()
       }
@@ -498,10 +561,11 @@ function Exam({ id }: { id: string | null }) {
       : undefined
     return () => {
       clearTimeout(timer)
+      active = false
       window.removeEventListener('storage', changed)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [releaseAt, id])
+  }, [releaseAt, id, token, discard])
   const act = async (action: 'today' | 'challenge' | 'reveal' | 'forget', entry?: Entry) => {
     if (busy) return
     setLoading(action)
@@ -512,11 +576,8 @@ function Exam({ id }: { id: string | null }) {
         await examRequest<{ deleted: boolean }>(token, clearAccess, action, entry.id, {
           submitted: entry.submitted,
         })
-        catalogRead.current?.abort()
-        await clearPaper(token, entry.id)
-        setCatalog(
-          (prev) => prev && { ...prev, papers: prev.papers.filter((p) => p.id !== entry.id) },
-        )
+        discard(entry.id)
+        await clearPaper(token, entry.id, true)
         setConfirm(undefined)
         return
       }
@@ -783,7 +844,8 @@ function Exam({ id }: { id: string | null }) {
           <ExamSheet
             key={String(attempt.paper.submitted) + String(!!attempt.paper.review)}
             {...attempt}
-            update={(paper) => setAttempt({ ...attempt, paper })}
+            removed={() => discard(attempt.paper.id)}
+            update={(paper) => setAttempt((current) => current && { ...current, paper })}
           />
         ) : (
           <PageSkeleton rows={3} />

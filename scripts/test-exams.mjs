@@ -50,7 +50,7 @@ export async function examFixture(){
   }
   for(let i=0;i<40;i++){
     const a=i%8,b=(i+1)%8
-    const content=(i===0?'合成段落。'.repeat(30):'')+'[[person:s'+a+'|'+names[a]+']]和[[person:s'+b+'|'+names[b]+']]在第'+(i+1)+'场运动会接力赛中交换了接力棒。[[hide:遮蔽样例]]'
+    const content=(i===0?'合成段落。'.repeat(30):'')+'[[person:s'+a+'|'+names[a]+']]和[[person:s'+b+'|'+names[b]+']]在第'+(i+1)+'场运动会接力赛中交换了接力棒。[[hide:遮蔽样例]][[anno:未公开注释|注]][[illu:private-image.png]][[video:private-video.mp4]][[latex:x+[[hide:遮蔽公式]]]]'
     await db.query('insert into public.class_records(archive_id,record_date,author,file_name,content,chapter,hidden) values ($1,$2,$3,$4,$5,$6,$7)',
       [randomUUID(),'2025-03-'+String(i%28+1).padStart(2,'0'),'abc'+String.fromCharCode(97+a),'fixture-'+i,content,i===39?'continuation':'main',i===38])
   }
@@ -72,14 +72,15 @@ export async function examFixture(){
     assert.equal(assignments(candidates,[[],[],[]]).length,120)
     assert.equal(assignments(candidates,[[{evidence:new Map()}],[],[]]).length,0)
   }
-  assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例/)
+  assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例|遮蔽公式|未公开注释|private-image|private-video/)
   for(const item of bank.items.filter(i=>i.question.type==='links')){
     assert.equal(item.question.steps,undefined)
     assert.equal(item.question.maxSteps,6)
     assert.deepEqual(item.answer,shortestPath(item))
     const summaries=item.question.records.map(r=>r.date+r.body)
     assert.equal(new Set(summaries).size,summaries.length)
-    for(const record of item.question.records){
+    for(const [index,record] of item.question.records.entries()){
+      for(const id of item.members[index])assert(record.body.includes(item.question.people.find(p=>p.id===id).name))
       assert(Array.from(record.body).length<=21)
       if(item.question.start.startsWith('s'))assert.match(record.body,/小.和小./)
     }

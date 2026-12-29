@@ -1,5 +1,14 @@
 import { ArrowRight, X } from 'lucide-react'
-import { type DragEvent, type KeyboardEvent, useEffect, useState } from 'react'
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { PersonPicker } from '@/components/archive/person-picker'
 import { Button } from '@/components/ui/button'
@@ -8,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Endpoints } from '@/features/games/endpoints'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
-import { useIsMobile } from '@/hooks/use-mobile'
+import { connectionPreview } from '@/lib/markup'
 import { type Answer, type Question, slots } from './model'
 
 function options(people: { id: string; name: string }[]) {
@@ -22,6 +31,50 @@ function Text({ text }: { text: string }) {
 type Assignment = Extract<Question, { type: 'links' | 'pair' }>
 type Picked = { person: boolean; value: string; from?: number }
 
+// Probe the actual desktop board after each viewport/slot change. A collapsed
+// selector never determines whether the larger layout fits.
+function useBoard(steps: number) {
+  const root = useRef<HTMLDivElement>(null)
+  const touch = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches
+  const [narrow, setNarrow] = useState(() => window.innerWidth < (touch ? 600 : 768))
+  const [compact, setCompact] = useState(false)
+  useLayoutEffect(() => {
+    const media = window.matchMedia(touch ? '(max-width: 599px)' : '(max-width: 767px)')
+    const resize = () => setNarrow(media.matches)
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [touch])
+  useLayoutEffect(() => {
+    const element = root.current
+    const viewport = element?.closest<HTMLElement>('[data-slot=scroll-area-viewport]')
+    if (!touch || !viewport || !element || narrow || !steps) return
+    let width = viewport.clientWidth,
+      height = viewport.clientHeight
+    const check = () => {
+      if (!element.isConnected) return
+      if (width !== viewport.clientWidth || height !== viewport.clientHeight) {
+        width = viewport.clientWidth
+        height = viewport.clientHeight
+        if (compact) {
+          setCompact(false)
+          return
+        }
+      }
+      if (!compact && (viewport.scrollHeight > height + 1 || viewport.scrollWidth > width + 1))
+        setCompact(true)
+    }
+    const observer = new ResizeObserver(check)
+    observer.observe(viewport)
+    observer.observe(element)
+    check()
+    return () => observer.disconnect()
+  }, [touch, narrow, steps, compact])
+  useLayoutEffect(() => {
+    if (steps > 0 && !narrow) setCompact(false)
+  }, [steps, narrow])
+  return { root, mobile: narrow || compact }
+}
+
 function AssignmentQuestion({
   q,
   value,
@@ -31,14 +84,20 @@ function AssignmentQuestion({
   value: Answer
   onChange?: (a: Answer) => void
 }) {
-  const mobile = useIsMobile()
+  const gesture = useRef<{ x: number; y: number; dragged: boolean } | null>(null)
   const [picked, pick] = useState<Picked>()
   const links = q.type === 'links'
-  const desktop = !mobile && !!onChange
   const people = links ? q.people.filter((p) => p.id !== q.start && p.id !== q.end) : q.people
   const ids = Array.isArray(value)
     ? value
-    : Array<string>(links ? q.steps * 2 - 1 : slots.length).fill('')
+    : Array<string>(links ? (q.steps ?? 3) * 2 - 1 : slots.length).fill('')
+  const steps = (ids.length + 1) / 2
+  const { root, mobile } = useBoard(steps)
+  const desktop = !mobile && !!onChange
+  function resize(delta: number) {
+    pick(undefined)
+    onChange?.(delta > 0 ? [...ids, '', ''] : ids.slice(0, -2))
+  }
   const personAt = (i: number) => !links || i % 2 === 1
   const name = (id: string) => q.people.find((p) => p.id === id)?.name ?? ''
   const label = (i: number) =>
@@ -67,6 +126,42 @@ function AssignmentQuestion({
       picked?.person === item.person && picked.value === item.value && picked.from === item.from
     return {
       draggable: !!item.value,
+      style: { touchAction: item.value ? 'none' : 'auto' },
+      onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+        gesture.current = null
+        if (e.pointerType === 'mouse' || !item.value || !e.isPrimary) return
+        gesture.current = { x: e.clientX, y: e.clientY, dragged: false }
+        if (!e.currentTarget.hasPointerCapture(e.pointerId) && e.isTrusted)
+          e.currentTarget.setPointerCapture(e.pointerId)
+      },
+      onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
+        const g = gesture.current
+        if (g && !g.dragged && Math.hypot(g.x - e.clientX, g.y - e.clientY) > 6) {
+          g.dragged = true
+          pick(item)
+        }
+      },
+      onClickCapture: (e: React.MouseEvent) => {
+        if (e.detail && gesture.current?.dragged) e.stopPropagation()
+        gesture.current = null
+      },
+      onPointerCancel: () => {
+        // Native mouse dragstart also fires pointercancel. Only cancel a touch gesture here.
+        if (!gesture.current) return
+        gesture.current = null
+        pick(undefined)
+      },
+      onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
+        const g = gesture.current
+        gesture.current = null
+        if (!g?.dragged) return
+        gesture.current = g
+        const target = document
+          .elementFromPoint(e.clientX, e.clientY)
+          ?.closest<HTMLElement>('[data-drop]')
+        if (target && root.current?.contains(target)) place(Number(target.dataset.drop), item)
+        pick(undefined)
+      },
       onKeyDown: cancel,
       'aria-pressed': selected,
       onDragStart: (event: DragEvent) => {
@@ -165,11 +260,14 @@ function AssignmentQuestion({
     </fieldset>
   )
   function cancel(e: KeyboardEvent) {
-    if (e.key === 'Escape') pick(undefined)
+    if (e.key === 'Escape') {
+      gesture.current = null
+      pick(undefined)
+    }
   }
   if (!links)
     return (
-      <div className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
+      <div ref={root} className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
         {onChange && (
           <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
         )}
@@ -191,15 +289,44 @@ function AssignmentQuestion({
       </div>
     )
   return (
-    <div className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
+    <div ref={root} className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
       <SectionHeading className="quiz-question-prompt text-foreground">
         <Endpoints start={name(q.start)} goal={name(q.end)} />
       </SectionHeading>
-      <p className="text-meta text-muted-foreground">
-        共 {q.steps} 步。
-        {onChange && (desktop ? '拖放或点选后填入路径。' : '依次选择共同记录和中间人物。')}
-        人物不可重复，所有连线有效得满分。
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-meta text-muted-foreground">
+          {q.steps ? (
+            <>共 {q.steps} 步。人物不可重复，所有连线有效得满分。</>
+          ) : (
+            '最多 6 步，人物不可重复。最短路径得满分，每多一步扣 2 分，最低 2 分。无效路径不得分。'
+          )}
+        </p>
+        {q.maxSteps && onChange && (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              className="size-11"
+              aria-label="减少一步"
+              disabled={steps === 1}
+              onClick={() => resize(-1)}
+            >
+              −
+            </Button>
+            <span className="text-control tabular-nums" aria-live="polite">
+              {steps} 步
+            </span>
+            <Button
+              variant="outline"
+              className="size-11"
+              aria-label="增加一步"
+              disabled={steps === q.maxSteps}
+              onClick={() => resize(1)}
+            >
+              ＋
+            </Button>
+          </div>
+        )}
+      </div>
       {desktop && (
         <>
           <div className="flex flex-wrap items-center gap-2 border-y bg-card py-2 [@media(height>=40rem)]:sticky [@media(height>=40rem)]:top-0 z-10">
@@ -228,7 +355,7 @@ function AssignmentQuestion({
               <span className="block text-meta font-medium text-primary">
                 {recordName(String(i))}　{record.date || '日期待考'}
               </span>
-              <Text text={record.body} />
+              <QuizMarkupContent content={record.preview ?? connectionPreview(record.body)} />
             </>
           )
           return (
@@ -256,7 +383,7 @@ function AssignmentQuestion({
       </ol>
       {mobile && onChange && (
         <div className="grid gap-3">
-          {Array.from({ length: q.steps }, (_, i) => (
+          {Array.from({ length: steps }, (_, i) => (
             <div
               key={label(i * 2)}
               className="grid grid-cols-2 items-center gap-2 @min-[30rem]/question:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
@@ -265,7 +392,7 @@ function AssignmentQuestion({
                 第 {i + 1} 步
               </span>
               {field(i * 2)}
-              {i === q.steps - 1 ? (
+              {i === steps - 1 ? (
                 <strong className="text-center text-primary">{name(q.end)}</strong>
               ) : (
                 field(i * 2 + 1)
@@ -316,7 +443,7 @@ export function ExamQuestion({
     <>
       <SectionHeading className="quiz-question-prompt text-foreground">{q.prompt}</SectionHeading>
       <blockquote className="quiz-question-source text-foreground/90">
-        <Text text={q.body} />
+        <QuizMarkupContent content={q.preview ?? q.body} />
       </blockquote>
       {q.type === 'fill' ? (
         onChange && (

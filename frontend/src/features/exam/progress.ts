@@ -6,6 +6,7 @@ import {
   type LibraryPaper,
   type Paper,
   type Question,
+  validPath,
 } from './model'
 
 type Progress = { index: number; answers: Answer[] }
@@ -18,24 +19,14 @@ function valid(q: Question, a: unknown) {
       a.length === 3 &&
       a.every((id, i) => id === '' || (a.indexOf(id) === i && q.people.some((p) => p.id === id)))
     )
-  if (q.type === 'links')
-    return (
-      Array.isArray(a) &&
-      a.length === q.steps * 2 - 1 &&
-      a.every(
-        (v, i) =>
-          typeof v === 'string' &&
-          (!v ||
-            (i % 2 ? q.people.some((p) => p.id === v) : q.records.some((_, j) => String(j) === v))),
-      )
-    )
+  if (q.type === 'links') return validPath(q, a)
   if (typeof a !== 'string') return false
   if (q.type === 'fill') return a.length <= 64
   if (q.type === 'guess') return q.people.some((p) => p.id === a)
   return q.options.some((_, i) => a === String(i))
 }
 
-async function prefix(token: string) {
+export async function prefix(token: string) {
   const bytes = new TextEncoder().encode(`classRecord:exam:v1:${token}`)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return `classRecord:exam:v1:${btoa(String.fromCharCode(...new Uint8Array(digest)))}:`
@@ -43,9 +34,15 @@ async function prefix(token: string) {
 
 export type Entry = LibraryPaper & { answered: number; draft: boolean }
 
-export async function clearPaper(token: string, id: string) {
+export async function clearPaper(token: string, id: string, notify = false) {
   try {
-    localStorage.removeItem((await prefix(token)) + id)
+    const scope = await prefix(token)
+    localStorage.removeItem(scope + id)
+    if (notify) {
+      // A never-opened challenge has no draft key to remove.
+      localStorage.setItem(`${scope}removed`, id)
+      localStorage.removeItem(`${scope}removed`)
+    }
   } catch {
     /* Server decisions survive unavailable storage. */
   }

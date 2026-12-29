@@ -134,6 +134,10 @@ function connections(graph,random){
           records:fixed.map((r,i)=>({number:i+1,date:r.date,...summaries.get(r).summary}))}
         const item={question,group:[start,end].sort().join('/'),sources:fixed.map(r=>r.archiveId),
           members:fixed.map(r=>summaries.get(r).ids.filter(id=>ids.has(id)))}
+        // A third marked candidate outside the excerpt could hide a shorter route.
+        // Reject that draw instead of silently dropping the real edge from grading.
+        if(item.members.some((group,i)=>group.some(id=>
+          !question.records[i].body.includes(graph.names.get(id).name))))continue
         const answer=shortestPath(item)
         if(!answer||answer.length<3||answer.length>11)continue
         if(![route,alternate].every(path=>path.slice(1).every((id,i)=>

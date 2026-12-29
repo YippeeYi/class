@@ -1,4 +1,5 @@
 import { getStoredAccessToken } from '@/features/auth/auth-storage'
+import type { QuizMarkupNode } from '@/lib/markup'
 import { getSupabase } from '@/services/supabase'
 
 export const titles = {
@@ -14,16 +15,16 @@ type Ordinary = {
   type: 'choice' | 'judge' | 'fill'
   prompt: string
   body: string
+  preview?: QuizMarkupNode[]
   options: string[]
 }
 type Links = {
   type: 'links'
   start: string
   end: string
-  steps: number
   people: PersonOption[]
-  records: { number: number; date: string; body: string }[]
-}
+  records: { number: number; date: string; body: string; preview?: QuizMarkupNode[] }[]
+} & ({ steps: number; maxSteps?: never } | { maxSteps: 6; steps?: never })
 export const slots = ['A', 'B', 'C']
 type Pair = { type: 'pair'; clues: string[][]; people: PersonOption[] }
 // Issued v1 papers retain their original prompt and answer format.
@@ -51,10 +52,27 @@ export type Paper = {
   board?: { rank: number; nickname: string; score: number; mine: boolean }[]
 }
 
+export function validPath(q: Links, a: unknown): a is string[] {
+  if (
+    !Array.isArray(a) ||
+    a.length % 2 !== 1 ||
+    (q.steps ? a.length !== 2 * q.steps - 1 : a.length > 11)
+  )
+    return false
+  const used = new Set([q.start, q.end])
+  return a.every((v, i) => {
+    if (typeof v !== 'string') return false
+    if (!v) return true
+    if (i % 2 === 0) return q.records.some((_, j) => String(j) === v)
+    if (used.has(v) || !q.people.some((p) => p.id === v)) return false
+    used.add(v)
+    return true
+  })
+}
+
 export function complete(q: Question, a: Answer | undefined) {
   if (q.type === 'pair') return Array.isArray(a) && a.length === 3 && a.every(Boolean)
-  if (q.type === 'links')
-    return Array.isArray(a) && a.length === q.steps * 2 - 1 && a.every(Boolean)
+  if (q.type === 'links') return validPath(q, a) && a.every(Boolean)
   return typeof a === 'string' && a.trim() !== ''
 }
 
@@ -69,7 +87,7 @@ export function describe(q: Question, a: Answer) {
     const name = (id: string) => q.people.find((p) => p.id === id)?.name
     return [
       name(q.start),
-      ...a.map((v, i) => (i % 2 ? name(v) : `第 ${Number(v) + 1} 则`)),
+      ...a.map((v, i) => (!v ? '未填' : i % 2 ? name(v) : `第 ${Number(v) + 1} 则`)),
       name(q.end),
     ].join(' → ')
   }

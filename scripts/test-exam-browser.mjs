@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
 import { startSample } from './preview-sample.mjs'
+import { connectionPreview } from '../frontend/src/lib/markup.ts'
 import { examFixture } from './test-exams.mjs'
 
 const fixtures=await examFixture()
@@ -10,9 +11,9 @@ const engine=process.env.CLASS_RECORD_BROWSER==='webkit'?webkit:chromium
 const browser=await engine.launch({headless:true,...(engine===chromium?{executablePath:await findSystemChromium()}:{})})
 const errors=[]
 const home=url+'games/exam/'
-async function device(token,width,path=home,examHandler){
+async function device(token,width,path=home,examHandler,touch=false){
   const mobile=width<600
-  const context=await browser.newContext({viewport:{width,height:mobile?740:930},hasTouch:mobile,isMobile:mobile,serviceWorkers:'block',reducedMotion:mobile?'reduce':'no-preference'})
+  const context=await browser.newContext({viewport:{width,height:mobile?740:930},hasTouch:mobile||touch,isMobile:mobile||touch,serviceWorkers:'block',reducedMotion:mobile?'reduce':'no-preference'})
   const page=await context.newPage()
   page.setDefaultTimeout(9000)
   page.on('pageerror',e=>errors.push([width,page.url(),e.message]))
@@ -80,6 +81,10 @@ try{
     await jump(11)
     await page.getByLabel('填写答案').fill('填空练习')
     await jump(13)
+    await page.getByText('3 步',{exact:true}).waitFor()
+    for(let n=3;n>1;n--)await press('减少一步')
+    assert(await d.button('减少一步').isDisabled())
+    for(let n=1;n<3;n++)await press('增加一步')
     const slot=name=>page.getByLabel(name,{exact:true})
     const choicesOf=()=>page.getByRole('group',{name:'候选人物'}).locator('button')
     const record=slot('第 1 步共同记录'), next=slot('第 1 步到达人物'), end=slot('第 2 步共同记录')
@@ -133,6 +138,12 @@ try{
       }
       d.firstStep=await d.choose('第 1 步到达人物',0)
     }
+    const filled=JSON.parse(await draft()).answers[12]
+    for(let n=3;n<6;n++)await press('增加一步')
+    assert(await d.button('增加一步').isDisabled())
+    assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(6).fill('')])
+    await press('减少一步')
+    assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(4).fill('')])
     await capture('links')
     await jump(15)
     if(d===desktop){
@@ -183,6 +194,7 @@ try{
     const draft=JSON.parse(saved[0][1])
     assert.deepEqual(Object.keys(draft).sort(),['answers','index','kind','updatedAt'])
     assert.equal(draft.index,14)
+    assert.equal(draft.answers[12].length,9)
     assert.equal(draft.answers[12][0],'0')
     assert(draft.answers[12][1])
     if(d===mobile){
@@ -201,6 +213,7 @@ try{
     await jump(11)
     assert.equal(await page.getByLabel('填写答案').inputValue(),'填空练习')
     await jump(13)
+    await page.getByText('5 步',{exact:true}).waitFor()
     assert.equal(await page.getByLabel('第 1 步到达人物',{exact:true}).innerText(),d.firstStep)
     assert.equal(await page.getByLabel('第 1 步共同记录',{exact:true}).innerText(),'第 1 则')
     await jump(1)
@@ -258,6 +271,11 @@ try{
   await desktop.page.getByText('参考答案',{exact:false}).first().waitFor()
   for(const i of [13,15]){
     await desktop.jump(i)
+    if(i===13){
+      await desktop.page.getByText(/最短路径 .* 步/).first().waitFor()
+      assert.equal(await desktop.page.locator('.quiz-body a').count(),0)
+      assert.equal(await desktop.button('增加一步').count(),0)
+    }
     assert.equal(await desktop.page.locator('[draggable=true],[data-drop],[data-slot=select-trigger],[role=combobox]').count(),0)
   }
   assert.equal(await desktop.button('生成成绩单').count(),0)
@@ -351,6 +369,9 @@ try{
   await desktop.page.keyboard.press('Escape')
   await desktop.press('查看答卷')
   await desktop.jump(13)
+  assert.equal(await desktop.page.locator('.quiz-body a, .quiz-body [data-drop]').count(),0)
+  await desktop.capture('review-path')
+  await desktop.jump(1)
   await desktop.page.locator('#page-content a').filter({hasText:/原文 1/}).first().click()
   await desktop.page.waitForURL(/records.*#/)
   await mobile.navigate(daily)
@@ -511,6 +532,63 @@ try{
     await paths.capture('steps'+q.steps)
   }
   await paths.page.close()
+  const variable={...routeQuestions[0],steps:undefined,maxSteps:6,
+    records:routeQuestions[0].records.map((r,i)=>({...r,body:'合成共同记录',preview:i?undefined:
+      connectionPreview('[[person:secretID|[[red:甲]]]][[anno:secretNote|字]][[latex:x^2]][[hide:secretText]][[illu:secret.png]][[video:secret.mp4]]')}))}
+  const pairQ={number:2,type:'pair',points:10,people:routePeople.slice(0,6),clues:[['线索一'],['线索二'],['线索三']]}
+  const pad=await device('DEMO',1180,home+'?paper='+routeId,r=>r.fulfill({json:{id:routeId,date:null,submitted:false,questions:[variable,pairQ]}}),true)
+  const screen=pad.page
+  const drops=screen.locator('[data-drop]')
+  await screen.setViewportSize({width:1024,height:1366})
+  for(let i=3;i<6;i++)await pad.button('增加一步').tap()
+  await drops.nth(10).waitFor()
+  const dragTouch=async (from,to)=>{
+    const point=async el=>{const b=await el.boundingBox();return {x:b.x+b.width/2,y:b.y+b.height/2}}
+    const a=await point(from),b=await point(to)
+    if(engine===chromium){
+      const client=await screen.context().newCDPSession(screen)
+      for(const [type,touchPoints] of [['touchStart',[a]],['touchMove',[b]],['touchEnd',[]]]){
+        await client.send('Input.dispatchTouchEvent',{type,touchPoints})
+      }
+      await client.detach()
+    }else{
+      for(const [type,p] of [['pointerdown',a],['pointermove',b],['pointerup',b]]){
+        await from.dispatchEvent(type,{pointerId:42,pointerType:'touch',isPrimary:true,clientX:p.x,clientY:p.y,bubbles:true})
+      }
+    }
+  }
+  const firstRecord=screen.getByRole('list',{name:'共同记录'}).locator('button').first()
+  await firstRecord.locator('.katex').first().waitFor()
+  assert.match(await firstRecord.innerText(),/〔隐藏〕〔插图〕〔视频〕/)
+  assert.doesNotMatch(await firstRecord.innerHTML(),/secret|<a |<img|<video/)
+  await dragTouch(firstRecord,drops.first())
+  await drops.first().getByText('第 1 则',{exact:true}).waitFor()
+  const hasRoom=async()=>assert(await screen.locator('.quiz-question-content [data-slot=scroll-area-viewport]').evaluate(n=>n.scrollHeight<=n.clientHeight+1))
+  await hasRoom()
+  await pad.capture('six')
+  await screen.setViewportSize({width:1024,height:650})
+  await screen.locator('[data-slot=select-trigger]').first().waitFor()
+  assert.equal(await drops.count(),0)
+  assert.equal(await screen.getByLabel('第 1 步共同记录',{exact:true}).innerText(),'第 1 则')
+  await pad.capture('compact')
+  await screen.setViewportSize({width:1366,height:1024})
+  await drops.nth(10).waitFor()
+  await hasRoom()
+  await pad.jump(2)
+  const names=screen.getByRole('group',{name:'候选人物'}).locator('button')
+  await dragTouch(names.first(),drops.first())
+  await drops.first().getByText('小甲',{exact:true}).waitFor()
+  await names.nth(1).tap()
+  await drops.nth(1).locator('button').first().tap()
+  await drops.nth(1).getByText('小乙',{exact:true}).waitFor()
+  await hasRoom()
+  await screen.setViewportSize({width:820,height:1180})
+  await drops.nth(2).waitFor()
+  await hasRoom()
+  await screen.setViewportSize({width:960,height:440})
+  await screen.getByLabel('A对应人物',{exact:true}).filter({hasText:'小甲'}).waitFor()
+  await screen.locator('[data-drop]').first().waitFor({state:'detached'})
+  await screen.close()
   const perfect=await device('DEMO',320,home+'?paper='+dates[0].id,route=>route.fulfill({json:{
     ...dates[0],closed:true,submitted:true,
     questions:[{type:'choice',points:60},{type:'links',points:20},{type:'pair',points:20}],
@@ -575,9 +653,19 @@ try{
   const directory=home+'?tab=challenge'
   await owner.navigate(directory)
   await owner.page.getByRole('listitem').filter({hasText:blank.id.slice(0,8)}).getByText(/未作答/).waitFor()
+  const second=await owner.page.context().newPage()
+  second.setDefaultTimeout(9000)
+  await second.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.continue():r.abort())
+  await second.goto(directory)
+  const otherRow=second.getByRole('listitem').filter({hasText:blank.id.slice(0,8)})
+  await otherRow.waitFor()
+  assert(!(await storage(owner)).some(([key])=>key.endsWith(blank.id)))
   await owner.press(remove)
   await owner.press('确认删除')
   await owner.button(remove).waitFor({state:'detached'})
+  await otherRow.waitFor({state:'detached'})
+  await second.getByText('暂无挑战。').first().waitFor()
+  await second.close()
   await owner.navigate()
   await owner.page.getByText('暂无挑战。').first().waitFor()
   assert.equal(await owner.button(remove).count(),0)
