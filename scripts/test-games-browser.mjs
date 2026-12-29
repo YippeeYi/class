@@ -248,6 +248,23 @@ try {
     await incorrect.waitFor({state:'detached'})
     await checkFooter()
     console.log(engine.name(),width,'steady footer',baseline[3])
+    if(width===320){
+      for(const [w,h] of [[375,812],[568,320]]){
+        await page.setViewportSize({width:w,height:h})
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+        await click(event(5))
+        const low=await bounds()
+        assert.equal(low[3],h===320?49:57)
+        await click(confirm)
+        await incorrect.waitFor()
+        assert((await bounds()).every((v,i)=>Math.abs(v-low[i])<=1))
+        await capture('wrong-'+w+'-')
+        await click(event(4))
+        await incorrect.waitFor({state:'detached'})
+        assert((await bounds()).every((v,i)=>Math.abs(v-low[i])<=1))
+      }
+      await page.setViewportSize({width,height:730})
+    }
     if(mobile) await click(confirm)
     else await confirm.press('Enter')
     await main.getByText('已走 1 步').waitFor()

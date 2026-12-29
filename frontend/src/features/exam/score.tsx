@@ -42,7 +42,9 @@ export function Invitation({ id }: { id: string }) {
         onClick={copy}
       >
         <Copy />
-        <span role="status">{copied ? '链接已复制' : '分享同卷'}</span>
+        <span className="w-[4.25em]" role="status">
+          {copied ? '已复制' : '分享同卷'}
+        </span>
       </Button>
       {manual && (
         <Dialog open onOpenChange={setManual}>

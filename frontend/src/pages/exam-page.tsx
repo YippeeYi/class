@@ -48,7 +48,7 @@ import {
   savedPapers,
 } from '@/features/exam/progress'
 import { ExamQuestion } from '@/features/exam/question'
-import { Invitation, Score, ShareSlip } from '@/features/exam/score'
+import { Invitation, Score } from '@/features/exam/score'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import {
   QuestionCard,
@@ -363,6 +363,8 @@ function ExamSheet({
   )
 }
 
+const rankColumns = 'grid grid-cols-[3rem_minmax(0,1fr)_4rem] items-center gap-2 px-2 tabular-nums'
+
 function RankingList({ id }: { id: string }) {
   const { token, clearAccess } = useAuth()
   const { data, error, retry, refreshing } = useAsyncData(async () => {
@@ -374,19 +376,21 @@ function RankingList({ id }: { id: string }) {
   if (!data) return <Spinner aria-label="正在加载排行榜" />
   if (!data.length) return <p>当日暂无人参加排名。</p>
   return (
-    <ol className="divide-y border-t tabular-nums">
+    <ol className="divide-y">
       {data.map((entry, i) => (
         <li
           key={JSON.stringify([entry.rank, entry.nickname, i])}
-          className="grid grid-cols-[3rem_1fr_auto] items-center gap-2 px-2 py-3 aria-[current=true]:bg-secondary aria-[current=true]:font-bold"
+          className={`${rankColumns} py-3 aria-[current=true]:bg-secondary aria-[current=true]:font-bold`}
           aria-current={entry.mine || undefined}
         >
-          <strong className="text-primary italic">{entry.rank}</strong>
+          <strong className={entry.rank <= 3 ? 'text-data text-primary italic' : ''}>
+            {entry.rank}
+          </strong>
           <span className="wrap-anywhere">
             {entry.nickname}
             {entry.mine ? '（我）' : ''}
           </span>
-          <strong>{entry.score} 分</strong>
+          <strong className="text-right whitespace-nowrap">{entry.score} 分</strong>
         </li>
       ))}
     </ol>
@@ -397,9 +401,16 @@ function Ranking({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
   return (
     <Dialog>
       <DialogTrigger render={<Button variant="ghost" className="min-h-10" />}>排行榜</DialogTrigger>
-      <DialogContent className="app-overlay max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)]">
+      <DialogContent className="app-overlay max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-[29rem]">
         <DialogTitle className="pr-6 font-bold tabular-nums">{paper.date} · 每日排行榜</DialogTitle>
         <div className="overflow-y-auto overscroll-contain">
+          <div
+            className={`${rankColumns} sticky top-0 border-b bg-popover py-2 text-meta text-muted-foreground`}
+          >
+            <span>名次</span>
+            <span>昵称</span>
+            <span className="text-right">成绩</span>
+          </div>
           <RankingList id={paper.id} />
         </div>
       </DialogContent>
@@ -418,6 +429,8 @@ function Exam({ id }: { id: string | null }) {
   const [params, navigate] = useSearchParams()
   const [attempt, setAttempt] = useState<{ paper: Paper; store: ProgressStore }>()
   const [catalog, setCatalog] = useState<Library>()
+  const catalogRead = useRef<AbortController | null>(null)
+  const [conflict, setConflict] = useState('')
 
   const [error, setError] = useState('')
   const [loading, setLoading] = useState('')
@@ -437,6 +450,7 @@ function Exam({ id }: { id: string | null }) {
     async function load() {
       try {
         if (!id) {
+          catalogRead.current = controller
           const value = await savedPapers(token, clearAccess, signal)
           if (!signal.aborted) setCatalog(value)
         } else {
@@ -491,10 +505,14 @@ function Exam({ id }: { id: string | null }) {
   const act = async (action: 'today' | 'challenge' | 'reveal' | 'forget', entry?: Entry) => {
     if (busy) return
     setLoading(action)
+    setConflict('')
     setError('')
     try {
       if (action === 'forget' && entry) {
-        await examRequest<{ deleted: boolean }>(token, clearAccess, action, entry.id)
+        await examRequest<{ deleted: boolean }>(token, clearAccess, action, entry.id, {
+          submitted: entry.submitted,
+        })
+        catalogRead.current?.abort()
         await clearPaper(token, entry.id)
         setCatalog(
           (prev) => prev && { ...prev, papers: prev.papers.filter((p) => p.id !== entry.id) },
@@ -513,7 +531,12 @@ function Exam({ id }: { id: string | null }) {
       await openProgress(token, next)
       open(next.id)
     } catch (e) {
-      setError((e as Error).message)
+      if (action === 'forget' && e instanceof Error && e.cause === 'PT409') {
+        setConfirm(undefined)
+        setConflict(e.message)
+        setCatalog(undefined)
+        setRetry((v) => v + 1)
+      } else setError((e as Error).message)
     } finally {
       setLoading('')
     }
@@ -566,6 +589,7 @@ function Exam({ id }: { id: string | null }) {
             value={daily ? 'daily' : 'challenge'}
             onValueChange={(value) => {
               setError('')
+              setConflict('')
               navigate(value === 'daily' ? {} : { tab: 'challenge' }, { replace: true })
             }}
           >
@@ -630,6 +654,7 @@ function Exam({ id }: { id: string | null }) {
                   </>
                 )}
               </section>
+              {conflict && <p role="status">{conflict}</p>}
               {groups.map(({ title, rows }) => (
                 <section key={title} aria-label={title}>
                   <SectionHeading>{title}</SectionHeading>
@@ -642,7 +667,7 @@ function Exam({ id }: { id: string | null }) {
                       {rows.map((p) => (
                         <li
                           key={p.id}
-                          className={`grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 py-4 tabular-nums ${daily ? '@min-[49rem]:grid-cols-[9rem_1fr_20rem]' : '@min-[49rem]:grid-cols-[9rem_1fr_auto]'}`}
+                          className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 py-4 tabular-nums @min-[49rem]:grid-cols-[9rem_1fr_18rem]"
                         >
                           <strong className="text-data font-extrabold">
                             {p.date || `#${p.id.slice(0, 8)}`}
@@ -678,7 +703,7 @@ function Exam({ id }: { id: string | null }) {
                               </time>
                             )}
                           </div>
-                          {(p.available || (!daily && p.submitted)) && (
+                          {(p.available || !daily) && (
                             <div className="col-span-2 flex flex-wrap items-center gap-1 @min-[49rem]:col-span-1 @min-[49rem]:justify-end">
                               {p.available && (
                                 <>
@@ -708,20 +733,10 @@ function Exam({ id }: { id: string | null }) {
                                     </Button>
                                   )}
                                   {daily && <Ranking paper={p} />}
-                                  {!daily && p.submitted && (
-                                    <Button
-                                      variant="ghost"
-                                      className="min-h-10"
-                                      onClick={() => open(p.id, true)}
-                                    >
-                                      查看答卷
-                                    </Button>
-                                  )}
-                                  {p.submitted && <ShareSlip paper={p} />}
                                   {!daily && <Invitation id={p.id} />}
                                 </>
                               )}
-                              {!daily && p.submitted && (
+                              {!daily && (
                                 <Button
                                   variant="ghost"
                                   className="size-10 text-muted-foreground"
@@ -785,12 +800,18 @@ function Exam({ id }: { id: string | null }) {
         <AlertDialogContent className="app-overlay">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirm?.date ? '查看答案？' : '永久删除挑战记录？'}
+              {confirm?.date
+                ? '查看答案？'
+                : confirm?.submitted
+                  ? '永久删除挑战记录？'
+                  : '删除未完成的挑战？'}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm?.date
                 ? '查看答案后，将无法再作答这套试卷'
-                : '删除后无法恢复自己的答卷及成绩，不会删除朋友的答卷。'}
+                : confirm?.submitted
+                  ? '删除后无法恢复自己的答卷及成绩，不会删除朋友的答卷。'
+                  : '本机作答进度将永久删除，不影响朋友的答卷。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (

@@ -1,10 +1,14 @@
+import { ArrowRight, X } from 'lucide-react'
+import { type DragEvent, type KeyboardEvent, useEffect, useState } from 'react'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { PersonPicker } from '@/components/archive/person-picker'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { Endpoints } from '@/features/games/endpoints'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { type Answer, type Question, slots } from './model'
 
 function options(people: { id: string; name: string }[]) {
@@ -13,6 +17,265 @@ function options(people: { id: string; name: string }[]) {
 
 function Text({ text }: { text: string }) {
   return <span className="font-book text-reading whitespace-pre-wrap">{useFilteredText(text)}</span>
+}
+
+type Assignment = Extract<Question, { type: 'links' | 'pair' }>
+type Picked = { person: boolean; value: string; from?: number }
+
+function AssignmentQuestion({
+  q,
+  value,
+  onChange,
+}: {
+  q: Assignment
+  value: Answer
+  onChange?: (a: Answer) => void
+}) {
+  const mobile = useIsMobile()
+  const [picked, pick] = useState<Picked>()
+  const links = q.type === 'links'
+  const desktop = !mobile && !!onChange
+  const people = links ? q.people.filter((p) => p.id !== q.start && p.id !== q.end) : q.people
+  const ids = Array.isArray(value)
+    ? value
+    : Array<string>(links ? q.steps * 2 - 1 : slots.length).fill('')
+  const personAt = (i: number) => !links || i % 2 === 1
+  const name = (id: string) => q.people.find((p) => p.id === id)?.name ?? ''
+  const label = (i: number) =>
+    links
+      ? `第 ${Math.floor(i / 2) + 1} 步${personAt(i) ? '到达人物' : '共同记录'}`
+      : `${slots[i]}对应人物`
+  const recordName = (id: string) => `第 ${Number(id) + 1} 则`
+
+  useEffect(() => {
+    if (!desktop) pick(undefined)
+  }, [desktop])
+
+  function place(i: number, item: Picked) {
+    if (item.person !== personAt(i)) return
+    pick(undefined)
+    if (item.from === i) return
+    // Names have one position. Only moves from record slots swap, since records may repeat.
+    const from =
+      item.person && item.value
+        ? ids.findIndex((v, j) => personAt(j) && v === item.value)
+        : item.from
+    onChange?.(ids.map((v, j) => (j === i ? item.value : j === from ? (ids[i] ?? '') : v)))
+  }
+  function source(item: Picked) {
+    const selected =
+      picked?.person === item.person && picked.value === item.value && picked.from === item.from
+    return {
+      draggable: !!item.value,
+      onKeyDown: cancel,
+      'aria-pressed': selected,
+      onDragStart: (event: DragEvent) => {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('application/x-exam-option', '1')
+        pick(item)
+      },
+      onDragEnd: () => pick(undefined),
+      onClick: () => pick(selected ? undefined : item),
+    }
+  }
+  function field(i: number) {
+    const person = personAt(i)
+    const id = ids[i] ?? ''
+    const title = label(i)
+    const placeholder = person ? (links ? '到达人物' : '选择人物') : '共同记录'
+    const update = (v: string) => place(i, { person, value: v })
+    if (mobile)
+      return person ? (
+        <PersonPicker
+          label={title}
+          placeholder={placeholder}
+          value={id}
+          people={options(people)}
+          onChange={update}
+        />
+      ) : (
+        links && (
+          <Select value={id} onValueChange={(v) => update(v ?? '')}>
+            <SelectTrigger aria-label={title} className="min-h-11 w-full min-w-0">
+              {id ? recordName(id) : placeholder}
+            </SelectTrigger>
+            <SelectContent className="app-overlay" alignItemWithTrigger={false}>
+              {q.records.map((r, j) => (
+                <SelectItem className="min-h-11" key={r.number} value={String(j)}>
+                  {recordName(String(j))}
+                </SelectItem>
+              ))}
+              <SelectItem className="min-h-11" value="">
+                清空选择
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        )
+      )
+    const item = { person, value: id, from: i }
+    const drag = source(item)
+    const accepts = picked?.person === person
+    return (
+      <div className="relative inline-flex" data-drop={i}>
+        <QuestionOption
+          {...drag}
+          aria-description={id ? (person ? name(id) : recordName(id)) : placeholder}
+          onDragOver={(e) => {
+            if (accepts) e.preventDefault()
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            if (picked) place(i, picked)
+          }}
+          aria-label={title}
+          data-ready={accepts || undefined}
+          className="w-32 min-h-11 justify-center px-1 pr-8 data-ready:ring-2 data-ready:ring-primary aria-pressed:cursor-grab"
+          onClick={() => {
+            if (picked) place(i, picked)
+            else if (id) drag.onClick()
+          }}
+        >
+          {id ? (person ? name(id) : recordName(id)) : placeholder}
+        </QuestionOption>
+        {id && (
+          <Button
+            variant="ghost"
+            className="absolute inset-y-0 right-0 my-auto size-8"
+            aria-label={`清空${title}`}
+            onClick={() => update('')}
+          >
+            <X />
+          </Button>
+        )}
+      </div>
+    )
+  }
+  const names = desktop && (
+    <fieldset aria-label="候选人物" className="flex flex-wrap gap-2">
+      {people.map((p) => (
+        <QuestionOption
+          key={p.id}
+          {...source({ person: true, value: p.id })}
+          className="min-h-11 cursor-grab justify-center"
+          disabled={ids.some((id, i) => personAt(i) && id === p.id)}
+        >
+          {p.name}
+        </QuestionOption>
+      ))}
+    </fieldset>
+  )
+  function cancel(e: KeyboardEvent) {
+    if (e.key === 'Escape') pick(undefined)
+  }
+  if (!links)
+    return (
+      <div className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
+        {onChange && (
+          <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
+        )}
+        {names}
+        {slots.map((slot, i) => (
+          <div key={slot} className="flex items-center gap-3 border-t pt-3">
+            <strong className="bg-primary px-2 text-section-title font-black text-primary-foreground -skew-x-10 self-start">
+              {slot}
+            </strong>
+            <div className="grid min-w-0 flex-1 gap-2">
+              {q.clues[i]?.map((c) => (
+                <Text key={c} text={c} />
+              ))}
+              {mobile && onChange && field(i)}
+            </div>
+            {desktop && field(i)}
+          </div>
+        ))}
+      </div>
+    )
+  return (
+    <div className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
+      <SectionHeading className="quiz-question-prompt text-foreground">
+        <Endpoints start={name(q.start)} goal={name(q.end)} />
+      </SectionHeading>
+      <p className="text-meta text-muted-foreground">
+        共 {q.steps} 步。
+        {onChange && (desktop ? '拖放或点选后填入路径。' : '依次选择共同记录和中间人物。')}
+        人物不可重复，所有连线有效得满分。
+      </p>
+      {desktop && (
+        <>
+          <div className="flex flex-wrap items-center gap-2 border-y bg-card py-2 [@media(height>=40rem)]:sticky [@media(height>=40rem)]:top-0 z-10">
+            <strong>{name(q.start)}</strong>
+            {ids.map((_, i) => (
+              <span key={label(i)} className="inline-flex items-center gap-2">
+                <ArrowRight className="size-4 text-primary" />
+                {field(i)}
+              </span>
+            ))}
+            <strong className="inline-flex items-center gap-2 text-primary">
+              <ArrowRight className="size-4" />
+              {name(q.end)}
+            </strong>
+          </div>
+          {names}
+        </>
+      )}
+      <ol
+        aria-label="共同记录"
+        className={desktop ? 'grid gap-2 @min-[34rem]/question:grid-cols-2' : 'divide-y border-y'}
+      >
+        {q.records.map((record, i) => {
+          const content = (
+            <>
+              <span className="block text-meta font-medium text-primary">
+                {recordName(String(i))}　{record.date || '日期待考'}
+              </span>
+              <Text text={record.body} />
+            </>
+          )
+          return (
+            <li
+              key={record.number}
+              className={
+                desktop
+                  ? 'min-w-0'
+                  : 'grid gap-1 py-2 @min-[34rem]/question:grid-cols-[10rem_1fr] @min-[34rem]/question:items-baseline'
+              }
+            >
+              {desktop ? (
+                <QuestionOption
+                  {...source({ person: false, value: String(i) })}
+                  className="h-full w-full cursor-grab flex-col items-start gap-1 font-normal"
+                >
+                  {content}
+                </QuestionOption>
+              ) : (
+                content
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      {mobile && onChange && (
+        <div className="grid gap-3">
+          {Array.from({ length: q.steps }, (_, i) => (
+            <div
+              key={label(i * 2)}
+              className="grid grid-cols-2 items-center gap-2 @min-[30rem]/question:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+            >
+              <span className="col-span-2 text-control font-semibold @min-[30rem]/question:col-span-1">
+                第 {i + 1} 步
+              </span>
+              {field(i * 2)}
+              {i === q.steps - 1 ? (
+                <strong className="text-center text-primary">{name(q.end)}</strong>
+              ) : (
+                field(i * 2 + 1)
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function ExamQuestion({
@@ -26,111 +289,8 @@ export function ExamQuestion({
   value: Answer
   onChange?: (a: Answer) => void
 }) {
-  if (q.type === 'links') {
-    const name = (id: string) => q.people.find((p) => p.id === id)?.name ?? ''
-    const ids = Array.isArray(value) ? value : Array<string>(q.steps * 2 - 1).fill('')
-    const update = (i: number, v: string) => onChange?.(ids.map((x, j) => (i === j ? v : x)))
-    return (
-      <>
-        <SectionHeading className="quiz-question-prompt text-foreground">
-          <Endpoints start={name(q.start)} goal={name(q.end)} />
-        </SectionHeading>
-        <p className="text-meta text-muted-foreground">
-          共 {q.steps} 步。{onChange && '依次选择共同记录和中间人物。'}
-          人物不可重复，所有连线有效得满分。
-        </p>
-        <ol className="divide-y border-y">
-          {q.records.map((record, i) => (
-            <li
-              key={record.number}
-              className="grid gap-1 py-2 @min-[34rem]/question:grid-cols-[10rem_1fr] @min-[34rem]/question:items-baseline"
-            >
-              <span className="block text-meta font-medium text-primary">
-                第 {i + 1} 则　{record.date || '日期待考'}
-              </span>
-              <Text text={record.body} />
-            </li>
-          ))}
-        </ol>
-        {onChange && (
-          <div className="grid gap-3">
-            {Array.from({ length: q.steps }, (_, i) => i).map((i) => (
-              <div
-                key={`edge-${i + 1}`}
-                className="grid grid-cols-2 items-center gap-2 @min-[30rem]/question:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
-              >
-                <span className="col-span-2 text-control font-semibold @min-[30rem]/question:col-span-1">
-                  第 {i + 1} 步
-                </span>
-                <NativeSelect
-                  className="w-full min-w-0 [&_select]:h-11"
-                  aria-label={`第 ${i + 1} 步共同记录`}
-                  value={ids[2 * i]}
-                  onChange={(e) => update(2 * i, e.target.value)}
-                >
-                  <NativeSelectOption value="">共同记录</NativeSelectOption>
-                  {q.records.map((r, j) => (
-                    <NativeSelectOption key={r.number} value={j}>
-                      第 {j + 1} 则
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                {i === q.steps - 1 ? (
-                  <strong className="text-center text-primary">{name(q.end)}</strong>
-                ) : (
-                  <PersonPicker
-                    label={`第 ${i + 1} 步到达人物`}
-                    placeholder="到达人物"
-                    value={ids[2 * i + 1] ?? ''}
-                    onChange={(id) => update(2 * i + 1, id)}
-                    people={options(q.people.filter((p) => p.id !== q.start && p.id !== q.end))}
-                  />
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </>
-    )
-  }
-  if (q.type === 'pair') {
-    const ids = Array.isArray(value) ? value : ['', '', '']
-    return (
-      <>
-        {onChange && (
-          <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
-        )}
-
-        {slots.map((slot, i) => (
-          <div key={slot} className="grid grid-cols-[auto_1fr] gap-3 border-t pt-3">
-            <strong className="bg-primary px-2 text-section-title font-black text-primary-foreground -skew-x-10 self-start">
-              {slot}
-            </strong>
-            <div className="grid min-w-0 gap-2">
-              {q.clues[i]?.map((c) => (
-                <Text key={c} text={c} />
-              ))}
-              {onChange && (
-                <PersonPicker
-                  label={`${slot}对应人物`}
-                  placeholder="选择人物"
-                  value={ids[i] ?? ''}
-                  people={options(q.people)}
-                  onChange={(next) => {
-                    onChange(
-                      ids.map((id, j) =>
-                        i === j ? next : next && id === next ? (ids[i] ?? '') : id,
-                      ),
-                    )
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        ))}
-      </>
-    )
-  }
+  if (q.type === 'links' || q.type === 'pair')
+    return <AssignmentQuestion q={q} value={value} onChange={onChange} />
   if (q.type === 'guess')
     return (
       <>

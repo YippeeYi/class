@@ -101,6 +101,7 @@ export async function savedPapers(token: string, clear: () => Promise<void>, sig
       { ids: ids.splice(0, 150) },
       signal,
     )
+    signal.throwIfAborted()
     for (const paper of catalog.papers) {
       const draft = drafts.get(paper.id)
       if (paper.submitted && !draft?.submitted && getStoredAccessToken() === token)
@@ -114,7 +115,8 @@ export async function savedPapers(token: string, clear: () => Promise<void>, sig
     }
   } while (ids.length)
   for (const id of drafts.keys())
-    if (!entries.has(id) || entries.get(id)?.reviewed) await clearPaper(token, id)
+    if (!signal.aborted && (!entries.has(id) || entries.get(id)?.reviewed))
+      await clearPaper(token, id)
   return {
     ...catalog,
     papers: [...entries.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),

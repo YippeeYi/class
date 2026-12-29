@@ -109,9 +109,12 @@ export async function examRequest<T extends Catalog | Paper | { deleted: boolean
   }
   if (error?.code === 'PT410') throw Error('挑战记录已删除。', { cause: error.code })
   if (error?.code === 'PT423') throw Error('已查看答案，无法再作答。')
+  if (error?.code === 'PT409' && action === 'forget')
+    throw Error('挑战状态已变更，请核对后重新确认删除。', { cause: error.code })
   if (error?.code === 'PT409') throw Error('考试时间已变更，请刷新试卷。')
   if (error?.code === 'PT429') throw Error('操作过于频繁，请稍后重试。')
   if (error?.code === 'P0002') throw Error('试卷暂不可用，请稍后重试。')
+  if (error?.code === '22023' && action === 'forget') throw Error('删除失败，请重试。')
   if (error?.code === '22023') throw Error('请检查答案或昵称。')
   if (error || !data) throw Error('暂时无法连接考试服务，请重试。')
   return data as T

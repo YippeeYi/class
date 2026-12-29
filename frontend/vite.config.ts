@@ -18,6 +18,8 @@ export default defineConfig({
       generateBundle(_options, bundle) {
         const index = bundle['index.html']
         if (index?.type !== 'asset') throw new Error('Missing application HTML')
+        // Drop indentation repeated in every static shell, keeping all preload links.
+        if (typeof index.source === 'string') index.source = index.source.replace(/>\s+</g, '><')
         // Each known BrowserRouter path gets the same empty application shell.
         // Pages resolves /class/qb to /class/qb/ without a 404 response.
         for (const route of [...protectedPaths, '/auth', '/404']) {
@@ -47,7 +49,7 @@ export default defineConfig({
             // Bundle the small, shared paper and form wrappers without pulling in lazy dependencies.
             {
               name: 'paper',
-              test: /src\/components\/(ui\/(card|badge|alert|field|dialog|native-select)|archive\/(page-heading|content-frame))\.tsx$/,
+              test: /src\/components\/(ui\/(card|badge|alert|field|dialog)|archive\/(page-heading|content-frame))\.tsx$/,
               includeDependenciesRecursively: false,
             },
             { name: 'icons', test: /lucide-react\/dist\/esm\/icons\// },
