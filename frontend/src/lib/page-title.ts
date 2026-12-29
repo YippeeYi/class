@@ -17,24 +17,48 @@ export const NAVIGATION_PAGE_NAMES = {
 
 export type PageName = (typeof NAVIGATION_PAGE_NAMES)[keyof typeof NAVIGATION_PAGE_NAMES]
 
-export const gameGroups = [
+export type GameEntry = {
+  path: string
+  name: string
+  subtitle?: string
+  variant: 'featured' | 'standard'
+  art: 'paper' | 'choice' | 'route' | 'profile'
+}
+
+type GameGroup = {
+  layout: 'banner' | 'grid'
+  heading?: string
+  entries: readonly [GameEntry, ...GameEntry[]]
+}
+
+const groups = [
   {
-    heading: '',
-    entries: [{ path: '/games/exam', name: '考试', art: 'paper', subtitle: '每日试卷 · 好友挑战' }],
-  },
-  {
-    heading: '自由游戏',
+    layout: 'banner',
     entries: [
-      { path: '/quiz', name: '答题', art: 'choice' },
-      { path: '/games/links', name: '连线', art: 'route' },
-      { path: '/games/guess', name: '猜人', art: 'profile' },
+      {
+        path: '/games/exam',
+        name: '考试',
+        variant: 'featured',
+        art: 'paper',
+        subtitle: '每日试卷 · 好友挑战',
+      },
     ],
   },
-] as const
-export type GameEntry = (typeof gameGroups)[number]['entries'][number]
+  {
+    layout: 'grid',
+    heading: '自由游戏',
+    entries: [
+      { path: '/quiz', name: '答题', variant: 'standard', art: 'choice' },
+      { path: '/games/links', name: '连线', variant: 'standard', art: 'route' },
+      { path: '/games/guess', name: '猜人', variant: 'standard', art: 'profile' },
+    ],
+  },
+] as const satisfies readonly GameGroup[]
+export const gameGroups: readonly GameGroup[] = groups
+type ListedGame = (typeof groups)[number]['entries'][number]
 export const GAME_TITLES = Object.fromEntries(
   gameGroups.flatMap(({ entries }) => entries.map(({ path, name }) => [path, name])),
-) as { [E in GameEntry as E['path']]: E['name'] }
+) as { [E in ListedGame as E['path']]: E['name'] }
 
 type GameTitle = (typeof GAME_TITLES)[keyof typeof GAME_TITLES]
 const ROUTE_PAGE_NAMES: Readonly<Record<string, PageName | GameTitle | '验证' | '错误' | 'QB'>> = {

@@ -30,13 +30,14 @@ const graphics = {
   ),
   choice: (
     <>
-      <path d="M9 13h22v22H9zM9 55h22v22H9zM45 19h57v10H45zM45 61h57v10H45z" />
+      <path d="M9 13h22v22H9zM9 55h22v22H9z" />
+      <path fill="var(--foreground)" d="M45 19h57v10H45zM45 61h57v10H45z" />
       <path d="M0 62l16 14 28-36" stroke="var(--poster-red)" strokeWidth="9" fill="none" />
     </>
   ),
   route: (
     <>
-      <path d="M14 64L51 20l44 38" stroke="currentColor" strokeWidth="6" fill="none" />
+      <path d="M14 64L51 20l44 38" stroke="var(--foreground)" strokeWidth="6" fill="none" />
       <circle cx="14" cy="64" r="13" />
       <circle cx="51" cy="20" r="13" />
       <circle cx="95" cy="58" r="13" fill="var(--poster-red)" />
@@ -55,14 +56,14 @@ const graphics = {
 }
 
 function GameCard({ entry }: { entry: GameEntry }) {
-  const cover = 'subtitle' in entry
+  const cover = entry.variant === 'featured'
   return (
     <Link to={entry.path} className={interactiveSurfaceVariants({ kind: 'card' })}>
       <Card
         className={
           cover
             ? 'relative justify-center gap-2 px-[5cqi] py-[clamp(2rem,6cqi,4rem)]'
-            : 'h-full flex-row items-center gap-5 p-5 @min-[30rem]:flex-col @min-[30rem]:items-stretch'
+            : 'relative h-full justify-center gap-2 p-5 pr-[46%]'
         }
       >
         <svg
@@ -70,7 +71,7 @@ function GameCard({ entry }: { entry: GameEntry }) {
           className={
             cover
               ? 'pointer-events-none absolute inset-y-0 right-0 h-full w-[44%]'
-              : 'h-12 w-fit text-primary @min-[30rem]:h-14'
+              : 'pointer-events-none absolute right-[6%] top-1/2 w-[37%] max-w-32 -translate-y-1/2 -rotate-6 text-primary'
           }
           viewBox={cover ? '0 0 320 180' : '0 0 110 90'}
           preserveAspectRatio={cover ? 'xMidYMid slice' : 'xMinYMid meet'}
@@ -78,22 +79,26 @@ function GameCard({ entry }: { entry: GameEntry }) {
         >
           {graphics[entry.art]}
         </svg>
-        <div className="flex grow items-center gap-3">
+        <div className={cover ? 'flex grow items-center gap-3' : 'grid gap-5'}>
           <span
             className={
               cover
                 ? 'text-[clamp(2.25rem,7cqi,5rem)] font-black leading-tight tracking-tighter -skew-x-10'
-                : 'text-section-title font-extrabold'
+                : 'text-page-title font-black tracking-tight -skew-x-10'
             }
           >
             {entry.name}
           </span>
           <ArrowRight
-            className={cover ? 'size-6 text-primary' : 'ml-auto size-5 text-primary'}
+            className={cover ? 'size-6 text-primary' : 'size-5 text-primary'}
             aria-hidden="true"
           />
         </div>
-        {cover && <span className="max-w-1/2 text-control font-medium">{entry.subtitle}</span>}
+        {entry.subtitle && (
+          <span className={cover ? 'max-w-1/2 text-control font-medium' : 'text-meta'}>
+            {entry.subtitle}
+          </span>
+        )}
       </Card>
     </Link>
   )
@@ -102,8 +107,8 @@ export function GamesPage() {
   return (
     <div className="@container mx-auto grid max-w-5xl gap-8">
       <PageHeading title="游戏" />
-      {gameGroups.map(({ heading, entries }) => (
-        <section key={heading}>
+      {gameGroups.map(({ heading, layout, entries }) => (
+        <section key={entries[0].path}>
           {heading && (
             <SectionHeading className="mb-4 flex items-center gap-3 after:h-px after:flex-1 after:bg-border">
               {heading}
@@ -111,7 +116,7 @@ export function GamesPage() {
           )}
           <div
             className={
-              heading
+              layout === 'grid'
                 ? 'grid auto-rows-fr gap-4 @min-[30rem]:grid-cols-2 @min-[50rem]:grid-cols-3'
                 : 'grid gap-4'
             }

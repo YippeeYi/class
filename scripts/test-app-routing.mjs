@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import { frontend, readFrontend } from './test-react-helpers.mjs'
 
 const vite = await createServer({
   configFile: false,
+  ssr: {noExternal:['react-router']},
   root: frontend,
   resolve: { alias: { '@': path.join(frontend, 'src') } },
   server: { middlewareMode: true },
@@ -86,6 +89,18 @@ try {
     assert.doesNotMatch(source, /useDocumentTitle\(/, `${file} must not bypass route-owned titles`)
     assert.doesNotMatch(source, /document\.title\s*=/, `${file} must not hard-code document.title`)
   }
+  const { MemoryRouter } = await vite.ssrLoadModule('react-router')
+  const {gameGroups}=await vite.ssrLoadModule('/src/lib/page-title.ts')
+  const {GamesPage}=await vite.ssrLoadModule('/src/pages/games-page.tsx')
+  const standard=gameGroups[1].entries[0]
+  gameGroups.push(
+    {layout:'grid',entries:[{...standard,path:'/example',subtitle:'普通副标题'}]},
+    {layout:'banner',heading:'新增专题',entries:[{...gameGroups[0].entries[0],path:'/special',subtitle:undefined}]},
+  )
+  const sections=renderToStaticMarkup(createElement(MemoryRouter,null,createElement(GamesPage))).split('</section>')
+  assert.match(sections[2],/grid-cols-3.*0 0 110 90.*普通副标题/)
+  assert.match(sections[3],/新增专题.*0 0 320 180/)
+  assert.doesNotMatch(sections[3],/grid-cols-3/)
   console.log('React application route checks passed.')
 } finally {
   await vite.close()

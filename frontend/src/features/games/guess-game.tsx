@@ -1,4 +1,4 @@
-import { RotateCcw, ScanFace } from 'lucide-react'
+import { ScanFace } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
@@ -188,12 +188,12 @@ export function GuessGame({ pool }: { pool: Pool }) {
                       variant="ghost"
                       key={f.id}
                       disabled={asked.includes(f) || asked.length >= questionLimit}
-                      className={`guess-clue h-auto min-h-11 justify-between rounded-none px-1 py-2 text-left whitespace-normal ${asked.includes(f) ? '[--interaction-disabled-opacity:1]' : ''}`}
+                      className={`guess-clue h-auto min-h-11 justify-start gap-3 rounded-none px-1 py-2 text-left whitespace-normal ${asked.includes(f) ? '[--interaction-disabled-opacity:1]' : ''}`}
                       onClick={() => ask([...asked, f])}
                     >
                       <span className="min-w-0">{f.text}？</span>
                       <strong
-                        className={`w-9 shrink-0 text-right ${asked.includes(f) && !f.evidence.has(target) ? 'text-(--seal)' : 'text-primary'}`}
+                        className={`w-9 shrink-0 whitespace-nowrap ${asked.includes(f) && !f.evidence.has(target) ? 'text-(--seal)' : 'text-primary'}`}
                       >
                         {asked.includes(f)
                           ? `${asked.indexOf(f) + 1} ${f.evidence.has(target) ? '是' : '否'}`
@@ -209,13 +209,15 @@ export function GuessGame({ pool }: { pool: Pool }) {
               aria-live="polite"
               className={over ? 'divide-y text-control empty:hidden' : 'sr-only'}
             >
-              {asked.map((f) => {
+              {asked.map((f, i) => {
                 const yes = f.evidence.has(target)
                 return (
-                  <li key={f.id} className="flex justify-between gap-3 py-2">
+                  <li key={f.id} className="flex items-center gap-3 px-1 py-2">
                     <span className="min-w-0">{f.text}？</span>
-                    <strong className={yes ? 'text-primary' : 'text-(--seal)'}>
-                      {yes ? '是' : '否'}
+                    <strong
+                      className={`w-9 shrink-0 whitespace-nowrap ${yes ? 'text-primary' : 'text-(--seal)'}`}
+                    >
+                      {i + 1} {yes ? '是' : '否'}
                     </strong>
                   </li>
                 )
@@ -237,15 +239,6 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 ].map((row) => row && <Evidence key={recordStableKey(row)} record={row} />)}
               </>
             ) : null}
-            <Button
-              className="min-h-10 justify-self-start"
-              variant="outline"
-              disabled={!over && !asked.length && !marked.length && !guesses.length && !id}
-              onClick={restart}
-            >
-              <RotateCcw />
-              重新开始
-            </Button>
           </div>
         </QuestionCard>
       </QuestionWorkspace>

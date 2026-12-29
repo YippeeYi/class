@@ -1,8 +1,9 @@
-import { ArrowRight, CornerUpLeft, RotateCcw, Route } from 'lucide-react'
+import { ArrowRight, ChevronDown, CornerUpLeft, RotateCcw, Route } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   ChangeQuestion,
   QuestionCard,
@@ -36,22 +37,34 @@ function sameTrail(a: Step[], b: Step[]) {
   )
 }
 
-function Trail({ graph, path, title }: { graph: Graph; path: Step[]; title: string }) {
+function Trail({
+  graph,
+  path,
+  title,
+  expanded = true,
+}: {
+  graph: Graph
+  path: Step[]
+  title?: string
+  expanded?: boolean
+}) {
   const first = graph.names.get(path[0]?.from ?? '')
   if (!first) return null
   return (
     <section className="min-w-0">
-      <SectionHeading className="mb-3">
-        {title} · {path.length} 步
-      </SectionHeading>
+      {title && (
+        <SectionHeading className="mb-3">
+          {title} · {path.length} 步
+        </SectionHeading>
+      )}
       <PersonLink person={first} />
       {path.map((step) => {
         const next = graph.names.get(step.to)
         return (
           <div key={step.to}>
             <div className="my-1 ml-2 border-l-2 border-primary/40 pl-4">
-              <Excerpt record={step.record} />
-              <Evidence record={step.record} />
+              {!expanded && <Excerpt record={step.record} />}
+              <Evidence record={step.record} expanded={expanded} />
             </div>
             {next && <PersonLink person={next} />}
           </div>
@@ -127,10 +140,9 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
           result={result}
           prompt={<Endpoints start={name(start)} goal={name(goal)} />}
           footer={
-            <QuestionFooter
-              result={result}
-              feedback={
-                notice ? (
+            <QuestionFooter>
+              <div className="min-w-0 flex-1 text-sm leading-[1.25] [&_[data-slot=alert-title]]:mb-0">
+                {notice ? (
                   <span role="status">{notice}</span>
                 ) : won ? (
                   <Feedback correct>
@@ -142,10 +154,9 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 ) : answer ? (
                   <span role="status">已查看答案，本轮不计为自主通关。</span>
                 ) : wrong ? (
-                  <Feedback correct={false}>回答错误，请重新选择</Feedback>
-                ) : undefined
-              }
-            >
+                  <Feedback correct={false}>该记录未同时包含两人</Feedback>
+                ) : null}
+              </div>
               {over ? (
                 <Button className="min-h-10" onClick={next}>
                   下一题
@@ -219,39 +230,35 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                     </QuestionOption>
                   ))}
                 </div>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    className="min-h-10"
+                    variant="ghost"
+                    disabled={!path.length}
+                    onClick={() => move(path.slice(0, -1))}
+                  >
+                    <CornerUpLeft />
+                    上一步
+                  </Button>
+                  <Button
+                    className="min-h-10"
+                    variant="ghost"
+                    disabled={!path.length && !person && !record}
+                    onClick={() => move([])}
+                  >
+                    <RotateCcw />
+                    重新开始
+                  </Button>
+                  <Button
+                    className="min-h-10"
+                    variant="ghost"
+                    onClick={() => setAnswer([...path, ...remainingPath(graph, start, goal, path)])}
+                  >
+                    给出答案
+                  </Button>
+                </div>
               </>
             )}
-            <div className="flex flex-wrap gap-1">
-              {!over && (
-                <Button
-                  className="min-h-10"
-                  variant="ghost"
-                  disabled={!path.length}
-                  onClick={() => move(path.slice(0, -1))}
-                >
-                  <CornerUpLeft />
-                  上一步
-                </Button>
-              )}
-              <Button
-                className="min-h-10"
-                variant="ghost"
-                disabled={!over && !path.length && !person && !record}
-                onClick={() => move([])}
-              >
-                <RotateCcw />
-                重新开始
-              </Button>
-              {!over && (
-                <Button
-                  className="min-h-10"
-                  variant="ghost"
-                  onClick={() => setAnswer([...path, ...remainingPath(graph, start, goal, path)])}
-                >
-                  给出答案
-                </Button>
-              )}
-            </div>
             {answer ? (
               <>
                 <Trail graph={graph} path={reference} title="参考最短路径" />
@@ -259,8 +266,22 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   <Trail graph={graph} path={answer} title="已走路径与后续答案" />
                 )}
               </>
+            ) : won ? (
+              <Trail graph={graph} path={path} title="你的路径" />
             ) : (
-              <Trail graph={graph} path={path} title={won ? '你的路径' : '已经过'} />
+              path.length > 0 && (
+                <Collapsible className="min-w-0">
+                  <CollapsibleTrigger
+                    render={<Button variant="ghost" className="group min-h-10" />}
+                  >
+                    <ChevronDown className="group-aria-expanded:rotate-180" />
+                    路径详情
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="py-2">
+                    <Trail graph={graph} path={path} expanded={false} />
+                  </CollapsibleContent>
+                </Collapsible>
+              )
             )}
             {won && !sameTrail(reference, path) && (
               <Trail graph={graph} path={reference} title="参考最短路径" />
