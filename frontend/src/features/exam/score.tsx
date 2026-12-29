@@ -1,5 +1,6 @@
 import { Copy, Download, FileImage, Share2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
+import { wordmarkPaths } from '@/components/archive/chronicle-logo'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -19,43 +20,45 @@ function inviteUrl(id: string) {
   return url.href
 }
 
-export function Invitation({ id, compact }: { id: string; compact?: boolean }) {
-  const [status, setStatus] = useState('')
+export function Invitation({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false)
+  const [manual, setManual] = useState(false)
   const url = inviteUrl(id)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url)
-      setStatus('链接已复制')
+      setCopied(true)
     } catch {
-      setStatus('请选择链接并手动复制')
+      setCopied(false)
+      setManual(true)
     }
   }
-  if (compact)
-    return (
-      <Button variant="ghost" className="text-muted-foreground" onClick={copy} title={url}>
-        <Copy />
-        {status || '复制同卷链接'}
-      </Button>
-    )
   return (
-    <div className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Input
-          aria-label="好友挑战链接"
-          readOnly
-          className="min-w-0 flex-1"
-          value={url}
-          onFocus={(event) => event.currentTarget.select()}
-        />
-        <Button variant="outline" onClick={copy}>
-          <Copy />
-          复制链接
-        </Button>
-      </div>
-      <p className="text-meta text-muted-foreground" role="status">
-        {status || '好友需有档案访问权限才能参加。'}
-      </p>
-    </div>
+    <>
+      <Button
+        variant="ghost"
+        className="min-h-10"
+        aria-label={copied ? '链接已复制' : '分享同卷'}
+        onClick={copy}
+      >
+        <Copy />
+        <span role="status">{copied ? '链接已复制' : '分享同卷'}</span>
+      </Button>
+      {manual && (
+        <Dialog open onOpenChange={setManual}>
+          <DialogContent className="app-overlay">
+            <DialogTitle>分享同卷</DialogTitle>
+            <DialogDescription>未能自动复制，请手动复制链接。</DialogDescription>
+            <Input
+              aria-label="好友挑战链接"
+              readOnly
+              value={url}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
   )
 }
 
@@ -108,18 +111,30 @@ function draw(canvas: HTMLCanvasElement, slip: Slip) {
     align: CanvasTextAlign = 'left',
   ) => {
     c.fillStyle = color
-    c.font = `900 ${size}px Arial,"PingFang SC","Microsoft YaHei",sans-serif`
+    const font = (n: number) =>
+      `900 ${n}px "Geist Variable","PingFang SC","Microsoft YaHei",sans-serif`
+    c.font = font(size)
+    const measured = c.measureText(value).width
+    if (measured > width) c.font = font(Math.floor((size * width) / measured))
     c.textAlign = align
-    c.fillText(value, x, y, width)
+    c.fillText(value, x, y)
   }
   block(paper, 0, 0, 800, 1000)
   block(ink, 42, 42, 716, 8)
   c.save()
   c.transform(1, 0, -0.23, 1, 0, 0)
   block(blue, 91, 75, 230, 84)
-  text('编日史', 112, 140, 60, paper)
+
   block(ink, 334, 75, 19, 84)
   block(red, 365, 75, 19, 84)
+  c.restore()
+  c.save()
+  c.translate(85, 87)
+  c.scale(0.59, 0.59)
+  c.fillStyle = paper
+  wordmarkPaths.forEach((d, i) => {
+    c.fill(new Path2D(d), i ? 'evenodd' : 'nonzero')
+  })
   c.restore()
   text(slip.heading, 758, 110, 39, ink, 364, 'right')
   text(slip.reference, 758, 155, 30, blue, 364, 'right')
@@ -127,11 +142,15 @@ function draw(canvas: HTMLCanvasElement, slip: Slip) {
   c.save()
   c.translate(42, 245)
   c.rotate(-0.075)
-  text(String(slip.score), -12, 317, 368, red, 580)
+  text(String(slip.score), 274, 317, 368, red, 556, 'center')
   text('/100', 714, 315, 68, ink, 150, 'right')
   block(ink, -10, 344, 740, 12)
   c.restore()
   if (slip.nickname) text(slip.nickname, 42, 661, 29, ink, 425)
+  else {
+    block(ink, 42, 634, slip.comparison ? 226 : 556, 24)
+    block(red, slip.comparison ? 268 : 598, 634, 160, 24)
+  }
   if (slip.comparison) text(slip.comparison, 756, 661, 29, blue, 266, 'right')
   block(blue, 0, 704, 800, 254)
   slip.rows.forEach(({ name, score, total }, i) => {
@@ -146,6 +165,7 @@ function draw(canvas: HTMLCanvasElement, slip: Slip) {
 }
 
 async function printSlip(slip: Slip) {
+  await document.fonts.ready
   const canvas = document.createElement('canvas')
   draw(canvas, slip)
   const blob = await new Promise<Blob>((resolve, reject) =>
@@ -190,13 +210,7 @@ export function ShareSlip({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
   }
   return (
     <>
-      <Button
-        variant="outline"
-        className="min-h-10"
-        onClick={show}
-        disabled={busy}
-        aria-busy={busy}
-      >
+      <Button variant="ghost" className="min-h-10" onClick={show} disabled={busy} aria-busy={busy}>
         {busy ? <Spinner /> : <FileImage />}
         生成成绩单
       </Button>
@@ -260,7 +274,9 @@ function scoreSlip(paper: Paper, result: Result) {
       ? `当日第 ${mine.rank} 名`
       : result.hostScore != null
         ? `发起者得分 ${result.hostScore} 分`
-        : '',
+        : paper.date
+          ? '未参加排名'
+          : '',
     heading: result.practice ? '往期练习' : paper.date ? '每日试卷' : '好友挑战',
     reference: paper.date || paper.id.slice(0, 8),
     score: result.score,
@@ -269,29 +285,55 @@ function scoreSlip(paper: Paper, result: Result) {
   }
 }
 
-export function Score({ paper, result }: { paper: Paper; result: Result }) {
+export function Score({
+  paper,
+  result,
+  children,
+}: {
+  paper: Paper
+  result: Result
+  children: ReactNode
+}) {
   const slip = scoreSlip(paper, result)
   return (
-    <section className="grid min-w-0 justify-items-center gap-3">
-      <canvas
-        role="img"
-        aria-label={
-          slip.heading +
-          ' ' +
-          slip.reference +
-          ' ' +
-          slip.score +
-          ' 分 ' +
-          slip.rows.map((r) => `${r.name + r.score}/${r.total}`).join(' ')
-        }
-        className="aspect-[4/5] w-full max-w-sm"
-        ref={(canvas) => {
-          if (canvas) draw(canvas, slip)
-        }}
-      />
-      {slip.comparison && <span className="sr-only">{slip.comparison}</span>}
-      <ShareSlip paper={paper} />
-      {!paper.date && <Invitation id={paper.id} />}
+    <section aria-label="成绩概览" className="@container grid gap-6 py-3 tabular-nums">
+      <div className="flex flex-wrap items-center gap-3 border-b-2 border-foreground pb-4">
+        <h2 className="bg-primary px-4 py-1 text-section-title font-black text-primary-foreground -skew-x-10">
+          {slip.heading}
+        </h2>
+        <strong className="text-data">{slip.reference}</strong>
+      </div>
+      <div className="grid items-center gap-5 @min-[36rem]:grid-cols-[3fr_2fr]">
+        <div>
+          <div className="font-black tracking-tighter italic">
+            <span className="text-[clamp(5rem,23cqi,12rem)] leading-none text-(--poster-red)">
+              {slip.score}
+            </span>
+            <span className="text-section-title"> / 100</span>
+          </div>
+          {(slip.nickname || slip.comparison) && (
+            <p className="mt-3 flex flex-wrap gap-3 font-semibold wrap-anywhere">
+              {slip.nickname}
+              <span className="text-primary">{slip.comparison}</span>
+            </p>
+          )}
+        </div>
+        <dl className="divide-y border-y">
+          {slip.rows.map((r) => (
+            <div key={r.name} className="flex items-center justify-between gap-4 py-3">
+              <dt className="font-semibold">{r.name}</dt>
+              <dd>
+                <strong className="text-section-title text-primary">{r.score}</strong> / {r.total}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t-2 border-foreground pt-4">
+        {children}
+        <ShareSlip paper={paper} />
+        {!paper.date && <Invitation id={paper.id} />}
+      </div>
     </section>
   )
 }

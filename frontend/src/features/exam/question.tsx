@@ -2,6 +2,7 @@ import { SectionHeading } from '@/components/archive/page-heading'
 import { PersonPicker } from '@/components/archive/person-picker'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Endpoints } from '@/features/games/endpoints'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
 import { type Answer, type Question, slots } from './model'
@@ -26,20 +27,24 @@ export function ExamQuestion({
   onChange?: (a: Answer) => void
 }) {
   if (q.type === 'links') {
-    const name = (id: string) => q.people.find((p) => p.id === id)?.name
+    const name = (id: string) => q.people.find((p) => p.id === id)?.name ?? ''
     const ids = Array.isArray(value) ? value : Array<string>(q.steps * 2 - 1).fill('')
     const update = (i: number, v: string) => onChange?.(ids.map((x, j) => (i === j ? v : x)))
     return (
       <>
         <SectionHeading className="quiz-question-prompt text-foreground">
-          {name(q.start)} → {name(q.end)} · {q.steps} 步
+          <Endpoints start={name(q.start)} goal={name(q.end)} />
         </SectionHeading>
         <p className="text-meta text-muted-foreground">
-          逐步填写共同记录和中间人物。人物不可重复，所有连线有效得满分。
+          共 {q.steps} 步。{onChange && '依次选择共同记录和中间人物。'}
+          人物不可重复，所有连线有效得满分。
         </p>
-        <ol className="divide-y">
+        <ol className="divide-y border-y">
           {q.records.map((record, i) => (
-            <li key={record.number} className="py-2">
+            <li
+              key={record.number}
+              className="grid gap-1 py-2 @min-[34rem]/question:grid-cols-[10rem_1fr] @min-[34rem]/question:items-baseline"
+            >
               <span className="block text-meta font-medium text-primary">
                 第 {i + 1} 则　{record.date || '日期待考'}
               </span>
@@ -52,9 +57,11 @@ export function ExamQuestion({
             {Array.from({ length: q.steps }, (_, i) => i).map((i) => (
               <div
                 key={`edge-${i + 1}`}
-                className="grid grid-cols-2 items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+                className="grid grid-cols-2 items-center gap-2 @min-[30rem]/question:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
               >
-                <span className="col-span-2 text-control sm:col-span-1">第 {i + 1} 步</span>
+                <span className="col-span-2 text-control font-semibold @min-[30rem]/question:col-span-1">
+                  第 {i + 1} 步
+                </span>
                 <NativeSelect
                   className="w-full min-w-0 [&_select]:h-11"
                   aria-label={`第 ${i + 1} 步共同记录`}
@@ -73,6 +80,7 @@ export function ExamQuestion({
                 ) : (
                   <PersonPicker
                     label={`第 ${i + 1} 步到达人物`}
+                    placeholder="到达人物"
                     value={ids[2 * i + 1] ?? ''}
                     onChange={(id) => update(2 * i + 1, id)}
                     people={options(q.people.filter((p) => p.id !== q.start && p.id !== q.end))}
@@ -89,11 +97,15 @@ export function ExamQuestion({
     const ids = Array.isArray(value) ? value : ['', '', '']
     return (
       <>
-        <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
-        <p className="text-primary">{q.people.map((p) => p.name).join('　')}</p>
+        {onChange && (
+          <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
+        )}
+
         {slots.map((slot, i) => (
           <div key={slot} className="grid grid-cols-[auto_1fr] gap-3 border-t pt-3">
-            <strong className="text-section-title text-primary">{slot}</strong>
+            <strong className="bg-primary px-2 text-section-title font-black text-primary-foreground -skew-x-10 self-start">
+              {slot}
+            </strong>
             <div className="grid min-w-0 gap-2">
               {q.clues[i]?.map((c) => (
                 <Text key={c} text={c} />
@@ -101,6 +113,7 @@ export function ExamQuestion({
               {onChange && (
                 <PersonPicker
                   label={`${slot}对应人物`}
+                  placeholder="选择人物"
                   value={ids[i] ?? ''}
                   people={options(q.people)}
                   onChange={(next) => {

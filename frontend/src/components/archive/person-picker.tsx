@@ -15,12 +15,14 @@ export function PersonPicker({
   onChange,
   disabled,
   label,
+  placeholder = label,
 }: {
   people: { value: string; label: string }[]
   value: string
   onChange: (value: string) => void
   disabled?: boolean
   label: string
+  placeholder?: string
 }) {
   const selected = value ? people.find((item) => item.value === value) : null
   return (
@@ -46,7 +48,7 @@ export function PersonPicker({
           />
         }
       >
-        {selected?.label || label}
+        {selected?.label || placeholder}
       </ComboboxTrigger>
       <ComboboxContent className="app-overlay min-w-0">
         <ComboboxInput

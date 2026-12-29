@@ -10,7 +10,7 @@ const engine=process.env.CLASS_RECORD_BROWSER==='webkit'?webkit:chromium
 const browser=await engine.launch({headless:true,...(engine===chromium?{executablePath:await findSystemChromium()}:{})})
 const errors=[]
 const home=url+'games/exam/'
-async function device(token,width,path=home){
+async function device(token,width,path=home,examHandler){
   const mobile=width<600
   const page=await browser.newPage({viewport:{width,height:mobile?740:930},hasTouch:mobile,isMobile:mobile,serviceWorkers:'block',reducedMotion:mobile?'reduce':'no-preference'})
   page.setDefaultTimeout(9000)
@@ -24,6 +24,7 @@ async function device(token,width,path=home){
       sessionStorage.setItem('started','1')
     }
   },token)
+  await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.invite=value}}}))
   const button=name=>page.getByRole('button',{name,exact:true})
   const click=el=>mobile?el.tap():el.click()
   const press=name=>click(button(name))
@@ -46,6 +47,7 @@ async function device(token,width,path=home){
     assert.deepEqual(await page.locator('#page-content button, #page-content [data-slot="card"]').evaluateAll(rows=>rows.filter(n=>n.clientWidth && n.scrollWidth>n.clientWidth+2).map(n=>n.innerText.slice(0,30))),[],name+' control overflow')
     if(process.env.EXAM_SHOTS)await page.screenshot({path:process.env.EXAM_SHOTS+'/'+name+width+'.png',animations:'disabled',fullPage:true})
   }
+  if(examHandler)await page.route('**/rpc/class_exam',examHandler)
   await page.goto(path)
   return {page,button,press,click,jump,capture,choose}
 }
@@ -76,11 +78,11 @@ try{
     d.firstStep=await d.choose('第 1 步到达人物',0)
     await capture('links')
     await jump(15)
-    const initial=await d.choose('甲对应人物',0)
-    const second=await d.choose('乙对应人物',1)
-    assert.equal(await d.choose('甲对应人物',1),second)
-    assert.equal(await page.getByLabel('乙对应人物').innerText(),initial)
-    d.paired=[second,initial,await d.choose('丙对应人物',2)]
+    const initial=await d.choose('A对应人物',0)
+    const second=await d.choose('B对应人物',1)
+    assert.equal(await d.choose('A对应人物',1),second)
+    assert.equal(await page.getByLabel('B对应人物').innerText(),initial)
+    d.paired=[second,initial,await d.choose('C对应人物',2)]
     await capture('pair')
     await press('交卷')
     await page.getByText(/还有 12 题/).waitFor()
@@ -108,10 +110,10 @@ try{
     await page.reload()
     await page.getByText('已恢复本机进度').waitFor()
     await page.getByText('第 15 题 · 人物配对').waitFor()
-    for(const [i,slot] of Array.from('甲乙丙').entries()){
+    for(const [i,slot] of Array.from('ABC').entries()){
       assert.equal(await page.getByLabel(slot+'对应人物').innerText(),d.paired[i])
     }
-    await d.choose('丙对应人物',-1)
+    await d.choose('C对应人物',-1)
     assert.equal(await page.getByRole('button',{name:'第 15 题，未答'}).count(),1)
     await jump(11)
     assert.equal(await page.getByLabel('填写答案').inputValue(),'填空练习')
@@ -123,13 +125,13 @@ try{
     await press('考试首页')
     await d.click(page.getByRole('tab',{name:'好友挑战'}))
     await press('发起挑战')
-    await page.getByLabel('好友挑战链接').waitFor()
+    await d.button('分享同卷').waitFor()
     const blank=page.url()
     await press('考试首页')
     await page.getByRole('region',{name:'未完成'}).getByText(/已答 0 \/ 16/).waitFor()
     assert.equal(await d.button('继续作答').count(),1)
     await d.capture('drafts')
-    await d.click(page.getByRole('listitem').filter({hasText:'好友挑战 ·'}).getByRole('button',{name:'继续作答'}))
+    await d.click(page.getByRole('listitem').filter({hasText:'#'}).getByRole('button',{name:'继续作答'}))
     await page.waitForURL(blank)
     await jump(9)
     assert.equal(await page.locator('.quiz-option[aria-pressed=true]').count(),0)
@@ -137,8 +139,13 @@ try{
     assert.equal((await storage(d)).length,2)
     await d.capture('challenge')
   }
-  const invite=await desktop.page.getByLabel('好友挑战链接').inputValue()
-  const different=await mobile.page.getByLabel('好友挑战链接').inputValue()
+  const getLink=async d=>{
+    await d.press('分享同卷')
+    await d.button('链接已复制').waitFor()
+    return d.page.evaluate(()=>window.invite)
+  }
+  const invite=await getLink(desktop)
+  const different=await getLink(mobile)
   assert.notEqual(invite,different)
   assert.equal(new URL(invite).pathname,'/class/games/exam/')
   assert.match(new URL(invite).search,/^\?paper=[0-9a-f-]{36}$/)
@@ -155,17 +162,27 @@ try{
   await desktop.press('继续作答')
   await confirm(desktop)
   await desktop.button('生成成绩单').waitFor()
+  await desktop.capture('summary')
+  assert.equal(await desktop.page.locator('.quiz-question-card,canvas').count(),0)
+  await desktop.press('查看答卷')
   await desktop.page.getByText('参考答案',{exact:false}).first().waitFor()
+  assert.equal(await desktop.button('生成成绩单').count(),0)
+  await desktop.page.goBack()
+  await desktop.button('生成成绩单').waitFor()
   assert.equal((await storage(desktop)).length,2)
   const done=(await storage(desktop)).find(([k])=>k.endsWith(new URL(invite).searchParams.get('paper')))
   assert.deepEqual(JSON.parse(done[1]),{kind:'challenge',submitted:true})
   await desktop.page.evaluate(k=>localStorage.removeItem(k),done[0])
   await desktop.press('考试首页')
   await desktop.press('查看答卷')
+  await desktop.page.getByText(/参考答案/).first().waitFor()
+  assert.equal(new URL(desktop.page.url()).searchParams.get('review'),'1')
+  await desktop.press('成绩概览')
   await desktop.page.waitForURL(invite)
   await confirm(mobile)
   await mobile.page.getByText(/发起者得分/).waitFor()
   await mobile.capture('results')
+  await mobile.page.waitForLoadState('networkidle')
   await mobile.page.goto(different)
   await mobile.page.getByText('已恢复本机进度').waitFor()
   assert.equal(await mobile.page.locator('.quiz-option[aria-pressed=true]').count(),1)
@@ -203,14 +220,18 @@ try{
   await desktop.page.keyboard.press('Escape')
   await fixtures.closeDay()
   await desktop.page.goto(home)
-  await desktop.button('查看答卷').waitFor()
+  await desktop.button('查看成绩').waitFor()
   await desktop.capture('released')
   await desktop.page.getByText(/第 1 名/).waitFor()
   await desktop.press('排行榜')
   await desktop.page.getByText('纸飞机（我）').waitFor()
   await desktop.capture('ranked')
-  await desktop.press('查看答卷')
-  await desktop.page.locator('canvas[role=img]').waitFor()
+  await desktop.page.keyboard.press('Escape')
+  await desktop.page.getByRole('dialog').waitFor({state:'hidden'})
+  await desktop.press('查看成绩')
+  await desktop.page.getByRole('region',{name:'成绩概览'}).waitFor()
+  assert.equal(await desktop.page.getByText('纸飞机（我）').count(),0)
+  await desktop.capture('daily-result')
   await desktop.page.evaluate(()=>{
     Object.defineProperty(navigator,'canShare',{value:()=>true})
     Object.defineProperty(navigator,'share',{value:async({files,url})=>{window.shared={type:files[0].type,url}}})
@@ -231,6 +252,7 @@ try{
   assert.equal(await desktop.page.evaluate(()=>window.shared.type),'image/png')
   assert.equal(await desktop.page.evaluate(()=>window.shared.url),undefined)
   await desktop.page.keyboard.press('Escape')
+  await desktop.press('查看答卷')
   await desktop.jump(13)
   await desktop.page.locator('#page-content a').filter({hasText:/原文 1/}).first().click()
   await desktop.page.waitForURL(/records.*#/)
@@ -254,6 +276,8 @@ try{
   await tablet.press('查看答案')
   await tablet.press('确认查看')
   await tablet.page.getByText(/已查看答案 · 只读/).waitFor()
+  // Let the read-only page finish loading source media before forcing a full navigation.
+  await tablet.page.waitForLoadState('networkidle')
   await tablet.page.reload()
   await tablet.page.getByText(/参考答案/).first().waitFor()
   assert.equal(await tablet.button('交卷').count(),0)
@@ -261,10 +285,10 @@ try{
   assert.equal((await storage(tablet)).length,0)
   await tablet.capture('locked')
   await tablet.press('考试首页')
-  await tablet.page.getByText(/已查看答案 · 未参加排名/).waitFor()
+  await tablet.page.getByRole('listitem').filter({hasText:'已查看答案'}).getByText('未参加排名').waitFor()
   await tablet.click(tablet.page.getByRole('tab',{name:'好友挑战'}))
   await tablet.press('发起挑战')
-  await tablet.page.getByLabel('好友挑战链接').waitFor()
+  await tablet.button('分享同卷').waitFor()
   await tablet.page.setViewportSize({width:568,height:320})
   await tablet.jump(15)
   await tablet.capture('short')
@@ -272,6 +296,12 @@ try{
   await tablet.page.getByText('第 14 题 · 连线').waitFor()
   await tablet.page.close()
   await desktop.page.goto(home+'?tab=challenge')
+  await desktop.page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied')}})
+  await desktop.press('分享同卷')
+  const fallback=desktop.page.getByLabel('好友挑战链接')
+  assert.equal(await fallback.inputValue(),invite)
+  await desktop.page.keyboard.press('Escape')
+  await fallback.waitFor({state:'hidden'})
   await desktop.press('删除挑战记录')
   await desktop.page.getByText('删除后无法恢复自己的答卷及成绩，不会删除朋友的答卷。').waitFor()
   await desktop.capture('delete')
@@ -291,6 +321,72 @@ try{
   await mobile.page.goto(invite)
   await mobile.button('生成成绩单').waitFor()
   assert.doesNotMatch(await mobile.page.locator('#page-content').innerText(),/发起者得分/)
+  // Stress the dated dialogs without changing any stored result or clock.
+  const dates=Array.from({length:24},(_,i)=>({
+    date:'2026-01-'+String(24-i).padStart(2,'0'),
+    id:'80000000-0000-4000-8000-'+String(i).padStart(12,'0'),
+    updatedAt:'2026-01-31T12:30:00Z',available:true,submitted:false,total:16,
+  }))
+  let fail=true
+  let unblock
+  const slow=new Promise(resolve=>{unblock=resolve})
+  const mock=async route=>{
+    const {action,paper_id}=route.request().postDataJSON()
+    if(action==='catalog')return route.fulfill({json:{today:'2026-02-01',papers:dates}})
+    if(paper_id===dates[18].id){
+      await slow
+      if(fail){
+        fail=false
+        return route.fulfill({status:400,json:{code:'22023'}})
+      }
+      return route.fulfill({json:{board:Array.from({length:90},(_,i)=>({
+        rank:i<2?1:i+1,nickname:'十六字超长排行榜昵称测试示例甲乙丙',score:i<2?100:100-i,mine:i===1,
+      }))}})
+    }
+    return route.fulfill({json:{board:[]}})
+  }
+  const narrow=await device('DEMO',375,home,mock)
+  const page=narrow.page
+  const trigger=narrow.button('排行榜').nth(18)
+  await trigger.scrollIntoViewIfNeeded()
+  await trigger.focus()
+  const top=await trigger.evaluate(el=>el.getBoundingClientRect().top)
+  await trigger.press('Enter')
+  const modal=page.getByRole('dialog')
+  await modal.getByLabel('正在加载排行榜').waitFor()
+  unblock()
+  await modal.getByText('排行榜加载失败').waitFor()
+  await narrow.press('重试')
+  await modal.getByRole('listitem').nth(89).waitFor()
+  await narrow.capture('longboard')
+  const heading=modal.getByRole('heading')
+  assert.match(await heading.innerText(),/2026-01-06/)
+  const before=await heading.boundingBox()
+  await modal.getByRole('listitem').last().scrollIntoViewIfNeeded()
+  assert.deepEqual(await heading.boundingBox(),before)
+  await page.keyboard.press('Escape')
+  await modal.waitFor({state:'hidden'})
+  assert(await trigger.evaluate(el=>el===document.activeElement))
+  assert(Math.abs(await trigger.evaluate(el=>el.getBoundingClientRect().top)-top)<1)
+  await narrow.click(narrow.button('排行榜').nth(19))
+  await modal.getByText('当日暂无人参加排名。').waitFor()
+  assert.match(await heading.innerText(),/2026-01-05/)
+  assert.equal(await modal.getByRole('listitem').count(),0)
+  await page.keyboard.press('Escape')
+  await modal.waitFor({state:'hidden'})
+  await page.close()
+  const perfect=await device('DEMO',320,home+'?paper='+dates[0].id,route=>route.fulfill({json:{
+    ...dates[0],closed:true,submitted:true,
+    questions:[{type:'choice',points:60},{type:'links',points:20},{type:'pair',points:20}],
+    result:{score:100,marks:[60,20,20],nickname:'十六字超长排行榜昵称测试示例甲乙丙',hostScore:null},
+    board:[{rank:1,mine:true,score:100,nickname:'十六字超长排行榜昵称测试示例甲乙丙'}],
+  }}))
+  await perfect.button('生成成绩单').waitFor()
+  await perfect.capture('perfect')
+  await perfect.press('生成成绩单')
+  await perfect.page.getByAltText('成绩单预览').evaluate(img=>img.decode())
+  await perfect.capture('perfect-poster')
+  await perfect.page.close()
   await fixtures.db.exec('update invite_access_sessions set revoked_at=now()')
   await mobile.page.goto(different)
   await mobile.page.waitForFunction(()=>!localStorage.getItem('classRecord:inviteAccess'))

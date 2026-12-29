@@ -24,7 +24,7 @@ type Links = {
   people: PersonOption[]
   records: { number: number; date: string; body: string }[]
 }
-export const slots = ['甲', '乙', '丙']
+export const slots = ['A', 'B', 'C']
 type Pair = { type: 'pair'; clues: string[][]; people: PersonOption[] }
 // Issued v1 papers retain their original prompt and answer format.
 type Guess = { type: 'guess'; clues: string[]; people: PersonOption[] }

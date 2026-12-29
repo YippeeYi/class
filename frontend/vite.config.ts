@@ -44,6 +44,12 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            // Bundle the small, shared paper and form wrappers without pulling in lazy dependencies.
+            {
+              name: 'paper',
+              test: /src\/components\/(ui\/(card|badge|alert|field|dialog|native-select)|archive\/(page-heading|content-frame))\.tsx$/,
+              includeDependenciesRecursively: false,
+            },
             { name: 'icons', test: /lucide-react\/dist\/esm\/icons\// },
             {
               name: 'questions',

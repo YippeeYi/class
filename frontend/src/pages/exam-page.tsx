@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { PageSkeleton } from '@/components/archive/async-state'
+import { ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
 import { textLinkClassName } from '@/components/archive/interaction'
 import { SectionHeading } from '@/components/archive/page-heading'
@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
@@ -250,7 +251,7 @@ function ExamSheet({
           {paper.closed && !paper.review && (!result || result.practice) && (
             <p className="text-primary">往期练习，不计入排行榜。</p>
           )}
-          {result && index === 0 && <Score paper={paper} result={result} />}
+
           <ExamQuestion
             key={index}
             q={question}
@@ -292,9 +293,6 @@ function ExamSheet({
               </div>
             </div>
           )}
-          {!paper.date && !result && <Invitation id={paper.id} />}
-
-          {paper.board && <Leaderboard board={paper.board} />}
         </div>
       </QuestionCard>
       <AlertDialog
@@ -365,30 +363,47 @@ function ExamSheet({
   )
 }
 
-function Leaderboard({ board }: { board: NonNullable<Paper['board']> }) {
+function RankingList({ id }: { id: string }) {
+  const { token, clearAccess } = useAuth()
+  const { data, error, retry, refreshing } = useAsyncData(async () => {
+    const { board } = await examRequest(token, clearAccess, 'read', id)
+    if (!board) throw Error()
+    return board
+  }, [id, token])
+  if (error) return <ErrorState title="排行榜加载失败" onRetry={retry} retrying={refreshing} />
+  if (!data) return <Spinner aria-label="正在加载排行榜" />
+  if (!data.length) return <p>当日暂无人参加排名。</p>
   return (
-    <section className="grid basis-full gap-2">
-      <SectionHeading>每日排行榜</SectionHeading>
-      {board.length === 0 ? (
-        <p>当日暂无人参加排名。</p>
-      ) : (
-        <ol className="max-h-60 divide-y overflow-y-auto">
-          {board.map((entry, i) => (
-            <li
-              key={JSON.stringify([entry.rank, entry.nickname, i])}
-              className="flex items-center gap-3 py-2 tabular-nums"
-            >
-              <span className="min-w-8 text-primary">{entry.rank}</span>
-              <span>
-                {entry.nickname}
-                {entry.mine ? '（我）' : ''}
-              </span>
-              <strong className="ml-auto shrink-0">{entry.score} 分</strong>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+    <ol className="divide-y border-t tabular-nums">
+      {data.map((entry, i) => (
+        <li
+          key={JSON.stringify([entry.rank, entry.nickname, i])}
+          className="grid grid-cols-[3rem_1fr_auto] items-center gap-2 px-2 py-3 aria-[current=true]:bg-secondary aria-[current=true]:font-bold"
+          aria-current={entry.mine || undefined}
+        >
+          <strong className="text-primary italic">{entry.rank}</strong>
+          <span className="wrap-anywhere">
+            {entry.nickname}
+            {entry.mine ? '（我）' : ''}
+          </span>
+          <strong>{entry.score} 分</strong>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function Ranking({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
+  return (
+    <Dialog>
+      <DialogTrigger render={<Button variant="ghost" className="min-h-10" />}>排行榜</DialogTrigger>
+      <DialogContent className="app-overlay max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)]">
+        <DialogTitle className="pr-6 font-bold tabular-nums">{paper.date} · 每日排行榜</DialogTitle>
+        <div className="overflow-y-auto overscroll-contain">
+          <RankingList id={paper.id} />
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -403,7 +418,7 @@ function Exam({ id }: { id: string | null }) {
   const [params, navigate] = useSearchParams()
   const [attempt, setAttempt] = useState<{ paper: Paper; store: ProgressStore }>()
   const [catalog, setCatalog] = useState<Library>()
-  const [ranking, setRanking] = useState<Paper>()
+
   const [error, setError] = useState('')
   const [loading, setLoading] = useState('')
   const [confirm, setConfirm] = useState<Entry>()
@@ -412,7 +427,9 @@ function Exam({ id }: { id: string | null }) {
   const [retry, setRetry] = useState(0)
   const paper = attempt?.paper
   const daily = params.get('tab') !== 'challenge'
-  const open = (paper: string) => navigate({ paper })
+  const open = (paper: string, review = false) =>
+    navigate(review ? { paper, review: '1' } : { paper })
+  const grading = !!paper?.result && params.get('review') === '1'
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly starts another read.
   useEffect(() => {
     const controller = new AbortController()
@@ -471,10 +488,7 @@ function Exam({ id }: { id: string | null }) {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [releaseAt, id])
-  const act = async (
-    action: 'today' | 'challenge' | 'reveal' | 'forget' | 'board',
-    entry?: Entry,
-  ) => {
+  const act = async (action: 'today' | 'challenge' | 'reveal' | 'forget', entry?: Entry) => {
     if (busy) return
     setLoading(action)
     setError('')
@@ -488,22 +502,14 @@ function Exam({ id }: { id: string | null }) {
         setConfirm(undefined)
         return
       }
-      if (action === 'board' && ranking?.id === entry?.id) {
-        setRanking(undefined)
-        return
-      }
       if (action === 'challenge' && !request.current) request.current = crypto.randomUUID()
       const next = await examRequest(
         token,
         clearAccess,
-        action === 'board' ? 'read' : action,
+        action,
         entry?.id ?? null,
         action === 'challenge' ? { request: request.current } : {},
       )
-      if (action === 'board') {
-        setRanking(next)
-        return
-      }
       await openProgress(token, next)
       open(next.id)
     } catch (e) {
@@ -531,24 +537,35 @@ function Exam({ id }: { id: string | null }) {
       title="考试"
       actions={
         id && (
-          <Button
-            variant="ghost"
-            className="min-h-10"
-            onClick={() => navigate(paper?.date ? {} : { tab: 'challenge' })}
-          >
-            <ArrowLeft />
-            考试首页
-          </Button>
+          <>
+            {grading && (
+              <Button
+                variant="outline"
+                className="min-h-10"
+                onClick={() => navigate({ paper: id }, { replace: true })}
+              >
+                成绩概览
+              </Button>
+            )}
+            {paper && !paper.date && !paper.submitted && <Invitation id={id} />}
+            <Button
+              variant="ghost"
+              className="min-h-10"
+              onClick={() => navigate(paper?.date ? {} : { tab: 'challenge' })}
+            >
+              <ArrowLeft />
+              考试首页
+            </Button>
+          </>
         )
       }
     >
       {!id && (
-        <div className="grid gap-5 p-1 wrap-anywhere">
+        <div className="@container grid gap-6 p-1 wrap-anywhere">
           <Tabs
             value={daily ? 'daily' : 'challenge'}
             onValueChange={(value) => {
               setError('')
-              setRanking(undefined)
               navigate(value === 'daily' ? {} : { tab: 'challenge' }, { replace: true })
             }}
           >
@@ -562,41 +579,57 @@ function Exam({ id }: { id: string | null }) {
           </Tabs>
           {catalog ? (
             <>
-              <ContentFrame
-                region="tools"
-                className="flex flex-row flex-wrap items-center gap-3 p-4"
-              >
-                <div className="mr-auto grid gap-1">
-                  {daily && (
-                    <SectionHeading>
-                      {catalog.today +
-                        ' · ' +
-                        (!today?.available && today
-                          ? '暂不可用'
-                          : today?.submitted
-                            ? '已交卷，待公布'
-                            : today?.draft
-                              ? '作答中'
-                              : '未作答')}
-                    </SectionHeading>
-                  )}
-                  <p className="text-meta text-muted-foreground">
-                    {daily
-                      ? '满分 100 分 · 北京时间 00:00 换卷并公布前一天的成绩。'
-                      : '分享链接即可同卷作答，交卷即公布成绩，不参加排名。'}
-                  </p>
-                </div>
-                {(!daily || !today || (today.available && !today.submitted)) && (
-                  <Button
-                    className="min-h-11"
-                    disabled={busy}
-                    onClick={() => act(daily ? 'today' : 'challenge')}
-                  >
-                    {(loading === 'today' || loading === 'challenge') && <Spinner />}
-                    {daily ? (today?.draft ? '继续作答' : '开始作答') : '发起挑战'}
-                  </Button>
+              <section className="flex flex-wrap items-center justify-between gap-4 border-y-2 border-foreground py-5 @min-[38rem]:py-8">
+                {daily ? (
+                  <>
+                    <div className="grid gap-2">
+                      <SectionHeading className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <span className="text-[clamp(2rem,6cqi,4rem)] font-black tracking-tighter italic tabular-nums">
+                          {catalog.today}
+                        </span>
+                        <span className="text-data text-primary">
+                          {today && !today.available
+                            ? '暂不可用'
+                            : today?.submitted
+                              ? '已交卷，待公布'
+                              : today?.draft
+                                ? '作答中'
+                                : '未作答'}
+                        </span>
+                      </SectionHeading>
+                      <p className="text-meta text-muted-foreground">
+                        满分 100 分 · 北京时间 00:00 换卷并公布前一天的成绩。
+                      </p>
+                    </div>
+                    {(!today || (today.available && !today.submitted)) && (
+                      <Button
+                        className="min-h-11 px-5"
+                        disabled={busy}
+                        aria-busy={loading === 'today'}
+                        onClick={() => act('today')}
+                      >
+                        {loading === 'today' && <Spinner />}
+                        {today?.draft ? '继续作答' : '开始作答'} <ArrowRight />
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      className="h-auto gap-4 px-5 py-3"
+                      disabled={busy}
+                      aria-busy={loading === 'challenge'}
+                      onClick={() => act('challenge')}
+                    >
+                      <span className="text-section-title font-black -skew-x-10">发起挑战</span>
+                      {loading === 'challenge' ? <Spinner /> : <ArrowRight className="size-6" />}
+                    </Button>
+                    <p className="text-control text-muted-foreground">
+                      好友需有档案访问权限。同卷作答，交卷即公布成绩，不参加排名。
+                    </p>
+                  </>
                 )}
-              </ContentFrame>
+              </section>
               {groups.map(({ title, rows }) => (
                 <section key={title} aria-label={title}>
                   <SectionHeading>{title}</SectionHeading>
@@ -607,89 +640,99 @@ function Exam({ id }: { id: string | null }) {
                   ) : (
                     <ul className="mt-2 divide-y border-y">
                       {rows.map((p) => (
-                        <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
-                          <div className="mr-auto grid gap-1">
-                            <strong className="text-data tabular-nums">
-                              {p.date || `好友挑战 · ${p.id.slice(0, 8)}`}
-                            </strong>
-                            <span className="text-meta text-muted-foreground">
-                              {!p.available
-                                ? '试卷暂不可用'
-                                : p.reviewed
-                                  ? '已查看答案'
-                                  : p.submitted
-                                    ? `${p.practice ? '往期练习' : '已交卷'} · ${p.score} 分`
-                                    : p.draft
-                                      ? `未提交 · 已答 ${p.answered} / ${p.total}`
-                                      : daily
-                                        ? '未参加'
-                                        : '未作答'}
-                              {daily && p.available
-                                ? ` · ${p.rank ? `第 ${p.rank} 名` : '未参加排名'}`
-                                : ''}
-                              {!daily &&
-                                ' · ' +
-                                  (p.submitted ? '完成于 ' : '更新于 ') +
-                                  new Date(p.updatedAt).toLocaleString('zh-CN', {
-                                    timeZone: 'Asia/Shanghai',
-                                    hour12: false,
-                                  })}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {p.available && (
+                        <li
+                          key={p.id}
+                          className={`grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 py-4 tabular-nums ${daily ? '@min-[49rem]:grid-cols-[9rem_1fr_20rem]' : '@min-[49rem]:grid-cols-[9rem_1fr_auto]'}`}
+                        >
+                          <strong className="text-data font-extrabold">
+                            {p.date || `#${p.id.slice(0, 8)}`}
+                          </strong>
+                          <div className="text-right text-control @min-[49rem]:text-left">
+                            {!p.available ? (
+                              '试卷暂不可用'
+                            ) : p.reviewed ? (
+                              '已查看答案'
+                            ) : p.submitted ? (
                               <>
-                                {daily && (
+                                <span>{p.practice ? '往期练习' : '已交卷'} · </span>
+                                <strong className="text-(--seal)">{p.score} 分</strong>
+                              </>
+                            ) : p.draft ? (
+                              `未提交 · 已答 ${p.answered} / ${p.total}`
+                            ) : daily ? (
+                              '未参加'
+                            ) : (
+                              '未作答'
+                            )}
+                            {daily && p.available && (
+                              <span className="block text-meta text-muted-foreground">
+                                {p.rank ? `第 ${p.rank} 名` : '未参加排名'}
+                              </span>
+                            )}
+                            {!daily && (
+                              <time className="block text-meta text-muted-foreground">
+                                {new Date(p.updatedAt).toLocaleString('zh-CN', {
+                                  timeZone: 'Asia/Shanghai',
+                                  hour12: false,
+                                })}
+                              </time>
+                            )}
+                          </div>
+                          {(p.available || (!daily && p.submitted)) && (
+                            <div className="col-span-2 flex flex-wrap items-center gap-1 @min-[49rem]:col-span-1 @min-[49rem]:justify-end">
+                              {p.available && (
+                                <>
                                   <Button
-                                    variant="ghost"
-                                    aria-expanded={ranking?.id === p.id}
-                                    disabled={busy}
-                                    onClick={() => act('board', p)}
-                                  >
-                                    排行榜
-                                  </Button>
-                                )}
-                                {!p.reviewed && (
-                                  <Button
-                                    variant="outline"
                                     className="min-h-10"
+                                    variant="outline"
                                     onClick={() => open(p.id)}
                                   >
                                     {p.submitted
-                                      ? '查看答卷'
-                                      : daily
-                                        ? p.draft
-                                          ? '继续练习'
-                                          : '开始练习'
-                                        : '继续作答'}
+                                      ? '查看成绩'
+                                      : p.reviewed
+                                        ? '查看答案'
+                                        : daily
+                                          ? p.draft
+                                            ? '继续练习'
+                                            : '开始练习'
+                                          : '继续作答'}
                                   </Button>
-                                )}
-                                {daily && !p.submitted && (
-                                  <Button
-                                    variant="outline"
-                                    disabled={busy}
-                                    onClick={() => (p.reviewed ? open(p.id) : setConfirm(p))}
-                                  >
-                                    查看答案
-                                  </Button>
-                                )}
-                                {p.submitted && <ShareSlip paper={p} />}
-                              </>
-                            )}
-                            {!daily && p.submitted && (
-                              <Button
-                                variant="ghost"
-                                aria-label="删除挑战记录"
-                                disabled={busy}
-                                onClick={() => setConfirm(p)}
-                              >
-                                <Trash2 />
-                              </Button>
-                            )}
-                          </div>
-                          {p.available && !daily && p.submitted && <Invitation id={p.id} compact />}
-                          {p.available && ranking?.id === p.id && ranking.board && (
-                            <Leaderboard board={ranking.board} />
+                                  {daily && !p.submitted && !p.reviewed && (
+                                    <Button
+                                      variant="ghost"
+                                      className="min-h-10"
+                                      disabled={busy}
+                                      onClick={() => setConfirm(p)}
+                                    >
+                                      查看答案
+                                    </Button>
+                                  )}
+                                  {daily && <Ranking paper={p} />}
+                                  {!daily && p.submitted && (
+                                    <Button
+                                      variant="ghost"
+                                      className="min-h-10"
+                                      onClick={() => open(p.id, true)}
+                                    >
+                                      查看答卷
+                                    </Button>
+                                  )}
+                                  {p.submitted && <ShareSlip paper={p} />}
+                                  {!daily && <Invitation id={p.id} />}
+                                </>
+                              )}
+                              {!daily && p.submitted && (
+                                <Button
+                                  variant="ghost"
+                                  className="size-10 text-muted-foreground"
+                                  aria-label="删除挑战记录"
+                                  disabled={busy}
+                                  onClick={() => setConfirm(p)}
+                                >
+                                  <Trash2 />
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </li>
                       ))}
@@ -713,7 +756,15 @@ function Exam({ id }: { id: string | null }) {
       )}
       {id &&
         !error &&
-        (attempt ? (
+        (paper?.result && !grading ? (
+          <Score paper={paper} result={paper.result}>
+            <Button className="min-h-11" onClick={() => open(paper.id, true)}>
+              查看答卷
+              <ArrowRight />
+            </Button>
+            {paper.date && paper.board && <Ranking paper={paper} />}
+          </Score>
+        ) : attempt ? (
           <ExamSheet
             key={String(attempt.paper.submitted) + String(!!attempt.paper.review)}
             {...attempt}
