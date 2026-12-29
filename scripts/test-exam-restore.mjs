@@ -40,7 +40,10 @@ try{
   const indexSql=await sqlFile('supabase/migrations/'+library+'.sql')
   const review='20261228163542_exam_review'
   const upgrade=await sqlFile('supabase/migrations/'+review+'.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade)
+  const discard='20261229074303_exam_draft_forget'
+  const draftSql=await sqlFile('supabase/migrations/'+discard+'.sql')
+  const down=await sqlFile('supabase/rollbacks/'+discard+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -94,6 +97,14 @@ try{
   assert.equal(query(checksum,'before_review'),expected)
   query('begin;'+upgrade+'commit;')
   assert.equal(query(checksum),expected)
+  dump('pre_draft')
+  restore('pre_draft')
+  const rpc="select pg_get_functiondef('public.class_exam'::regproc)"
+  assert.equal(query(checksum,'pre_draft'),expected)
+  const previous=query(rpc)
+  query('begin;'+draftSql+'commit;')
+  query('begin;'+draftSql+down+'commit;','pre_draft')
+  assert.equal(query(rpc,'pre_draft'),previous)
   dump('after_exam')
   restore('after_exam')
   assert.equal(query(checksum,'after_exam'),expected)
@@ -115,6 +126,30 @@ try{
   const outcome=JSON.parse(query(callers[1]+"'read','"+id+"');commit;",'after_exam'))
   assert.notEqual(Boolean(outcome.review),Boolean(outcome.result))
   assert.equal(query('select (select count(*) from class_archive_internal.exam_attempts)+(select count(*) from class_archive_internal.exam_locks)','after_exam'),'2')
+  const challenge=()=>JSON.parse(query(callers[0]+"'challenge',null,jsonb_build_object('request',gen_random_uuid()));commit;",'after_exam')).id
+  const discardDraft=pid=>callers[0]+"'forget','"+pid+"','"+JSON.stringify({submitted:false})+"');commit;"
+  const raceId=challenge()
+  const submit=callers[0]+"'submit','"+raceId+"',jsonb_build_object('answers',"+quote(JSON.stringify(Array(16).fill(null)))+"::jsonb));commit;"
+  const race=await Promise.allSettled([discardDraft(raceId),submit].map(sql=>{
+    const child=asyncRun('psql',[...psql,'-d','after_exam'],{env})
+    child.child.stdin.end(sql)
+    return child
+  }))
+  assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
+  assert.match(race.find(r=>r.status==='rejected').reason.stderr,/Removed|Challenge state changed/)
+  assert.equal(query("select count(*) from class_archive_internal.exam_attempts where paper_id="+quote(raceId),'after_exam'),race[1].status==='fulfilled'?'1':'0')
+  const blank=challenge()
+  const results=await Promise.all(Array.from({length:4},()=>{
+    const child=asyncRun('psql',[...psql,'-d','after_exam'],{env})
+    child.child.stdin.end(discardDraft(blank))
+    return child
+  }))
+  assert(results.every(r=>JSON.parse(r.stdout).deleted))
+  query('begin;'+down+'commit;','after_exam')
+  assert.equal(query(rpc,'after_exam'),previous)
+  assert.equal(query("select count(*) from class_archive_internal.exam_locks where submitted_at is null and paper_id="+quote(blank),'after_exam'),'1')
+  assert.throws(()=>query(callers[0]+"'read','"+blank+"');commit;",'after_exam'),/Removed/)
+  assert(JSON.parse(query(callers[1]+"'read','"+blank+"');commit;",'after_exam')).questions)
   query(await sqlFile('supabase/rollbacks/'+review+'.down.sql'),'after_exam')
   assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')",'after_exam'),'f')
   query(await sqlFile('supabase/rollbacks/'+library+'.down.sql'))
@@ -123,7 +158,7 @@ try{
   query(await sqlFile('supabase/rollbacks/'+v2+'.down.sql'))
   assert.equal(query(checksum),expected)
   assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')"),'f')
-  console.log('PostgreSQL synthetic migration passed: pre/post dumps restored, archive and attempt snapshots verified, 8 concurrent daily reads, 8 submissions, review vs practice race, one result, protective rollback.')
+  console.log('PostgreSQL synthetic migration passed: pre/post dumps restored, archive and attempt snapshots verified, 8 concurrent daily reads, 8 submissions, review vs practice race, one result, concurrent draft deletion vs submission and duplicate deletion, retained locks after rollback.')
 }finally{
   if(up)run('pg_ctl',['-D',dir+'/db','-m','fast','-w','stop'])
   await rm(dir,{recursive:true,force:true})
