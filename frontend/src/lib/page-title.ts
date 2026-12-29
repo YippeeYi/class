@@ -17,12 +17,24 @@ export const NAVIGATION_PAGE_NAMES = {
 
 export type PageName = (typeof NAVIGATION_PAGE_NAMES)[keyof typeof NAVIGATION_PAGE_NAMES]
 
-export const GAME_TITLES = {
-  '/quiz': '答题',
-  '/games/links': '连线',
-  '/games/guess': '猜人',
-  '/games/exam': '考试',
-} as const
+export const gameGroups = [
+  {
+    heading: '',
+    entries: [{ path: '/games/exam', name: '考试', art: 'paper', subtitle: '每日试卷 · 好友挑战' }],
+  },
+  {
+    heading: '自由游戏',
+    entries: [
+      { path: '/quiz', name: '答题', art: 'choice' },
+      { path: '/games/links', name: '连线', art: 'route' },
+      { path: '/games/guess', name: '猜人', art: 'profile' },
+    ],
+  },
+] as const
+export type GameEntry = (typeof gameGroups)[number]['entries'][number]
+export const GAME_TITLES = Object.fromEntries(
+  gameGroups.flatMap(({ entries }) => entries.map(({ path, name }) => [path, name])),
+) as { [E in GameEntry as E['path']]: E['name'] }
 
 type GameTitle = (typeof GAME_TITLES)[keyof typeof GAME_TITLES]
 const ROUTE_PAGE_NAMES: Readonly<Record<string, PageName | GameTitle | '验证' | '错误' | 'QB'>> = {

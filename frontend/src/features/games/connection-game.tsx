@@ -15,6 +15,7 @@ import {
 } from '@/features/quiz/workspace'
 import { recordStableKey } from '@/lib/record-identity'
 import type { RecordItem } from '@/types/domain'
+import { Endpoints } from './endpoints'
 import {
   connectionChoices,
   connectionRound,
@@ -124,19 +125,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
           source="共同记录"
           score={`已走 ${path.length} 步`}
           result={result}
-          prompt={
-            <span className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 text-center">
-              <span>
-                <span className="block text-meta font-normal text-muted-foreground">起点</span>
-                <strong className="text-section-title">{name(start)}</strong>
-              </span>
-              <ArrowRight className="text-primary" aria-hidden="true" />
-              <span>
-                <span className="block text-meta font-normal text-muted-foreground">终点</span>
-                <strong className="text-section-title text-primary">{name(goal)}</strong>
-              </span>
-            </span>
-          }
+          prompt={<Endpoints start={name(start)} goal={name(goal)} />}
           footer={
             <QuestionFooter
               result={result}
@@ -154,11 +143,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   <span role="status">已查看答案，本轮不计为自主通关。</span>
                 ) : wrong ? (
                   <Feedback correct={false}>回答错误，请重新选择</Feedback>
-                ) : (
-                  <span role="status">
-                    当前人物　<strong className="text-primary">{name(current)}</strong>
-                  </span>
-                )
+                ) : undefined
               }
             >
               {over ? (
@@ -174,11 +159,31 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
           }
         >
           <div className="quiz-answers grid min-w-0 gap-4">
+            <ol
+              aria-label="已走路径"
+              className="flex flex-wrap items-center gap-2 border-y py-2 text-control"
+            >
+              {[start, ...path.map((step) => step.to)].map((id, i) => (
+                <li
+                  key={id}
+                  aria-current={id === current ? 'step' : undefined}
+                  className="flex min-w-0 items-center gap-2 aria-[current=step]:font-bold aria-[current=step]:text-primary"
+                >
+                  {i > 0 && (
+                    <ArrowRight
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{name(id)}</span>
+                </li>
+              ))}
+            </ol>
             {!over && (
               <>
                 <fieldset
                   aria-label="选择下一位人物"
-                  className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                  className="grid grid-cols-2 gap-2 @min-[30rem]/question:grid-cols-4"
                 >
                   <legend className="mb-2 text-control font-semibold">选择下一位人物</legend>
                   {choices.people.map((id) => (
@@ -200,7 +205,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   {choices.records.map((row) => (
                     <QuestionOption
                       key={recordStableKey(row)}
-                      className="block"
+                      className="grid grid-cols-1 justify-items-start gap-1 @min-[34rem]/question:grid-cols-[7rem_1fr]"
                       aria-pressed={record === row}
                       onClick={() => {
                         setRecord(row)
@@ -216,11 +221,11 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 </div>
               </>
             )}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1">
               {!over && (
                 <Button
                   className="min-h-10"
-                  variant="outline"
+                  variant="ghost"
                   disabled={!path.length}
                   onClick={() => move(path.slice(0, -1))}
                 >
@@ -230,7 +235,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
               )}
               <Button
                 className="min-h-10"
-                variant="outline"
+                variant="ghost"
                 disabled={!over && !path.length && !person && !record}
                 onClick={() => move([])}
               >

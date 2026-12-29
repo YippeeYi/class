@@ -99,6 +99,12 @@
 .quiz-answers {
   margin-top: clamp(0.875rem, 3cqi, 1.5rem);
 }
+.guess-clue {
+  scale: 1;
+  translate: initial;
+  transform: initial;
+  transition-property: color, background-color, border-color;
+}
 .quiz-answer-input:disabled {
   text-overflow: ellipsis;
 }

@@ -73,7 +73,8 @@ export function GuessGame({ pool }: { pool: Pool }) {
           result={result}
           score={
             <span>
-              提问 {asked.length}/{questionLimit}　猜测 {guesses.length}/{guessLimit}
+              提问 <strong>{asked.length}</strong>/{questionLimit}　猜测{' '}
+              <strong>{guesses.length}</strong>/{guessLimit}
             </span>
           }
           prompt={over ? '本局回顾' : undefined}
@@ -106,14 +107,24 @@ export function GuessGame({ pool }: { pool: Pool }) {
           <div className="grid min-w-0 gap-4">
             {!over && (
               <>
-                <fieldset aria-label="候选同学" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <fieldset
+                  aria-label="候选同学"
+                  className={`grid grid-cols-2 gap-2 @min-[25rem]/question:grid-cols-4 ${people.length > 8 ? '@min-[34rem]/question:grid-cols-5' : ''}`}
+                >
                   {people.map((p) => {
                     const excluded = marked.includes(p)
                     const missed = guesses.includes(p)
                     return (
                       <QuestionOption
                         key={p.id}
-                        className={`justify-center px-1 ${missed ? 'is-wrong' : excluded ? 'line-through' : ''}`}
+                        aria-label={
+                          missed
+                            ? `${p.name}，已猜错`
+                            : excluded
+                              ? `${p.name}，已划除，可恢复`
+                              : p.name
+                        }
+                        className={`relative min-h-11 justify-center px-2 py-1 ${missed ? 'is-wrong' : excluded ? 'line-through' : ''}`}
                         disabled={missed}
                         aria-pressed={excluded}
                         onClick={() => {
@@ -122,12 +133,16 @@ export function GuessGame({ pool }: { pool: Pool }) {
                         }}
                       >
                         {p.name}
-                        {missed && ' ×'}
+                        {missed && (
+                          <span className="absolute right-1" aria-hidden="true">
+                            ×
+                          </span>
+                        )}
                       </QuestionOption>
                     )
                   })}
                 </fieldset>
-                <div className="flex min-w-0 gap-2">
+                <div className="flex min-w-0 gap-2 border-b pb-4">
                   <div className="min-w-0 flex-1">
                     <PersonPicker
                       label="猜测人物"
@@ -157,21 +172,26 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 )}
               </>
             )}
-            <p aria-live="polite" className="text-control text-(--seal) empty:hidden">
+            <p
+              aria-live="polite"
+              className={over ? 'text-control text-(--seal) empty:hidden' : 'sr-only'}
+            >
               {guesses.map((p) => p.name + (p === target ? ' ✓' : ' ×')).join('　')}
             </p>
             {!over && (
               <>
                 <SectionHeading>向档案提问</SectionHeading>
-                <fieldset aria-label="问题" className="quiz-options grid gap-2">
+                <fieldset aria-label="问题" className="grid min-w-0 divide-y border-y">
                   {menu.map((f) => (
-                    <QuestionOption
+                    <Button
+                      data-question-option=""
+                      variant="ghost"
                       key={f.id}
                       disabled={asked.includes(f) || asked.length >= questionLimit}
-                      className="justify-between"
+                      className={`guess-clue h-auto min-h-11 justify-between rounded-none px-1 py-2 text-left whitespace-normal ${asked.includes(f) ? '[--interaction-disabled-opacity:1]' : ''}`}
                       onClick={() => ask([...asked, f])}
                     >
-                      <span>{f.text}？</span>
+                      <span className="min-w-0">{f.text}？</span>
                       <strong
                         className={`w-9 shrink-0 text-right ${asked.includes(f) && !f.evidence.has(target) ? 'text-(--seal)' : 'text-primary'}`}
                       >
@@ -179,7 +199,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                           ? `${asked.indexOf(f) + 1} ${f.evidence.has(target) ? '是' : '否'}`
                           : ''}
                       </strong>
-                    </QuestionOption>
+                    </Button>
                   ))}
                 </fieldset>
               </>
@@ -193,7 +213,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 const yes = f.evidence.has(target)
                 return (
                   <li key={f.id} className="flex justify-between gap-3 py-2">
-                    <span>{f.text}？</span>
+                    <span className="min-w-0">{f.text}？</span>
                     <strong className={yes ? 'text-primary' : 'text-(--seal)'}>
                       {yes ? '是' : '否'}
                     </strong>

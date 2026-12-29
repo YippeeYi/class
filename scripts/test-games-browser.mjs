@@ -93,24 +93,45 @@ try {
     assert.equal(await page.locator('.app-sidebar-navigation a[href$="/quiz"]').count(),0)
     await capture('hub')
     const cards=main.locator('a > [data-slot="card"]')
-    assert.deepEqual(await cards.locator('h2').allTextContents(),['答题','连线','猜人','考试'])
-    assert.equal(await cards.locator('p').count(),0)
-    const boxes=await cards.evaluateAll(items=>items.map(card=>{
-      const rect=card.getBoundingClientRect(), note=card.querySelector('h2')
-      const offsets=[...card.querySelectorAll('svg,h2,p')].map(el=>{
-        const box=el.getBoundingClientRect()
-        return [Math.round(box.left-rect.left),Math.round(box.top-rect.top)]
-      })
-      return {top:rect.top,height:rect.height,width:Math.round(rect.width),offsets,
-        lines:Math.round(note.offsetHeight/parseFloat(getComputedStyle(note).lineHeight))}
+    assert.deepEqual(await main.locator('a').allTextContents(),['考试每日试卷 · 好友挑战','答题','连线','猜人'])
+    const free=main.locator('section').last().locator('a')
+    const grid=free.first().locator('..')
+    const boxes=await free.evaluateAll(items=>items.map(link=>{
+      const r=link.getBoundingClientRect()
+      return [Math.round(r.width),r.height,...[...link.querySelectorAll('svg,span')].flatMap(el=>{
+        const b=el.getBoundingClientRect()
+        return [Math.round(b.x-r.x),Math.round(b.y-r.y)]
+      })]
     }))
-    for(const box of boxes){
-      assert.equal(box.lines,1)
-      assert.equal(box.offsets.length,3)
-      assert.deepEqual({...box,top:0},{...boxes[0],top:0})
+    for(const box of boxes)assert.deepEqual(box,boxes[0])
+    // Add incomplete rows, then vary the available content width, independently of the viewport.
+    const available=await grid.evaluate(g=>g.clientWidth)
+    for(const size of [available,...(width===1280?[660,300]:[])]){
+      const columns=size>=800?3:size>=480?2:1
+      const counts=await grid.evaluate((g,size)=>{
+        g.parentElement.parentElement.style.width=size+'px'
+        const counts=[]
+        for(let n=3;n<=9;n++){
+          if(n>3)g.append(g.firstElementChild.cloneNode(true))
+          const items=[...g.children].map(a=>a.getBoundingClientRect())
+          if(items.some(b=>Math.abs(b.width-items[0].width)>1))throw Error('uneven columns')
+          counts.push(new Set(items.map(b=>b.top)).size)
+        }
+        while(g.children.length>3)g.lastChild.remove()
+        g.parentElement.parentElement.style.removeProperty('width')
+        return counts
+      },size)
+      assert.deepEqual(counts,counts.map((_,i)=>Math.ceil((i+3)/columns)))
     }
-    assert.equal(new Set(boxes.map(box=>box.top)).size,width===1280?2:4)
     if(width===1280){
+      const toggle=page.getByRole('button',{name:'切换侧栏'})
+      for(const state of ['collapsed','expanded']){
+        await toggle.click()
+        await page.locator('[data-slot=sidebar][data-state='+state+']').waitFor()
+        await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))))
+        assert.equal(await grid.evaluate(g=>getComputedStyle(g).gridTemplateColumns.split(' ').length),3)
+        await capture(state)
+      }
       const color=card=>card.evaluate(el=>getComputedStyle(el).backgroundColor)
       const paper=await color(cards.first())
       for(let i=0;i<4;i++){
@@ -125,7 +146,6 @@ try {
       const tab=engine===webkit && process.platform==='darwin'?'Alt+Tab':'Tab'
       await page.keyboard.press(tab)
       assert.ok(await links.nth(1).evaluate(el=>el.matches(':focus-visible')))
-      await page.keyboard.press('Shift+'+tab)
       await page.keyboard.press('Enter')
     }else await game('quiz')
     await page.locator('.quiz-question-prompt').waitFor()
@@ -145,6 +165,8 @@ try {
     assert.ok(await confirm.isDisabled())
     const original=await options.allTextContents()
     assert.equal(original.length,7)
+    const trail=main.getByRole('list',{name:'已走路径'})
+    assert.deepEqual(await trail.locator('li').allTextContents(),['小戊'])
     const endpoints=main.locator('.quiz-question-prompt')
     assert.deepEqual(await endpoints.locator('strong').allTextContents(),['小戊','小乙'])
     assert(await endpoints.evaluate(el=>{
@@ -202,6 +224,8 @@ try {
     else await confirm.press('Enter')
     await main.getByText('已走 1 步').waitFor()
     assert.equal(await options.and(main.locator('[aria-pressed=true]')).count(),0)
+    assert.deepEqual(await trail.locator('li').allTextContents(),['小戊','小丁'])
+    assert.equal(await trail.locator('[aria-current=step]').textContent(),'小丁')
     await click(button('上一步'))
     await main.getByText('已走 0 步').waitFor()
     await step(5,'小己')
@@ -289,8 +313,17 @@ try {
     assert.equal(await candidates.count(),total)
     assert.equal(await candidates.last().getAttribute('aria-pressed'),'true')
     assert.equal(await mark.getAttribute('aria-pressed'),'false')
+    const metrics=()=>questions.evaluateAll(nodes=>nodes.map(el=>{
+      const {fontWeight,lineHeight,scale,translate,transform}=getComputedStyle(el)
+      const rect=el.getBoundingClientRect()
+      return [rect.x,el.offsetTop,rect.width,rect.height,fontWeight,lineHeight,scale,translate,transform]
+    }))
+    const before=await metrics()
     for(let n=0;n<4;n++){
-      await click(questions.nth(n))
+      if(!mobile && !n)await questions.nth(n).press('Enter')
+      else await click(questions.nth(n))
+      assert.deepEqual(await metrics(),before)
+      assert.equal(await questions.nth(n).evaluate(el=>getComputedStyle(el).opacity),'1')
       assert(await questions.nth(n).isDisabled())
       assert.equal(await history.count(),n+1)
       assert.match(await history.nth(n).locator('strong').innerText(),/^(是|否)$/)
