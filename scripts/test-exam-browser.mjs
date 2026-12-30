@@ -542,15 +542,23 @@ try{
   await screen.setViewportSize({width:1024,height:1366})
   for(let i=3;i<6;i++)await pad.button('增加一步').tap()
   await drops.nth(10).waitFor()
+  // Keep the same emulated touchscreen through rotation, drag and the following tap.
+  const client=engine===chromium?await screen.context().newCDPSession(screen):null
   const dragTouch=async (from,to)=>{
     const point=async el=>{const b=await el.boundingBox();return {x:b.x+b.width/2,y:b.y+b.height/2}}
     const a=await point(from),b=await point(to)
-    if(engine===chromium){
-      const client=await screen.context().newCDPSession(screen)
-      for(const [type,touchPoints] of [['touchStart',[a]],['touchMove',[b]],['touchEnd',[]]]){
-        await client.send('Input.dispatchTouchEvent',{type,touchPoints})
+    if(client){
+      const send=(type,touchPoints)=>client.send('Input.dispatchTouchEvent',{type,touchPoints})
+      const frame=()=>screen.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())))
+      await send('touchStart',[a])
+      // A single jump in one frame can be interpreted as a fling and suppress the next tap.
+      for(let i=1;i<=12;i++){
+        await frame()
+        const t=1-(1-i/12)**3
+        await send('touchMove',[{x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y)}])
       }
-      await client.detach()
+      await frame()
+      await send('touchEnd',[])
     }else{
       for(const [type,p] of [['pointerdown',a],['pointermove',b],['pointerup',b]]){
         await from.dispatchEvent(type,{pointerId:42,pointerType:'touch',isPrimary:true,clientX:p.x,clientY:p.y,bubbles:true})
@@ -593,6 +601,7 @@ try{
   await screen.setViewportSize({width:960,height:440})
   await screen.getByLabel('A对应人物',{exact:true}).filter({hasText:'小甲'}).waitFor()
   await screen.locator('[data-drop]').first().waitFor({state:'detached'})
+  await client?.detach()
   await screen.close()
   const perfect=await device('DEMO',320,home+'?paper='+dates[0].id,route=>route.fulfill({json:{
     ...dates[0],closed:true,submitted:true,
