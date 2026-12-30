@@ -22,6 +22,24 @@ type Plan = {
     storage: { added: string[]; removed: string[]; existingUploadCount: number }
   }
 }
+type Bank = {
+  version?: string
+  revision?: string
+  current?: string
+  generated?: string
+  diameter?: number
+  six?: number
+  counts?: Record<string, number>
+  distances?: Record<string, number>
+  pending: boolean
+}
+const sections: Record<string, string> = {
+  choice: '选择',
+  judge: '判断',
+  fill: '填空',
+  links: '连线',
+  pair: '配对',
+}
 type Snapshot = { name: string; staged: boolean; applied: boolean }
 
 export function Publish({ catalog, confirm, run }: Work) {
@@ -30,12 +48,15 @@ export function Publish({ catalog, confirm, run }: Work) {
   const [snapshots, setSnapshots] = useState<Snapshot[]>()
   const [deletions, setDeletions] = useState(false)
   const [conflicts, setConflicts] = useState(false)
+  const [bank, setBank] = useState<Bank>()
+  const status = async () => setBank(await api<Bank>('examStatus'))
   const target = catalog.project
   const reset = () => {
     setPlan(undefined)
     setDeletions(false)
     setConflicts(false)
     setAudit(undefined)
+    setBank(undefined)
   }
   const list = async () => setSnapshots(await api<Snapshot[]>('snapshots'))
   const recover = (snapshot: string, op: 'resume' | 'rollback') => {
@@ -57,6 +78,59 @@ export function Publish({ catalog, confirm, run }: Work) {
         <p>
           目标 · {target || '未配置'}。仅比较本地已保存的档案源。草稿、集注和网站前端均不进入发布。
         </p>
+        <section className="grid min-w-0 gap-2 border-y py-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong>考试题库</strong>
+            <Button variant="outline" onClick={() => run(status)}>
+              刷新题库状态
+            </Button>
+            {bank?.pending && (
+              <Button
+                onClick={() =>
+                  confirm('重试更新题库', `${target} · 只影响未来组卷。`, () =>
+                    run(async () => {
+                      setBank(await api<Bank>('examRetry', { confirm: 'examRetry' }))
+                    }),
+                  )
+                }
+              >
+                重试更新
+              </Button>
+            )}
+          </div>
+          {bank && (
+            <div className="grid gap-1 wrap-anywhere tabular-nums">
+              <strong>{bank.pending ? '待更新 · 新组卷已暂停' : '更新成功'}</strong>
+              {bank.version && <span>题库 · {bank.version}</span>}
+              {bank.generated && (
+                <span>生成 · {new Date(bank.generated).toLocaleString('zh-CN')}</span>
+              )}
+              {bank.revision && <span>题源 · {bank.revision}</span>}
+              {bank.pending && bank.current && <span>当前题源 · {bank.current}</span>}
+              {bank.counts && (
+                <span>
+                  {Object.entries(bank.counts)
+                    .map(([k, v]) => `${sections[k]} ${v}`)
+                    .join(' · ')}
+                </span>
+              )}
+              {bank.distances && (
+                <span>
+                  最短路分布 ·{' '}
+                  {Object.entries(bank.distances)
+                    .map(([d, v]) => `${d} 步 ${v} 题`)
+                    .join(' / ')}
+                </span>
+              )}
+              {bank.counts?.links && (
+                <span>
+                  六步可解率 {(100 * (bank.six ?? 0)) / bank.counts.links}% · 最长最短路{' '}
+                  {bank.diameter} 步
+                </span>
+              )}
+            </div>
+          )}
+        </section>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"

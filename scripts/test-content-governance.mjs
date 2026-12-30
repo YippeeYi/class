@@ -195,7 +195,7 @@ const [adminSource, adminAccessSource, adminRuntimeSource, dataSource, setupSql,
 
 assert.match(adminRuntimeSource, /publish --confirm-publish/)
 assert.match(adminSource, /Created \$\{reason\} snapshot \(complete\)/)
-assert.match(adminSource, /'get_class_paper_members', 'apply_class_archive_patch_v2', 'get_class_archive_write_contract'/, 'publication must require the current record-stream migration')
+assert.match(adminSource, /'get_class_paper_members', 'apply_class_archive_patch_v2', 'publish_exam_archive', 'get_class_archive_write_contract'/, 'publication must require the current record-stream migration')
 const compiler = await fs.readFile(path.join(root, 'scripts/archive-model.mjs'),'utf8')
 assert.match(compiler,/file_name:legacyFile\(r\),archive_id:r.id/, 'legacy rows update in place with permanent identity')
 assert.doesNotMatch(compiler,/record_id:|record_index:/, 'the new publisher does not write retired display numbers')

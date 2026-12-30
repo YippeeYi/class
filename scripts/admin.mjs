@@ -28,6 +28,7 @@
  * never includes invite-code hashes or access-session tokens.
  */
 
+import { preparePublication } from './exam-bank.mjs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -117,7 +118,7 @@ const validateDatabaseSchema = async () => {
     });
     const definitions = specification?.definitions || specification?.components?.schemas || {};
     const missing = [];
-    for (const rpc of ['get_class_paper_members', 'apply_class_archive_patch_v2', 'get_class_archive_write_contract']) {
+    for (const rpc of ['get_class_paper_members', 'apply_class_archive_patch_v2', 'publish_exam_archive', 'get_class_archive_write_contract']) {
         if (!specification?.paths?.[`/rpc/${rpc}`]?.post) missing.push(`${rpc} RPC`);
     }
 
@@ -457,6 +458,7 @@ const runStagedPatch = async (snapshot) => {
     if (pending.targetFingerprint !== targetFingerprint || !Array.isArray(pending.uploads) || !Array.isArray(pending.changes)) {
         throw new Error('The staged patch does not match the active target.');
     }
+    const publish = await preparePublication(request, pending);
     const available = new Set(await listStorageObjects());
     for (const item of pending.uploads) {
         const body = await fs.readFile(safeSnapshotPath(root, snapshot, `pending-storage/${item.path}`));
@@ -480,11 +482,7 @@ const runStagedPatch = async (snapshot) => {
             throw new Error('Target Storage bytes or MIME differ from the staged object. No database patch was applied.');
         }
     }
-    const applied = await request('/rest/v1/rpc/apply_class_archive_patch_v2', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operation_id: pending.operation_id, changes: pending.changes })
-    });
+    const { journal: applied, pending: bankPending } = await publish();
     if (!Array.isArray(applied)) throw new Error('The archive RPC did not return a patch receipt.');
     const journal = safeSnapshotPath(root, snapshot, 'applied-patch.json');
     const temporary = journal + '.' + randomUUID();
@@ -492,6 +490,7 @@ const runStagedPatch = async (snapshot) => {
     await fs.writeFile(temporary, json, { flag: 'wx' });
     await fs.rename(temporary, journal);
     await fs.writeFile(safeSnapshotPath(root, snapshot, 'applied-patch-sha256.json'), JSON.stringify(sha256(json)));
+    if (bankPending) throw new Error('EXAM_BANK_PENDING 档案已发布，请在控制台重试更新题库。');
 };
 
 const runResume = async () => {

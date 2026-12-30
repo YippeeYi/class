@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
+import { bankStatus } from '../exam-bank.mjs'
 import { manageAnnotations } from '../admin-annotations.mjs'
 import { check, fields, localRecords, Notice, uuid } from './records.mjs'
 
@@ -16,6 +17,7 @@ export async function runAdmin(root, args, fingerprint='') {
     })
     return json ? JSON.parse(stdout) : {ok:true}
   } catch (error) {
+    if(error.stderr?.includes('EXAM_BANK_PENDING')) throw new Notice('档案已发布，题库待更新。请刷新题库状态并重试。')
     if(json && error.stdout?.startsWith('{')) {
       const report=JSON.parse(error.stdout)
       if(report.ok===false) return report
@@ -56,6 +58,12 @@ export function operations({root,request,project,execute=runAdmin}) {
     if(action==='audit'){fields(input,[]);return execute(root,['audit','--json'])}
     if(action==='snapshots'){fields(input,[]);return snapshotList()}
     check(project && request,'请在本机配置管理环境，重启后再操作。')
+    if(action==='examStatus'||action==='examRetry'){
+      const retry=action==='examRetry'
+      fields(input,retry?['confirm']:[])
+      if(retry)check(input.confirm==='examRetry')
+      return bankStatus(request,retry)
+    }
     if(action==='list'){
       fields(input,['status'])
       check(['pending','published','rejected','withdrawn'].includes(input.status))

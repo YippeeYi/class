@@ -32,6 +32,10 @@ export async function fixture(){
   const writes=[]
   const createActions=()=>operations({root,project:'https://sample.invalid',
     request:(url,opts)=>{
+      if(url==='/rest/v1/rpc/publish_exam_archive'){
+        assert.deepEqual(JSON.parse(opts.body),{action:'status'})
+        return {current:'x',revision:'x',pending:false,diameter:5,six:12,counts:{links:12},distances:{2:7,3:5},seed:'private',items:['private']}
+      }
       assert.equal(url,'/rest/v1/rpc/manage_class_annotations')
       const {action,options}=JSON.parse(opts.body)
       return manage(action,options)
@@ -51,6 +55,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const {createActions,writes,src,file,id,person,close}=await fixture()
   const run=createActions()
   try {
+    assert(!JSON.stringify(await run('examStatus',{})).includes('private'))
+    await assert.rejects(run('examRetry',{}))
     const lock=path.join(src,'metadata/.editor.lock')
     fs.writeFileSync(lock,'')
     await assert.rejects(run('open',{}),/编辑锁/)

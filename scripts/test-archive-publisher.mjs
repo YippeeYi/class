@@ -83,8 +83,11 @@ try {
         fs.writeFileSync(file, JSON.stringify(state))
         return send({})
       }
-      if (endpoint === '/rest/v1/rpc/apply_class_archive_patch_v2') {
-        const {operation_id,changes} = JSON.parse(request.body)
+      if (endpoint === '/rest/v1/rpc/publish_exam_archive') {
+        const {action,operation_id,changes} = JSON.parse(request.body)
+        if (action==='prepare') return send({expected:'fixture',input:null})
+        if (action==='validate') return send({pending:false})
+        assert.equal(action,'apply')
         if (!state.receipts[operation_id]) {
           for (const change of changes) {
             const table = state.rows[change.table] ??= {}
@@ -95,7 +98,7 @@ try {
           state.receipts[operation_id] = changes
           fs.writeFileSync(file, JSON.stringify(state))
         }
-        return state.loseResponse ? new Response(null, {status:503}) : send(state.receipts[operation_id])
+        return state.loseResponse ? new Response(null, {status:503}) : send({journal:state.receipts[operation_id],pending:false})
       }
       return send(Object.values(state.rows[endpoint.split('/').at(-1)] || {}))
     }
@@ -128,7 +131,7 @@ try {
   definition.class_records.properties.annotation = {}
   const oldObject = 'data/attachments/retired.png'
   const fixture = { rows: {}, objects: { [oldObject]: png.toString('base64') }, receipts: {}, loseResponse: true, schema: {
-    definitions: definition, paths: Object.fromEntries(['get_class_paper_members','apply_class_archive_patch_v2','get_class_archive_write_contract'].map(rpc => ['/rpc/'+rpc, {post:{}}])),
+    definitions: definition, paths: Object.fromEntries(['get_class_paper_members','apply_class_archive_patch_v2','publish_exam_archive','get_class_archive_write_contract'].map(rpc => ['/rpc/'+rpc, {post:{}}])),
   } }
   put(stateFile, fixture)
   const review=JSON.parse(run(admin,['publish','--json']))
