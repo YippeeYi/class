@@ -506,7 +506,10 @@ function Exam({ id }: { id: string | null }) {
       try {
         if (!id) {
           const value = await savedPapers(token, clearAccess, signal)
-          if (!signal.aborted) setCatalog(value)
+          if (!signal.aborted) {
+            setCatalog(value)
+            setConfirm((p) => (p && value.papers.some((row) => row.id === p.id) ? p : undefined))
+          }
         } else {
           const next = await examRequest(token, clearAccess, 'read', id, {}, signal)
           const store = await openProgress(token, next, signal)
@@ -532,7 +535,6 @@ function Exam({ id }: { id: string | null }) {
     void load()
     return () => controller.abort()
   }, [token, clearAccess, id, retry])
-  const releaseAt = paper?.closed ? null : (paper?.releaseAt ?? catalog?.releaseAt)
   useEffect(() => {
     const refresh = () => setRetry((v) => v + 1)
     const visible = () => {
@@ -556,16 +558,44 @@ function Exam({ id }: { id: string | null }) {
     }
     window.addEventListener('storage', changed)
     document.addEventListener('visibilitychange', visible)
-    const timer = releaseAt
-      ? window.setTimeout(visible, Math.max(15000, Date.parse(releaseAt) - Date.now() + 250))
-      : undefined
+    let timer: number
+    const controller = new AbortController()
+    async function schedule() {
+      try {
+        const { midnight, launch, live } = await examRequest<{
+          midnight: number
+          launch: boolean
+          live: boolean
+        }>(token, clearAccess, 'clock', null, {}, controller.signal)
+        if (!active || !Number.isFinite(midnight)) return
+        if (id && live) void savedPapers(token, clearAccess, controller.signal).catch(() => {})
+        timer = window.setTimeout(
+          () => {
+            if (launch) {
+              catalogRead.current?.abort()
+              setAttempt(undefined)
+              setConfirm(undefined)
+              setCatalog(undefined)
+              request.current = ''
+            }
+            refresh()
+            void schedule()
+          },
+          Math.max(1, midnight),
+        )
+      } catch {
+        if (active) timer = window.setTimeout(schedule, 15000)
+      }
+    }
+    void schedule()
     return () => {
+      controller.abort()
       clearTimeout(timer)
       active = false
       window.removeEventListener('storage', changed)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [releaseAt, id, token, discard])
+  }, [clearAccess, id, token, discard])
   const act = async (action: 'today' | 'challenge' | 'reveal' | 'forget', entry?: Entry) => {
     if (busy) return
     setLoading(action)

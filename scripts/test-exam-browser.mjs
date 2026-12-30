@@ -82,9 +82,10 @@ try{
     await page.getByLabel('填写答案').fill('填空练习')
     await jump(13)
     await page.getByText('3 步',{exact:true}).waitFor()
-    for(let n=3;n>1;n--)await press('减少一步')
+    await press('减少一步')
     assert(await d.button('减少一步').isDisabled())
-    for(let n=1;n<3;n++)await press('增加一步')
+    await page.getByText('2 步',{exact:true}).waitFor()
+    await press('增加一步')
     const slot=name=>page.getByLabel(name,{exact:true})
     const choicesOf=()=>page.getByRole('group',{name:'候选人物'}).locator('button')
     const record=slot('第 1 步共同记录'), next=slot('第 1 步到达人物'), end=slot('第 2 步共同记录')
@@ -532,10 +533,38 @@ try{
     await paths.capture('steps'+q.steps)
   }
   await paths.page.close()
-  const variable={...routeQuestions[0],steps:undefined,maxSteps:6,
+  const variable={...routeQuestions[0],steps:undefined,maxSteps:6,minSteps:2,
     records:routeQuestions[0].records.map((r,i)=>({...r,body:'合成共同记录',preview:i?undefined:
       connectionPreview('[[person:secretID|[[red:甲]]]][[anno:secretNote|字]][[latex:x^2]][[hide:secretText]][[illu:secret.png]][[video:secret.mp4]]')}))}
   const pairQ={number:2,type:'pair',points:10,people:routePeople.slice(0,6),clues:[['线索一'],['线索二'],['线索三']]}
+  let live=false
+  let resumeClock
+  const ready=new Promise(resolve=>{resumeClock=resolve})
+  const rollover=await device('DEMO',1024,home+'?paper='+routeId,async r=>{
+    const {action}=r.request().postDataJSON()
+    if(action==='clock'){
+      if(!live){
+        await ready
+        live=true
+        return r.fulfill({json:{midnight:40,launch:true,live:false}})
+      }
+      return r.fulfill({json:{midnight:86400000,live:true}})
+    }
+    if(action==='catalog')return r.fulfill({json:{today:'2027-01-01',papers:[{...dates[0],date:'2027-01-01'}]}})
+    if(live)return r.fulfill({status:410,json:{code:'PT410',message:'Retired paper'}})
+    return r.fulfill({json:{id:routeId,date:null,submitted:false,questions:[variable]}})
+  })
+  await rollover.page.locator('[data-drop]').first().waitFor()
+  await rollover.page.evaluate(([oldId,newId])=>{
+    const key=Object.keys(localStorage).find(k=>k.endsWith(oldId))
+    localStorage.setItem(key.replace(oldId,newId),localStorage.getItem(key))
+  },[routeId,dates[0].id])
+  resumeClock()
+  await rollover.page.getByText('测试卷已退役。').waitFor()
+  await rollover.page.waitForFunction(id=>!Object.keys(localStorage).some(k=>k.endsWith(id)),routeId)
+  assert(await rollover.page.evaluate(id=>Object.keys(localStorage).some(k=>k.endsWith(id)),dates[0].id))
+  assert.equal(await rollover.page.locator('[data-drop]').count(),0)
+  await rollover.page.close()
   const pad=await device('DEMO',1180,home+'?paper='+routeId,r=>r.fulfill({json:{id:routeId,date:null,submitted:false,questions:[variable,pairQ]}}),true)
   const screen=pad.page
   const drops=screen.locator('[data-drop]')

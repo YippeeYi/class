@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 import {annotationFixture} from './test-annotations.mjs'
 import {classmates,events} from './sample/deduction.mjs'
 import {archiveFacts,guessRound} from '../frontend/src/features/games/guess.ts'
-import {assignments,compileBank,shortestPath} from './exam-bank.mjs'
+import {bankStatus,preparePublication,assignments,compileBank,shortestPath,verifySix} from './exam-bank.mjs'
 
 const migration='20261228001600_archive_exams'
 export function priorBank(bank){
@@ -16,6 +16,7 @@ export function priorBank(bank){
     delete q.preview
     if(q.type==='links'){
       delete q.maxSteps
+      delete q.minSteps
       q.steps=(answer.length+1)/2
       q.records.forEach(r=>{delete r.preview})
     }
@@ -57,6 +58,12 @@ export async function examFixture(){
   for(const p of classmates)await db.query('insert into class_people(id,name,role,archive_id) values ($1,$2,$3,$4)',[p.id,p.name,p.role,p.archive_id])
   for(const r of events)await db.query('insert into class_records(archive_id,record_date,author,file_name,content,chapter,hidden) values ($1,$2,$3,$4,$5,$6,$7)',
     [r.archive_id,r.record_date,r.author,'sketch-'+r.visible_order,r.content,r.chapter,r.hidden])
+  for(const [id,name] of [['u','同学优'],['v','同学维']])
+    await db.query('insert into class_people(id,name,role,archive_id) values ($1,$2,$3,$4)',[id,name,'teacher',randomUUID()])
+  for(const [i,[a,b]] of [['s0','u'],['u','v'],['v','s1']].entries()){
+    await db.query('insert into class_records(archive_id,file_name,record_date,content,chapter,hidden) values ($1,$2,$3,$4,$5,false)',
+      [randomUUID(),'detour'+i,'2025-05-0'+(i+1),'没有出现姓名的开头'.repeat(4)+'[[person:'+a+'|甲]][[person:'+b+'|乙]]','main'])
+  }
   const install=bank=>rpc('','manage_exam_bank',{bank},'service_role')
   const source=await install(null)
   const bank=compileBank(source)
@@ -73,17 +80,21 @@ export async function examFixture(){
     assert.equal(assignments(candidates,[[{evidence:new Map()}],[],[]]).length,0)
   }
   assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例|遮蔽公式|未公开注释|private-image|private-video/)
-  for(const item of bank.items.filter(i=>i.question.type==='links')){
+  const paths=bank.items.filter(i=>i.question.type==='links')
+  assert(paths.some(item=>item.question.records.some(r=>r.body.startsWith('没有出现姓名'))))
+  assert.equal(new Set(paths.map(i=>i.group)).size,paths.length)
+  assert.deepEqual(compileBank(source).items,bank.items)
+  for(const item of paths){
+    assert(verifySix(item))
+    assert(item.question.people.length>=7 && item.question.records.length>=6)
+    assert.equal(item.question.minSteps,2)
+    assert.doesNotMatch(JSON.stringify(item.question),/"(six|members|answer|distance|steps|sources)"/)
     assert.equal(item.question.steps,undefined)
     assert.equal(item.question.maxSteps,6)
     assert.deepEqual(item.answer,shortestPath(item))
     const summaries=item.question.records.map(r=>r.date+r.body)
     assert.equal(new Set(summaries).size,summaries.length)
-    for(const [index,record] of item.question.records.entries()){
-      for(const id of item.members[index])assert(record.body.includes(item.question.people.find(p=>p.id===id).name))
-      assert(Array.from(record.body).length<=21)
-      if(item.question.start.startsWith('s'))assert.match(record.body,/小.和小./)
-    }
+    for(const record of item.question.records)assert(Array.from(record.body).length<=21)
   }
   assert.equal(await install(bank),bank.version)
   const call=(token,action,paper_id=null,payload={})=>rpc(token,'class_exam',{action,paper_id,payload})
@@ -93,7 +104,98 @@ export async function examFixture(){
   return {...fixture,main,call,closeDay,bank,source,install}
 }
 
+async function testLaunch(){
+ const {db,scalar,rpc,normal,admin,call,bank,install}=await examFixture()
+ try{
+  const request=(url,options)=>rpc('',url.split('/').at(-1),JSON.parse(options.body),'service_role')
+  const status=()=>bankStatus(request)
+  const clock=time=>db.exec(`create or replace function class_archive_internal.exam_now() returns timestamptz
+    language sql volatile as $$ select timestamptz '${time}+00' $$`)
+  await clock('2026-12-31 15:59:59')
+  assert.deepEqual(await call(normal,'clock'),{midnight:1000,launch:true,live:false})
+  const daily=await call(normal,'today')
+  const nonce={request:randomUUID()}
+  const challenge=await call(normal,'challenge',null,nonce)
+  const create=()=>call(normal,'challenge',null,{request:randomUUID()})
+  const send=(id,nickname)=>call(normal,'submit',id,{answers:Array(16).fill(null),...(nickname?{nickname}:{})})
+  assert.equal((await send(challenge.id)).result.score,0)
+  assert.equal((await send(daily.id,'合成')).result,undefined)
+  assert.equal((await call(normal,'catalog')).papers.length,2)
+  await assert.rejects(rpc(admin,'publish_exam_archive',{action:'status'}),e=>e.code==='42501')
+  const bad=structuredClone(bank)
+  bad.items.find(i=>i.six).six[0]='999'
+  await assert.rejects(install(bad))
+  assert.equal((await status()).version,bank.version)
+  const read=name=>scalar('(select to_jsonb(t) from class_records t where file_name=$1)',[name])
+  const patch=async(key,after)=>({operation_id:randomUUID(),changes:[{table:'class_records',key,before:await read(key),after}]})
+  for(const key of ['fixture-38','fixture-39']){
+    const commit=await preparePublication(request,await patch(key,{file_name:key,content:'非题源修改'}))
+    assert.equal((await commit()).pending,false)
+    assert.equal((await status()).version,bank.version)
+  }
+  const key='publication'
+  const stage=(content,values={})=>patch(key,content?{file_name:key,content,...values}:null)
+  const add=await stage('新增普通档案',{archive_id:randomUUID(),chapter:'main',hidden:false})
+  const commit=await preparePublication(request,add)
+  assert.equal(await read(key),null)
+  assert.equal((await status()).version,bank.version)
+  const receipt=await commit()
+  assert.deepEqual(await (await preparePublication(request,add))(),receipt)
+  const added=await status()
+  assert.notEqual(added.version,bank.version)
+  assert.equal(added.six,added.counts.links)
+  const stale=await preparePublication(request,await stage('旧计划'))
+  const update=await preparePublication(request,await stage('修订普通档案'))
+  await db.exec(`create function fail_update() returns trigger language plpgsql as $$begin raise exception 'simulated'; end$$;
+    create trigger simulate before update on class_archive_internal.exam_bank for each row
+    when (new.version<>old.version) execute function fail_update();`)
+  assert((await update()).pending)
+  assert.equal((await read(key)).content,'修订普通档案')
+  assert.equal((await status()).version,added.version)
+  await assert.rejects(create(),/pending/)
+  assert.equal((await call(normal,'today')).id,daily.id)
+  await db.exec('drop trigger simulate on class_archive_internal.exam_bank')
+  const retry=await bankStatus(request,true)
+  assert(!retry.pending && retry.current===retry.revision && retry.version!==added.version)
+  await assert.rejects(stale(),e=>e.code==='40001')
+  let version=retry.version
+  for(const change of [()=>stage('隐藏',{hidden:true}),()=>stage('重新公开',{hidden:false}),()=>stage(null)]){
+    await (await preparePublication(request,await change()))()
+    const current=await status()
+    assert(!current.pending && current.version!==version)
+    version=current.version
+  }
+  assert.equal(await read(key),null)
+  assert.deepEqual(await call(admin,'today'),daily)
+  const draft=await create()
+  await clock('2026-12-31 16:00:00')
+  const ids=[daily.id,challenge.id,draft.id]
+  for(const action of ['catalog','library'])assert.deepEqual((await call(normal,action,null,{ids})).papers,[])
+  assert.deepEqual((await call(normal,'history')).days,[])
+  const retired=e=>e.code==='PT410'&&e.message==='Retired paper'
+  await assert.rejects(call(normal,'challenge',null,nonce),retired)
+  for(const id of ids)for(const action of ['read','submit','practice','reveal','forget'])
+    await assert.rejects(call(normal,action,id),retired)
+  const first=await call(normal,'today')
+  assert.equal(first.date,'2027-01-01')
+  assert.equal(await scalar('(select bank_version from class_archive_internal.exam_papers where id=$1)',[first.id]),version)
+  assert.deepEqual(first,await call(admin,'today'))
+  assert(first.questions.filter(q=>q.type==='links').every(q=>q.minSteps===2&&q.maxSteps===6))
+  assert.equal((await send(first.id,'正式')).result,undefined)
+  assert.equal((await call(normal,'catalog')).papers[0].score,undefined)
+  const fresh=await create()
+  assert.equal((await call(admin,'read',fresh.id)).id,fresh.id)
+  await clock('2027-01-01 16:00:00')
+  assert.equal((await call(normal,'read',first.id)).result.score,0)
+  assert.deepEqual((await call(normal,'history')).days.map(p=>p.id),[first.id])
+  assert.equal((await call(normal,'catalog')).papers.find(p=>p.id===first.id).rank,1)
+  assert.equal(await scalar('(select count(*)::int from class_archive_internal.exam_attempts)'),3)
+  console.log('Launch passed: certified publication, replay, stale plan, failed install, retry, freeze, midnight retirement and next-day ranking.')
+ }finally{await db.close()}
+}
+
 if(process.argv[1]===fileURLToPath(import.meta.url)){
+ await testLaunch()
  const {db,normal,admin,main,scalar,call,closeDay,bank,source,install,rpc}=await examFixture()
  try{
   // The preview mixes a ring of nearly identical students with richer event profiles.
@@ -140,7 +242,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   for(const invalid of [[a,a,c],[a,b,'missing'],[a,b],[a,b,null],a,[1,2,3]])await assert.rejects(pairGrade(invalid))
   assert.equal(await scalar('(select grader from class_archive_internal.exam_papers where id=$1)',[id]),3)
   await testGrades(async(item,value)=>(await scalar('class_archive_internal.exam_marks_v3($1::jsonb,$2::jsonb)',[JSON.stringify([item]),JSON.stringify([value])]))[0])
-  const multi=priorBank(bank).items.find(i=>i.question.type==='links'&&i.question.steps===4)
+  const multi=priorBank(bank).items.find(i=>i.question.type==='links'&&i.question.steps===4&&i.question.start.startsWith('s')&&i.question.end.startsWith('s'))
   assert(multi,'ring has two shortest routes')
   const q=multi.question
   const alternate=[]
@@ -165,7 +267,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.deepEqual(await grade(multi.answer),[10])
   assert.deepEqual(await grade([alternate[2],...alternate.slice(1)]),[0])
   await db.exec("update class_records set content='归档后修订' where file_name='fixture-0'")
-  await install(compileBank(source))
+  await assert.rejects(install(compileBank(source)),/Exam source changed/)
+  await install(compileBank(await install(null)))
   assert.deepEqual(await call(normal,'today'),paper)
   const send=(token,values,nickname)=>call(token,'submit',id,{answers:values,nickname})
   await assert.rejects(send(normal,answers,'<script>'))

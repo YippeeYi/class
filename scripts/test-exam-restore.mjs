@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { compileBank } from './exam-bank.mjs'
 import { examFixture,priorBank,testGrades } from './test-exams.mjs'
 
 const dir=await mkdtemp('/tmp/class-exam-pg-')
@@ -46,7 +47,10 @@ try{
   const paths='20261229151128_exam_variable_paths'
   const v3=await sqlFile('supabase/migrations/'+paths+'.sql')
   const revert=await sqlFile('supabase/rollbacks/'+paths+'.down.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3)
+  const launch='20261230062234_exam_launch'
+  const release=await sqlFile('supabase/migrations/'+launch+'.sql')
+  const undoLaunch=await sqlFile('supabase/rollbacks/'+launch+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -58,8 +62,9 @@ try{
   query(`insert into invite_code_settings(pepper) values ('restore-test-only');
     insert into invite_codes(code_hash,access_level) values
       (hash_invite_secret('NATIVE-NORMAL'),'normal'),(hash_invite_secret('NATIVE-ADMIN'),'admin');`+
-    source.records.map((r,i)=>`insert into class_records(archive_id,file_name,content,chapter,hidden)
-      values ('${r.archiveId}','synthetic-${i}',${quote(r.content)},'main',false);`).join('\n'))
+    source.people.map(p=>`insert into class_people(id,archive_id,name,role) values (${quote(p.id)},${p.archiveId?quote(p.archiveId):'null'},${quote(p.name??'')},${quote(p.role)});`).join('')+
+    source.records.map((r,i)=>`insert into class_records(archive_id,file_name,content,chapter,hidden,author,record_date)
+      values ('${r.archiveId}','synthetic-${i}',${quote(r.content)},'main',false,${quote(r.author)},${r.date?quote(r.date):"null"});`).join('\n'))
   const signature="select md5(string_agg(row_to_json(t)::text,',' order by archive_id)) from class_records t"
   const initial=query(signature)
   dump('before_exam')
@@ -112,9 +117,14 @@ try{
   query('begin;'+v3+revert+'commit;')
   assert.equal(query(rpc),beforeV3)
   query('begin;'+v3+'commit;')
+  const v3rpc=query(rpc)
+  query('begin;'+release+`create or replace function class_archive_internal.exam_now() returns timestamptz language sql as $$select timestamptz '2026-12-30 12:00+00'$$;`+undoLaunch+'commit;')
+  assert.equal(query(rpc),v3rpc)
+  query('begin;'+release+'commit;')
+  const certified=compileBank(JSON.parse(query('select manage_exam_bank(null)')))
   await testGrades(async (item,value)=>JSON.parse(query('select class_archive_internal.exam_marks_v3('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
   assert.equal(query("select grader from class_archive_internal.exam_papers where id="+quote(id)),'2')
-  query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(bank))+'::jsonb)')
+  query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(certified))+'::jsonb)')
   assert.equal(JSON.parse(query(callers[0]+"'today');commit;")).id,id)
   assert.equal(query("select has_function_privilege('anon','class_archive_internal.exam_marks_v3(jsonb,jsonb)','execute')"),'f')
   dump('after_exam')
@@ -165,6 +175,28 @@ try{
   assert(JSON.parse(query(callers[1]+"'read','"+blank+"');commit;",'after_exam')).questions)
   query(await sqlFile('supabase/rollbacks/'+review+'.down.sql'),'after_exam')
   assert.equal(query("select has_function_privilege('anon','public.class_exam(text,uuid,jsonb)','execute')",'after_exam'),'f')
+  // Race two prospective releases against the first draw on a new Beijing day.
+  query(`create or replace function class_archive_internal.exam_now() returns timestamptz language sql as $$select timestamptz '2030-12-31 16:00+00'$$`)
+  const publish=[1,2].map(i=>{
+    const change=quote(JSON.stringify([{table:'class_records',key:'race'+i,before:null,
+      after:{file_name:'race'+i,content:'正式正篇'+i,chapter:'main',archive_id:'88888888-0000-4000-8000-00000000000'+i}}]))
+    const args=`'88888888-0000-4000-8000-10000000000${i}',${change}`
+    const plan=JSON.parse(query(`select publish_exam_archive('prepare',${args})`))
+    const candidate=compileBank(plan.input)
+    const params=`${args},${quote(plan.expected)},${quote(JSON.stringify(candidate))}`
+    query(`select publish_exam_archive('validate',${params})`)
+    return `select publish_exam_archive('apply',${params})`
+  })
+  const [a,b,...reads]=await Promise.allSettled([...publish,...Array(3).fill("select to_jsonb(class_archive_internal.make_exam())")].map(async sql=>(await concurrent([sql]))[0]))
+  assert.equal([a,b].filter(r=>r.status==='fulfilled').length,1)
+  assert.match([a,b].find(r=>r.status==='rejected').reason.stderr,/Archive changed/)
+  assert(reads.every(r=>r.status==='fulfilled'&&r.value===reads[0].value))
+  const status=JSON.parse(query("select publish_exam_archive('status')"))
+  assert.equal(status.current,status.revision)
+  const frozen=query("select bank_version from class_archive_internal.exam_papers where exam_day='2031-01-01'")
+  assert([certified.version,status.version].includes(frozen))
+  assert.notEqual(certified.version,status.version)
+  assert.equal(query(checksum),expected)
   query(await sqlFile('supabase/rollbacks/'+library+'.down.sql'))
   assert.equal(query(checksum),expected)
   assert.equal(query("select pg_get_functiondef('public.class_exam'::regproc)"),query("select pg_get_functiondef('public.class_exam'::regproc)",'before_library'))

@@ -17,7 +17,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Endpoints } from '@/features/games/endpoints'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
-import { connectionPreview } from '@/lib/markup'
 import { type Answer, type Question, slots } from './model'
 
 function options(people: { id: string; name: string }[]) {
@@ -307,7 +306,7 @@ function AssignmentQuestion({
               variant="outline"
               className="size-11"
               aria-label="减少一步"
-              disabled={steps === 1}
+              disabled={steps === (q.minSteps ?? 1)}
               onClick={() => resize(-1)}
             >
               −
@@ -355,7 +354,7 @@ function AssignmentQuestion({
               <span className="block text-meta font-medium text-primary">
                 {recordName(String(i))}　{record.date || '日期待考'}
               </span>
-              <QuizMarkupContent content={record.preview ?? connectionPreview(record.body)} />
+              <QuizMarkupContent content={record.preview ?? record.body} />
             </>
           )
           return (

@@ -1,8 +1,8 @@
 // Only the trusted maintenance process sees keys. Readers receive SQL projections.
-import { randomUUID } from 'node:crypto'
+import { createHash,randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { buildQuestions, pickQuestion } from '../frontend/src/features/quiz/quiz-engine.ts'
-import { buildGraph, explore, shuffled } from '../frontend/src/features/games/graph.ts'
+import { boundedRoutes,buildGraph,edgeRecords,endpointSearch,evidenceKey,shuffled } from '../frontend/src/features/games/graph.ts'
 import { archiveFacts, balancedFacts } from '../frontend/src/features/games/guess.ts'
 import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
 import { parseQuizMarkup, previewText, connectionPreview, extractParticipantIds } from '../frontend/src/lib/markup.ts'
@@ -28,10 +28,10 @@ function content(nodes){
   return nodes.some(n=>n.type!=='text') ? {body,preview:nodes} : {body}
 }
 
-function ordinary(records,people) {
+function ordinary(records,people,random) {
   const bySource = new Map(records.map(r=>['record:'+recordStableKey(r),r]))
-  return buildQuestions(records,people,[]).flatMap(template=>{
-    const q=pickQuestion([template])
+  return buildQuestions(records,people,[],false,random).flatMap(template=>{
+    const q=pickQuestion([template],random)
     const row=bySource.get(q.sourceId)
     if(!row || q.body.length<9 || q.body.length>420 || !q.answer.trim() ||
        q.answer.length>64 || q.choices.some(s=>s.length>80) || /\[\[|\]\]/.test(q.body))return []
@@ -69,86 +69,98 @@ export function shortestPath({question:q,members}) {
   return null
 }
 
+// Match records to hops, trying alternate sources when the same visible excerpt
+// occurs on two edges. The six-step witness must use six distinct records.
+function evidence(graph,path,existing,random){
+  const rows=new Map(existing)
+  const selected=[], used=new Set()
+  let budget=256
+  const edges=path.slice(1).map((to,i)=>edgeRecords(graph,path[i],to,random)
+    .sort((a,b)=>Number(existing.has(evidenceKey(b)))-Number(existing.has(evidenceKey(a)))))
+  function visit(i){
+    if(i===edges.length)return true
+    for(const row of edges[i]){
+      if(--budget<0)return false
+      const key=evidenceKey(row),old=rows.get(key)
+      if(used.has(key)||(old&&old!==row))continue
+      used.add(key);rows.set(key,row);selected.push(row)
+      if(visit(i+1))return true
+      selected.pop();used.delete(key)
+      if(!old)rows.delete(key)
+    }
+    return false
+  }
+  return visit(0)?{rows,selected}:null
+}
+
+export function verifySix({question:q,members,six}){
+  if(!six||six.length!==11)return false
+  const people=[q.start,...six.filter((_,i)=>i%2),q.end]
+  const indices=six.filter((_,i)=>i%2===0)
+  return new Set(people).size===7&&new Set(indices).size===6&&
+    people.every(id=>q.people.some(p=>p.id===id))&&
+    indices.every((r,i)=>members[r]?.includes(people[i])&&members[r].includes(people[i+1]))
+}
+
 function connections(graph,random){
-  const list=[]
-  const summaries=new Map()
-  for(const [id,records] of graph.appearances){
-    for(const row of records){
-      if(!summaries.has(row)){
-        const summary=content(connectionPreview(row.content))
-        summaries.set(row,{summary,key:row.date+'|'+summary.body.replace(/\s/g,''),ids:[]})
-      }
-      summaries.get(row).ids.push(id)
+  const list=[],buckets=new Map(),search=new Map()
+  let diameter=0
+  for(const start of graph.edges.keys()){
+    const result=endpointSearch(graph,start)
+    search.set(start,result.distances)
+    for(const n of result.distances.values())diameter=Math.max(diameter,n)
+    for(const [end,d] of result.goals){
+      if(start>=end)continue
+      if(!buckets.has(d))buckets.set(d,[])
+      buckets.get(d).push({start,end,d})
     }
   }
-  // Use actual markers and require both endpoint names in the visible prefix.
-  const adjacency=new Map()
-  for(const [row,{summary,ids}] of summaries){
-    const visible=ids.filter(id=>summary.body.includes(graph.names.get(id).name))
-    for(const id of visible)for(const to of visible){
-      if(id===to)continue
-      if(!adjacency.has(id))adjacency.set(id,new Map())
-      const edges=adjacency.get(id)
-      if(!edges.has(to))edges.set(to,[])
-      edges.get(to).push(row)
-    }
-  }
-  const scoped={...graph,edges:adjacency}
-  for(const start of shuffled(adjacency.keys(),random)){
-    const {distances,parents}=explore(scoped,start)
-    const goals=shuffled([...distances].filter(([,n])=>n>=2&&n<=4),random)
-    for(const [end,d] of goals.slice(0,8)){
-      const route=[end]
-      while(route[0]!==start)route.unshift(parents.get(route[0]).from)
-      const back=explore(scoped,end,new Set([start]))
-      const routes=[]
-      // Try different first hops, including a detour one hop beyond their shortest continuation.
-      for(const mid of shuffled(adjacency.get(start).keys(),random)){
-        if(!back.distances.has(mid))continue
-        for(const next of shuffled(adjacency.get(mid).keys(),random)){
-          if(!back.distances.has(next))continue
-          const chain=[start,mid,next]
-          while(chain.at(-1)!==end)chain.push(back.parents.get(chain.at(-1)).from)
-          if(chain.length>7||new Set(chain).size!==chain.length||chain.join()===route.join())continue
-          routes.push(chain)
-          if(routes.length>=48)break
-        }
-        if(routes.length>=48)break
+  // Sample without replacement. Give each distance a first draw, then weight
+  // by the square root of its population so rare endpoints do not dominate.
+  const pairs=[...buckets.values()].flatMap(pool=>shuffled(pool,random)
+    .map((pair,i)=>({...pair,order:i/Math.sqrt(pool.length)}))).sort((a,b)=>a.order-b.order)
+  for(const {start,end,d} of pairs.slice(0,1200)){
+    const trails=[]
+    for(let k=d;k<=6;k++)trails.push(...boundedRoutes(graph,start,end,k,search.get(end),random))
+    const best=trails.filter(p=>p.length===d+1)
+    for(const long of trails.filter(p=>p.length===7).slice(0,8)){
+      const witness=evidence(graph,long,new Map(),random)
+      if(!witness)continue
+      const chosen=[long]
+      let rows=witness.rows
+      const ids=new Set(long)
+      const add=path=>{
+        if(chosen.includes(path))return false
+        const next=evidence(graph,path,rows,random)
+        if(!next)return false
+        if(next.rows.size>12||new Set([...ids,...path]).size>11)return false
+        chosen.push(path);rows=next.rows
+        for(const id of path)ids.add(id)
+        return true
       }
-      routes.sort((a,b)=>Number(a.length===d+1)-Number(b.length===d+1))
-      for(const alternate of routes){
-        const ids=new Set([...route,...alternate])
-        const rows=new Map()
-        let valid=true
-        for(const path of [route,alternate])for(let j=1;j<path.length;j++){
-          const edges=adjacency.get(path[j-1]).get(path[j])
-          const row=edges.find(r=>rows.get(summaries.get(r).key)===r)||
-            shuffled(edges,random).find(r=>!rows.has(summaries.get(r).key))
-          if(!row){valid=false;break}
-          rows.set(summaries.get(row).key,row)
-        }
-        if(!valid||rows.size<3)continue
-        const fixed=shuffled(rows.values(),random)
-        const question={type:'links',start,end,maxSteps:6,
-          people:shuffled(ids,random).map(id=>option(graph.names.get(id))),
-          records:fixed.map((r,i)=>({number:i+1,date:r.date,...summaries.get(r).summary}))}
-        const item={question,group:[start,end].sort().join('/'),sources:fixed.map(r=>r.archiveId),
-          members:fixed.map(r=>summaries.get(r).ids.filter(id=>ids.has(id)))}
-        // A third marked candidate outside the excerpt could hide a shorter route.
-        // Reject that draw instead of silently dropping the real edge from grading.
-        if(item.members.some((group,i)=>group.some(id=>
-          !question.records[i].body.includes(graph.names.get(id).name))))continue
-        const answer=shortestPath(item)
-        if(!answer||answer.length<3||answer.length>11)continue
-        if(![route,alternate].every(path=>path.slice(1).every((id,i)=>
-          item.members.some(group=>group.includes(id)&&group.includes(path[i])))))continue
-        list.push({...item,answer})
-        break
+      if(d<6&&!best.some(add))continue
+      while(chosen.length<5){
+        const diversity=p=>Number(!chosen.some(c=>c.length===p.length))*8+
+          Number(!chosen.some(c=>c[1]===p[1]))*4+p.filter(id=>!ids.has(id)).length
+        if(!trails.sort((a,b)=>diversity(b)-diversity(a)).some(add))break
+        if(rows.size>=10)break
       }
-      if(list.length>=120)return list
+      const fixed=shuffled(rows.values(),random)
+      const question={type:'links',start,end,minSteps:2,maxSteps:6,
+        people:shuffled(ids,random).map(id=>option(graph.names.get(id))),
+        records:fixed.map((r,i)=>({number:i+1,date:r.date,...content(connectionPreview(r.content))}))}
+      const item={question,group:[start,end].join('/'),sources:fixed.map(r=>r.archiveId),
+        members:fixed.map(row=>[...ids].filter(id=>graph.appearances.get(id)?.includes(row))),
+        six:witness.selected.flatMap((r,i)=>[String(fixed.indexOf(r)),long[i+1]]).slice(0,-1)}
+      const answer=shortestPath(item)
+      if(!answer||answer.length!==2*d-1||!verifySix(item))continue
+      list.push({...item,answer})
+      break
     }
+    if(list.length>=120)break
   }
-  return list
+  if(list.length<6)throw Error('Insufficient distinct six-step connections')
+  return {list,diameter}
 }
 
 // Enumerate injections, not just three independent best matches.
@@ -198,28 +210,86 @@ function pairings({students,facts},random){
   return [...items.values()]
 }
 
-export function compileBank(input,random=Math.random){
+export function compileBank(input,random){
+  const seed=createHash('sha256').update(JSON.stringify(input)).digest('hex')
+  let state=Number.parseInt(seed.slice(0,8),16)
+  random??=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296)
   const rows=input.records.filter(r=>r.archiveId&&r.chapter==='main'&&r.hidden===false && r.content)
   const ids=new Set(rows.flatMap(r=>extractParticipantIds(r.content)))
   const people=input.people.filter(p=>p.name && (ids.has(p.id)||ids.has(p.archiveId)))
   const graph=buildGraph(rows,people,false)
   const pairs=pairings(archiveFacts(rows,input.people),random)
-  const items=[...ordinary(rows,people),...connections(graph,random),...pairs]
+  const {list,diameter}=connections(graph,random)
+  const items=[...ordinary(rows,people,random),...list,...pairs]
   for(const section of blueprint){
     if(new Set(items.filter(i=>i.question.type===section.type).map(i=>i.group)).size<section.count)
       throw Error('Insufficient distinct sources for '+section.type)
   }
-  return {version:randomUUID(),grader:3,rules:blueprint,items}
+  return {version:randomUUID(),revision:input.revision,grader:3,diameter,seed,rules:blueprint,items}
+}
+
+function adminRpc(request,fn,body){
+  return request('/rest/v1/rpc/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+}
+
+// Rehearse against the database's exact post-patch projection before uploading media.
+// Only the committed archive receipt is stored locally, never the answer key.
+export async function preparePublication(request,{operation_id,changes}){
+  const publish=(action,extra)=>adminRpc(request,'publish_exam_archive',{operation_id,changes,action,...extra})
+  const prepared=await publish('prepare')
+  if(prepared.journal)return ()=>prepared
+  const candidate=prepared.input?compileBank(prepared.input):null
+  const payload={expected:prepared.expected,candidate}
+  await publish('validate',payload)
+  return ()=>publish('apply',payload)
+}
+
+export async function bankStatus(request,retry=false){
+  const read=()=>adminRpc(request,'publish_exam_archive',{action:'status'})
+  let status=await read()
+  if(retry&&(!status||status.pending||status.revision!==status.current)){
+    const bank=compileBank(await adminRpc(request,'manage_exam_bank',{bank:null}))
+    if(await adminRpc(request,'manage_exam_bank',{bank})!==bank.version)throw Error('Unexpected bank version')
+    status=await read()
+  }
+  if(!status)return {pending:true}
+  const {version,current,revision,generated,diameter,six,counts,distances,pending}=status
+  return {version,current,revision,generated,diameter,six,counts,distances,pending:pending||revision!==current}
+}
+
+// Exact, exponential diagnostic. Prune disconnected residual branches. Never run during publication.
+function longestSimplePath({edges}){
+  const used=new Set()
+  let best=0
+  function visit(id){
+    used.add(id)
+    best=Math.max(best,used.size-1)
+    const reachable=new Set([id])
+    for(const p of reachable)for(const next of edges.get(p).keys())if(!used.has(next))reachable.add(next)
+    if(used.size+reachable.size-2>best){
+      const options=[...edges.get(id).keys()].filter(p=>!used.has(p))
+      options.sort((a,b)=>edges.get(a).size-edges.get(b).size)
+      for(const p of options)visit(p)
+    }
+    used.delete(id)
+  }
+  for(const id of edges.keys())visit(id)
+  return best
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
-  if(process.argv.length>3 || (process.argv[2] && process.argv[2]!=='--install'))throw Error('Expected --install or no arguments')
+  if(process.argv.length>3 || (process.argv[2] && !['--install','--longest'].includes(process.argv[2])))throw Error('Expected --install, --longest or no arguments')
   await loadAdminDotEnv(process.cwd())
   const {SUPABASE_URL:url,SUPABASE_SERVICE_ROLE_KEY:serviceRoleKey}=process.env
   if(!url||!serviceRoleKey)throw Error('Missing local admin configuration')
   const request=createAdminRequest({url,serviceRoleKey})
   const rpc=body=>request('/rest/v1/rpc/manage_exam_bank',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-  const bank=compileBank(await rpc({bank:null}))
+  const input=await rpc({bank:null})
+  if(process.argv[2]==='--longest'){
+    console.log('Longest simple path',longestSimplePath(buildGraph(input.records,input.people,false)))
+    process.exit(0)
+  }
+  const bank=compileBank(input)
   console.log('Candidate bank',bank.version,bank.items.length)
   if(process.argv[2]==='--install'){
     const result=await rpc({bank})

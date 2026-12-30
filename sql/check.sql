@@ -707,11 +707,17 @@ select 'exams.private_and_server_graded' as check_item,
      where relnamespace='class_archive_internal'::regnamespace and relname in ('exam_bank','exam_papers','exam_attempts','exam_locks'))
     and position('action=''library''' in pg_get_functiondef('public.class_exam(text,uuid,jsonb)'::regprocedure))>0
     and position('exam_marks_v3' in pg_get_functiondef('public.class_exam'::regproc))>0
+    and position('exam_active' in pg_get_functiondef('public.class_exam'::regproc))>0
+    and has_function_privilege('service_role','public.publish_exam_archive(text,uuid,jsonb,text,jsonb)','execute')
     and position('Challenge state changed' in pg_get_functiondef('public.class_exam'::regproc))>0
     and position('action=''reveal''' in pg_get_functiondef('public.class_exam'::regproc))>0
     and has_function_privilege('service_role','public.manage_exam_bank(jsonb)','execute')
     and not exists (select from unnest(array['anon','authenticated']) reader
       where has_schema_privilege(reader,'class_archive_internal','usage')
+        or has_function_privilege(reader,'public.publish_exam_archive(text,uuid,jsonb,text,jsonb)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_inputs()','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_active(date,timestamptz,date)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_now()','execute')
         or has_function_privilege(reader,'public.manage_exam_bank(jsonb)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v1(jsonb,jsonb)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v2(jsonb,jsonb)','execute')

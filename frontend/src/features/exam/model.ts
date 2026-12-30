@@ -24,7 +24,10 @@ type Links = {
   end: string
   people: PersonOption[]
   records: { number: number; date: string; body: string; preview?: QuizMarkupNode[] }[]
-} & ({ steps: number; maxSteps?: never } | { maxSteps: 6; steps?: never })
+} & (
+  | { steps: number; maxSteps?: never; minSteps?: never }
+  | { maxSteps: 6; minSteps?: 2; steps?: never }
+)
 export const slots = ['A', 'B', 'C']
 type Pair = { type: 'pair'; clues: string[][]; people: PersonOption[] }
 // Issued v1 papers retain their original prompt and answer format.
@@ -56,7 +59,7 @@ export function validPath(q: Links, a: unknown): a is string[] {
   if (
     !Array.isArray(a) ||
     a.length % 2 !== 1 ||
-    (q.steps ? a.length !== 2 * q.steps - 1 : a.length > 11)
+    (q.steps ? a.length !== 2 * q.steps - 1 : a.length > 11 || (q.minSteps === 2 && a.length < 3))
   )
     return false
   const used = new Set([q.start, q.end])
@@ -106,7 +109,9 @@ export type LibraryPaper = Pick<Paper, 'id' | 'date' | 'submitted' | 'releaseAt'
   rank?: number | null
   practice?: boolean
 }
-export async function examRequest<T extends Catalog | Paper | { deleted: boolean } = Paper>(
+export async function examRequest<
+  T extends Catalog | Paper | { deleted: boolean } | { midnight: number; launch: boolean } = Paper,
+>(
   token: string,
   clear: () => Promise<void>,
   action: string,
@@ -125,6 +130,8 @@ export async function examRequest<T extends Catalog | Paper | { deleted: boolean
     await clear()
     throw Error('访问权限已变更。')
   }
+  if (error?.code === 'PT410' && error.message === 'Retired paper')
+    throw Error('测试卷已退役。', { cause: error.code })
   if (error?.code === 'PT410') throw Error('挑战记录已删除。', { cause: error.code })
   if (error?.code === 'PT423') throw Error('已查看答案，无法再作答。')
   if (error?.code === 'PT409' && action === 'forget')
