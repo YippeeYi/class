@@ -17,6 +17,9 @@ const records=people.map((person,i)=>{
     content:'[[person:'+person.id+'|'+person.name+']]和[[person:'+next.id+'|'+next.name+']]'+
       (i===8?'受限事件':'参加第'+(i+1)+'场接力。')}
 })
+// The hidden start also needs a second way out, independent of the first record.
+records.push({...records[8],archive_id:uuid(9),visible_order:10,
+  content:'[[person:s8|小藏]]和[[person:s6|小庚]]的另一则记录。'})
 const root=path.resolve('frontend')
 const site=await preview({root,configFile:path.join(root,'vite.config.ts'),logLevel:'error',preview:{host:'127.0.0.1',port:0}})
 const origin=site.resolvedUrls.local[0]

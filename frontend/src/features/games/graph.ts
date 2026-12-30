@@ -17,7 +17,11 @@ export function buildGraph(records: RecordItem[], people: Person[], full: boolea
   }
   const appearances = new Map<string, RecordItem[]>()
   const edges = new Map<string, Map<string, RecordItem[]>>()
+  const keys = new Set<string>()
   for (const record of visibleRecords(records, full)) {
+    const key = recordStableKey(record)
+    if (keys.has(key)) continue
+    keys.add(key)
     const group = new Set<string>()
     for (const marker of extractParticipantIds(record.content)) {
       const id = ids.get(marker)
@@ -41,15 +45,22 @@ export function buildGraph(records: RecordItem[], people: Person[], full: boolea
 }
 
 // Every discovered vertex remembers one real edge from the preceding BFS layer.
-export function explore(graph: Graph, start: string, blocked = new Set<string>()) {
+export function explore(
+  graph: Graph,
+  start: string,
+  blocked = new Set<string>(),
+  used?: Set<string>,
+) {
   const queue = [start]
   const distances = new Map([[start, 0]])
   const parents = new Map<string, Step>()
   for (const from of queue) {
     for (const [to, evidence] of graph.edges.get(from) ?? []) {
-      if (!evidence[0] || blocked.has(to) || distances.has(to)) continue
+      if (blocked.has(to) || distances.has(to)) continue
+      const record = used?.size ? evidence.find((r) => !used.has(recordStableKey(r))) : evidence[0]
+      if (!record) continue
       distances.set(to, (distances.get(from) ?? 0) + 1)
-      parents.set(to, { from, to, record: evidence[0] })
+      parents.set(to, { from, to, record })
       queue.push(to)
     }
   }
@@ -64,7 +75,16 @@ function pathTo(parents: Map<string, Step>, goal: string) {
 
 export function remainingPath(graph: Graph, start: string, goal: string, path: Step[]) {
   const current = path.at(-1)?.to ?? start
-  return pathTo(explore(graph, current, new Set(path.map((step) => step.from))).parents, goal)
+  if (current === goal || path.some((step) => step.from === goal)) return []
+  return pathTo(
+    explore(
+      graph,
+      current,
+      new Set(path.map((step) => step.from)),
+      new Set(path.map((s) => recordStableKey(s.record))),
+    ).parents,
+    goal,
+  )
 }
 
 const endpoints = new WeakMap<Graph, Map<string, ReturnType<typeof explore>>>()
@@ -74,7 +94,7 @@ export function endpointSearch(graph: Graph, start: string) {
   endpoints.set(graph, index)
   const search = index.get(start) ?? explore(graph, start)
   index.set(start, search)
-  return { ...search, goals: [...search.distances].filter(([, d]) => d >= 2 && d <= 6) }
+  return { ...search, goals: [...search.distances].filter(([, d]) => d >= 2) }
 }
 
 const keys = new WeakMap<RecordItem, string>()
@@ -90,63 +110,55 @@ export function edgeRecords(graph: Graph, from: string, to: string, random: () =
   return shuffled(graph.edges.get(from)?.get(to) ?? [], random)
 }
 
-// Enumerate bounded alternatives, pruning any prefix that cannot finish in time.
-// Only exam generation needs full trails. Free play expands just the next hop.
-export function* boundedRoutes(
-  graph: Graph,
-  start: string,
-  goal: string,
-  length: number,
-  back: Map<string, number>,
-  random: () => number,
-  avoid = new Set<string>(),
-) {
-  const path = [start]
-  const adjacent = new Map<string, string[]>()
-  // After taking a witness its intermediates no longer lead to a new
-  // independent branch. Recompute the remaining bound once per witness.
-  let excluded = 0
-  let bounds = back
-  function* visit(id: string): Generator<string[]> {
-    if (id === goal) {
-      if (path.length === length + 1) yield [...path]
-      return
-    }
-    if (excluded !== avoid.size) {
-      excluded = avoid.size
-      bounds = explore(graph, goal, avoid).distances
-    }
-    const left = length - path.length
-    if ((bounds.get(id) ?? Infinity) > left + 1) return
-    if (left === 0) {
-      if (graph.edges.get(id)?.has(goal)) yield [...path, goal]
-      return
-    }
-    let options = adjacent.get(id)
-    if (!options) {
-      options = shuffled(graph.edges.get(id)?.keys() ?? [], random)
-      adjacent.set(id, options)
-    }
-    for (const next of options) {
-      if (
-        path.includes(next) ||
-        (bounds.get(next) ?? Infinity) > left ||
-        (next === goal && left > 0) ||
-        avoid.has(next)
-      )
-        continue
-      path.push(next)
-      yield* visit(next)
-      path.pop()
-      if (avoid.has(id)) return
-      if (excluded !== avoid.size) {
-        excluded = avoid.size
-        bounds = explore(graph, goal, avoid).distances
-        if ((bounds.get(id) ?? Infinity) > left + 1) return
+// A record is a clique. Reusing one in a shortest suffix would allow a
+// shortcut. Only the proposed first record can conflict with that suffix.
+export function branches(graph: Graph, start: string, goal: string, path: Step[] = []) {
+  const current = path.at(-1)?.to ?? start
+  const blocked = new Set([start, ...path.map((s) => s.to)])
+  const routes = new Map<string, Step[][]>()
+  if (blocked.has(goal)) return routes
+  const used = new Set(path.map((s) => recordStableKey(s.record)))
+  const base = explore(graph, goal, blocked, used)
+  const alternatives = new Map<string, typeof base>()
+  for (const [to, records] of graph.edges.get(current) ?? []) {
+    if (!base.distances.has(to)) continue
+    const suffix = pathTo(base.parents, to)
+    const occupied = new Set(suffix.map((s) => recordStableKey(s.record)))
+    for (const record of records) {
+      const key = recordStableKey(record)
+      if (used.has(key)) continue
+      let back = suffix
+      if (occupied.has(key)) {
+        let other = alternatives.get(key)
+        if (!other) {
+          other = explore(graph, goal, blocked, new Set([...used, key]))
+          alternatives.set(key, other)
+        }
+        if (!other.distances.has(to)) continue
+        back = pathTo(other.parents, to)
       }
+      const options = routes.get(to) ?? []
+      options.push([
+        { from: current, to, record },
+        ...back.map((s) => ({ from: s.to, to: s.from, record: s.record })).reverse(),
+      ])
+      routes.set(to, options)
     }
   }
-  yield* visit(start)
+  return routes
+}
+
+const eligible = new WeakMap<Graph, Map<string, boolean>>()
+function twoEnds(graph: Graph, a: string, b: string) {
+  const cache = eligible.get(graph) ?? new Map<string, boolean>()
+  eligible.set(graph, cache)
+  const key = JSON.stringify([a, b].sort())
+  let ok = cache.get(key)
+  if (ok === undefined) {
+    ok = branches(graph, a, b).size >= 2 && branches(graph, b, a).size >= 2
+    cache.set(key, ok)
+  }
+  return ok
 }
 
 export function connectionRound(graph: Graph, random = Math.random, previous?: Step[]) {
@@ -164,27 +176,42 @@ export function connectionRound(graph: Graph, random = Math.random, previous?: S
       )
     const best = goals.filter(([goal]) => available(goal))
     if (!best.length) continue
-    const goal = best[Math.floor(random() * best.length)]?.[0]
-    if (!goal) continue
-    return pathTo(parents, goal)
+    const firstIndex = Math.floor(random() * best.length)
+    for (let j = 0; j < best.length; j++) {
+      const goal = best[(j + firstIndex) % best.length]?.[0]
+      if (goal && twoEnds(graph, start, goal)) return pathTo(parents, goal)
+    }
   }
   return []
 }
 
 export function moves(graph: Graph, start: string, goal: string, path: Step[]) {
-  const current = path.at(-1)?.to ?? start
-  // Removing the visited vertices first avoids offering a branch whose only exit is a loop.
-  const { distances } = explore(graph, goal, new Set([start, ...path.map((edge) => edge.to)]))
   const choices = new Map<RecordItem, string[]>()
-  for (const [next, records] of graph.edges.get(current) ?? []) {
-    if (!distances.has(next)) continue
-    for (const record of records) {
-      const options = choices.get(record) ?? []
-      options.push(next)
-      choices.set(record, options)
-    }
+  for (const [id, paths] of branches(graph, start, goal, path)) {
+    for (const [first] of paths)
+      if (first) {
+        const options = choices.get(first.record) ?? []
+        options.push(id)
+        choices.set(first.record, options)
+      }
   }
   return choices
+}
+
+export function legalMove(
+  graph: Graph,
+  start: string,
+  goal: string,
+  path: Step[],
+  person: string,
+  row: RecordItem,
+) {
+  const key = recordStableKey(row)
+  return (
+    branches(graph, start, goal, path)
+      .get(person)
+      ?.some(([step]) => step && recordStableKey(step.record) === key) ?? false
+  )
 }
 
 export function shuffled<T>(values: Iterable<T>, random: () => number) {
@@ -207,52 +234,42 @@ export function connectionChoices(
   path: Step[],
   random = Math.random,
 ) {
-  const current = path.at(-1)?.to ?? start
+  const routes = branches(graph, start, goal, path)
   const people = new Set<string>()
-  const records = new Map<string, RecordItem>()
-  if (current === goal) return { people: [], records: [] }
-  const { distances } = explore(graph, goal, new Set([start, ...path.map((s) => s.to)]))
-  const neighbors = graph.edges.get(current)
-  const candidates = shuffled(neighbors?.keys() ?? [], random).filter((id) => distances.has(id))
+  const rows = new Set<RecordItem>()
+  const summaries = new Set<string>()
+  const all = shuffled([...routes.values()].flat(), random)
   const coverage = new Map<RecordItem, number>()
-  for (const id of candidates)
-    for (const row of neighbors?.get(id) ?? []) coverage.set(row, (coverage.get(row) ?? 0) + 1)
-  const lengths = new Set<number>()
-  // Pick a real edge for each new distance first, then fill from other reachable branches.
-  while (people.size < 4) {
-    const priority = (id: string) => {
-      const d = distances.get(id) ?? 0
-      return !people.size ? d : (lengths.has(d) ? 1 : 0) - d / (distances.size + 1)
-    }
-    candidates.sort((a, b) => priority(a) - priority(b))
-    let found = false
-    for (const id of candidates) {
-      if (people.has(id)) continue
-      const rows = edgeRecords(graph, current, id, random).sort(
-        (a, b) => (coverage.get(b) ?? 0) - (coverage.get(a) ?? 0),
-      )
-      const row =
-        rows.find((r) => !records.has(evidenceKey(r))) ||
-        rows.find((r) => records.get(evidenceKey(r)) === r)
-      if (!row) continue
-      people.add(id)
-      lengths.add(distances.get(id) ?? 0)
-      records.set(evidenceKey(row), row)
-      found = true
-      break
-    }
-    if (!found) break
+  for (const [s] of all) if (s) coverage.set(s.record, (coverage.get(s.record) ?? 0) + 1)
+  const add = (s: Step) => {
+    people.add(s.to)
+    rows.add(s.record)
+    summaries.add(evidenceKey(s.record))
   }
-  const extra = shuffled(coverage.keys(), random)
-  for (const row of extra) {
-    if (records.size === 6) break
-    if (
-      [...people].some((id) => neighbors?.get(id)?.includes(row)) &&
-      !records.has(evidenceKey(row))
-    )
-      records.set(evidenceKey(row), row)
+  // One shortest continuation first. Prefer longer alternatives and evidence
+  // covering several neighbours, then shuffle both displays independently.
+  all.sort((a, b) => a.length - b.length)
+  if (all[0]?.[0]) add(all[0][0])
+  all.sort(
+    (a, b) =>
+      b.length - a.length ||
+      ((b[0] && coverage.get(b[0].record)) ?? 0) - ((a[0] && coverage.get(a[0].record)) ?? 0),
+  )
+  for (const [s] of all) {
+    if (people.size === 4) break
+    if (!s || people.has(s.to)) continue
+    if (!rows.has(s.record) && summaries.has(evidenceKey(s.record))) continue
+    add(s)
   }
-  return { people: shuffled(people, random), records: shuffled(records.values(), random) }
+  if (people.size < 2 && routes.size >= 2) {
+    const other = all.find(([s]) => s && !people.has(s.to))?.[0]
+    if (other) add(other)
+  }
+  for (const [s] of shuffled(all, random)) {
+    if (rows.size === 6) break
+    if (s && people.has(s.to) && !summaries.has(evidenceKey(s.record))) add(s)
+  }
+  return { people: shuffled(people, random), records: shuffled(rows, random) }
 }
 
 export function sharesRecord(graph: Graph, from: string, to: string, record: RecordItem) {

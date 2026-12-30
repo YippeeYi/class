@@ -20,6 +20,7 @@ import {
   connectionChoices,
   connectionRound,
   type Graph,
+  legalMove,
   remainingPath,
   type Step,
   sharesRecord,
@@ -103,13 +104,13 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
   if (!start || !goal)
     return (
       <QuestionPage title="连线">
-        <EmptyState title="暂无可连线的人物" description="当前范围没有两位共同出现的人物。" />
+        <EmptyState title="暂无可连线的人物" description="当前范围没有满足分支条件的路线。" />
       </QuestionPage>
     )
   const name = (id: string) => graph.names.get(id)?.name ?? ''
   const confirm = () => {
     if (!person || !record) return
-    if (!sharesRecord(graph, current, person, record)) {
+    if (!legalMove(graph, start, goal, path, person, record)) {
       setWrong(true)
       return
     }
@@ -143,7 +144,11 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 ) : answer ? (
                   <span role="status">已查看答案，本轮不计为自主通关。</span>
                 ) : wrong ? (
-                  <Feedback correct={false}>该记录未同时包含两人</Feedback>
+                  <Feedback correct={false}>
+                    {record && sharesRecord(graph, current, person, record)
+                      ? '该组合无法续接终点'
+                      : '该记录未同时包含两人'}
+                  </Feedback>
                 ) : null}
               </CompactFeedback>
               <Button

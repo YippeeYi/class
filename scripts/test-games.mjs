@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildGraph, connectionChoices, connectionRound, explore, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
+import { buildGraph, connectionChoices, connectionRound, explore, branches as exits, legalMove, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
 import { archiveFacts, guessRound, plan } from '../frontend/src/features/games/guess.ts'
 import {classmates,events} from './sample/deduction.mjs'
 import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
@@ -27,19 +27,21 @@ assert.deepEqual(moves(graph,'a','d',[]).get(ab),['b'])
 assert.equal(moves(graph,'a','d',[{from:'a',to:'b',record:ab}]).has(ab),false)
 assert.deepEqual(connectionRound(buildGraph([],people,false)),[])
 assert.deepEqual(connectionRound(buildGraph([ab],people,false)),[])
+const ring=buildGraph(['ab','bc','cd','de','ef','fg','ga'].map(s=>row(s,[...s])),people,false)
+assert.deepEqual(connectionRound(graph),[],'a tree has no pair with two viable branches at each end')
 for(let i=0;i<50;i++){
-  const path=connectionRound(graph,()=>i/50)
+  const path=connectionRound(ring,()=>i/50)
   const start=path[0].from, goal=path.at(-1).to
   assert.ok(path.length>=2 && path.length<=6)
-  assert.equal(explore(graph,start).distances.get(goal),path.length)
-  path.forEach(({to,record},j)=>assert.ok(moves(graph,start,goal,path.slice(0,j)).get(record).includes(to)))
+  assert.equal(explore(ring,start).distances.get(goal),path.length)
+  path.forEach(({to,record},j)=>assert.ok(moves(ring,start,goal,path.slice(0,j)).get(record).includes(to)))
 }
 
 const single = buildGraph([ab,records[2]],people,false)
-assert.equal(connectionRound(single).length,2)
+assert.equal(connectionRound(single).length,0)
 assert.deepEqual(connectionRound(single,()=>0,connectionRound(single)),[])
-const prior = connectionRound(graph,()=>0)
-const changed = connectionRound(graph,()=>0,prior)
+const prior = connectionRound(ring,()=>0)
+const changed = connectionRound(ring,()=>0,prior)
 assert.notDeepEqual([prior[0].from,prior.at(-1).to].sort(),[changed[0].from,changed.at(-1).to].sort())
 const bridge = row('bridge',['a','b','e'])
 const fork = buildGraph([...records,bridge,row('ec',['e','c'])],people,false)
@@ -76,7 +78,7 @@ function checkTurns(g,path,random) {
     for(const record of choices.records){
       const pair=sharesRecord(g,current,to,record)
       assert.equal(pair,g.appearances.get(current).includes(record) && g.appearances.get(to).includes(record))
-      if(!pair)continue
+      if(!pair||!legalMove(g,'a','d',path,to,record))continue
       accepted++
       checkTurns(g,[...path,{from:current,to,record}],random)
     }
@@ -99,15 +101,39 @@ for(const length of [3,5,6,8]){
  const chain=Array.from({length:length+1},(_,i)=>({id:String(i),name:'同学'+i}))
  const g=buildGraph(chain.slice(1).map((p,i)=>row(String(i),[String(i),p.id])),chain,false)
  assert.equal(explore(g,'0').distances.get(String(length)),length)
- assert.equal(connectionRound(g,()=>0).length,2)
+ assert.deepEqual(connectionRound(g,()=>0),[])
  assert.equal(remainingPath(g,'0',String(length),[]).length,length)
 }
 const sample=sampleArchive(false).tables.class_archive_records
 for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   const preview=buildGraph(rows,samplePeople,false)
-  for(let i=0;i<20;i++)assert.ok(connectionRound(preview,()=>i/20).length>=2)
+  const canPlay=[...preview.edges.keys()].some(a=>[...preview.edges.keys()].some(b=>
+    a!==b&&!preview.edges.get(a).has(b)&&exits(preview,a,b).size>=2&&exits(preview,b,a).size>=2))
+  for(let i=0;i<20;i++)assert.equal(connectionRound(preview,()=>i/20).length>=2,canPlay)
 }
 
+const clique=row('abc',['a','b','c'])
+const cd=row('cd',['c','d']),bc=row('bc',['b','c'])
+const trap=buildGraph([clique,cd,row('dead',['a','e'])],people,false)
+assert.equal(exits(trap,'a','d').size,1)
+assert.equal(legalMove(trap,'a','d',[],'b',clique),false)
+const escape=buildGraph([clique,cd,bc],people,false)
+const moved=[{from:'a',to:'b',record:{...clique}}]
+assert(legalMove(escape,'a','d',[],'b',clique))
+assert(!legalMove(escape,'a','d',moved,'c',clique))
+assert.deepEqual(connectionChoices(escape,'a','d',moved).records,[bc])
+assert.deepEqual(remainingPath(escape,'a','d',moved).map(s=>s.record),[bc,cd])
+assert.equal(exits(escape,'d','a').size,1)
+assert.equal(exits(escape,'a','d').size,2)
+assert.deepEqual(connectionChoices(escape,'a','d',remainingPath(escape,'a','d',[])),{people:[],records:[]})
+const walkLong=[]
+for(const id of 'gfedc'){
+  const current=walkLong.at(-1)?.to??'a'
+  const record=ring.edges.get(current).get(id)[0]
+  assert(legalMove(ring,'a','c',walkLong,id,record))
+  walkLong.push({from:current,to:id,record})
+}
+assert(walkLong.length>Math.max(...explore(ring,'a').distances.values()))
 const pool=archiveFacts([...events,...records], [...classmates,...people])
 assert(!pool.students.some(p=>p.id==='g'||p.id==='f'))
 assert.equal(guessRound(archiveFacts(records,people)),null)
