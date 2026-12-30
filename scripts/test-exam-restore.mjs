@@ -4,7 +4,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { compileBank } from './exam-bank.mjs'
-import { examFixture,priorBank,testGrades } from './test-exams.mjs'
+import { examFixture,priorBank,checkV5,testGrades } from './test-exams.mjs'
 
 const dir=await mkdtemp('/tmp/class-exam-pg-')
 const env={PATH:process.env.PATH,HOME:dir,LC_ALL:'C',PGHOST:dir,PGPORT:'58379',PGUSER:'exam_test',PGDATABASE:'postgres'}
@@ -50,7 +50,10 @@ try{
   const launch='20261230062234_exam_launch'
   const release=await sqlFile('supabase/migrations/'+launch+'.sql')
   const undoLaunch=await sqlFile('supabase/rollbacks/'+launch+'.down.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release)
+  const routes='20261230163500_exam_routes'
+  const v5=await sqlFile('supabase/migrations/'+routes+'.sql')
+  const undoV5=await sqlFile('supabase/rollbacks/'+routes+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -121,7 +124,12 @@ try{
   query('begin;'+release+`create or replace function class_archive_internal.exam_now() returns timestamptz language sql as $$select timestamptz '2026-12-30 12:00+00'$$;`+undoLaunch+'commit;')
   assert.equal(query(rpc),v3rpc)
   query('begin;'+release+'commit;')
+  const v4rpc=query(rpc)
+  query('begin;'+v5+undoV5+'commit;')
+  assert.equal(query(rpc),v4rpc)
+  query('begin;'+v5+'commit;')
   const certified=compileBank(JSON.parse(query('select manage_exam_bank(null)')))
+  await checkV5(async(item,value,v=5)=>JSON.parse(query('select class_archive_internal.exam_marks_v'+v+'('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
   await testGrades(async (item,value)=>JSON.parse(query('select class_archive_internal.exam_marks_v3('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
   assert.equal(query("select grader from class_archive_internal.exam_papers where id="+quote(id)),'2')
   query('set role service_role;select manage_exam_bank('+quote(JSON.stringify(certified))+'::jsonb)')
@@ -161,7 +169,7 @@ try{
   assert.match(race.find(r=>r.status==='rejected').reason.stderr,/Removed|Challenge state changed/)
   assert.equal(query("select count(*) from class_archive_internal.exam_attempts where paper_id="+quote(raceId),'after_exam'),race[1].status==='fulfilled'?'1':'0')
   const blank=challenge()
-  assert.equal(query('select grader from class_archive_internal.exam_papers where id='+quote(blank),'after_exam'),'4')
+  assert.equal(query('select grader from class_archive_internal.exam_papers where id='+quote(blank),'after_exam'),'5')
   const results=await Promise.all(Array.from({length:4},()=>{
     const child=asyncRun('psql',[...psql,'-d','after_exam'],{env})
     child.child.stdin.end(discardDraft(blank))

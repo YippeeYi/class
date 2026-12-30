@@ -34,7 +34,7 @@ export async function fixture(){
     request:(url,opts)=>{
       if(url==='/rest/v1/rpc/publish_exam_archive'){
         assert.deepEqual(JSON.parse(opts.body),{action:'status'})
-        return {current:'x',revision:'x',pending:false,diameter:5,six:12,counts:{links:12},distances:{2:7,3:5},seed:'private',items:['private']}
+        return {current:'x',revision:'x',pending:false,diameter:5,certified:12,counts:{links:12},distances:{2:7,3:5},seed:'private',items:['private']}
       }
       assert.equal(url,'/rest/v1/rpc/manage_class_annotations')
       const {action,options}=JSON.parse(opts.body)

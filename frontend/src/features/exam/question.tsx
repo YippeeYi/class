@@ -93,7 +93,9 @@ function AssignmentQuestion({
   const people = links ? q.people.filter((p) => p.id !== q.start && p.id !== q.end) : q.people
   const ids = Array.isArray(value)
     ? value
-    : Array<string>(links ? (q.steps ?? 3) * 2 - 1 : slots.length).fill('')
+    : Array<string>(links ? (q.steps ?? Math.min(3, q.maxSteps ?? 3)) * 2 - 1 : slots.length).fill(
+        '',
+      )
   const steps = (ids.length + 1) / 2
   const { root, mobile } = useBoard(steps)
   const desktop = !mobile && !!onChange
@@ -117,10 +119,10 @@ function AssignmentQuestion({
     if (item.person !== personAt(i)) return
     pick(undefined)
     if (item.from === i) return
-    // Names have one position. Only moves from record slots swap, since records may repeat.
+    // Earlier papers allow the same record in several positions.
     const from =
-      item.person && item.value
-        ? ids.findIndex((v, j) => personAt(j) && v === item.value)
+      (item.person || (links && q.distinctRecords)) && item.value
+        ? ids.findIndex((v, j) => personAt(j) === item.person && v === item.value)
         : item.from
     onChange?.(ids.map((v, j) => (j === i ? item.value : j === from ? (ids[i] ?? '') : v)))
   }
@@ -301,7 +303,7 @@ function AssignmentQuestion({
           {q.steps ? (
             <>共 {q.steps} 步。人物不可重复，所有连线有效得满分。</>
           ) : (
-            '最多 6 步，人物不可重复。最短路径得满分，每多一步扣 2 分，最低 2 分。无效路径不得分。'
+            `最多 ${q.maxSteps} 步，人物${q.distinctRecords ? '和记录' : ''}不可重复。最短路径得满分，每多一步扣 2 分，最低 2 分。无效路径不得分。`
           )}
         </p>
         {q.maxSteps && onChange && (

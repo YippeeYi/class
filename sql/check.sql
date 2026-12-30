@@ -706,6 +706,7 @@ select 'exams.private_and_server_graded' as check_item,
   case when (select count(*)=6 and bool_and(relrowsecurity) from pg_class
      where relnamespace='class_archive_internal'::regnamespace and relname in ('exam_bank','exam_papers','exam_attempts','exam_locks','exam_pool','exam_batches'))
     and position('action=''library''' in pg_get_functiondef('public.class_exam(text,uuid,jsonb)'::regprocedure))>0
+    and position('exam_marks_v5' in pg_get_functiondef('public.class_exam'::regproc))>0
     and position('exam_marks_v3' in pg_get_functiondef('public.class_exam'::regproc))>0
     and position('exam_active' in pg_get_functiondef('public.class_exam'::regproc))>0
     and has_function_privilege('service_role','public.publish_exam_archive(text,uuid,jsonb,text,jsonb)','execute')
@@ -723,6 +724,11 @@ select 'exams.private_and_server_graded' as check_item,
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v2(jsonb,jsonb)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_draw(uuid,jsonb,uuid)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_assignment(uuid,jsonb,uuid)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_marks_v5(jsonb,jsonb)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_hops(jsonb,jsonb)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_network_valid(uuid,jsonb)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_distances(jsonb,text)','execute')
+        or has_function_privilege(reader,'class_archive_internal.exam_routes_valid(jsonb)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v4(jsonb,jsonb)','execute')
         or has_table_privilege(reader,'class_archive_internal.exam_pool','select,insert,update,delete')
         or has_table_privilege(reader,'class_archive_internal.exam_batches','select,insert,update,delete')

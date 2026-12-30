@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { normalizeText } from '../frontend/src/lib/archive.ts'
 import { filterProfanity } from '../frontend/src/lib/profanity.ts'
 import { buildQuestions } from '../frontend/src/features/quiz/quiz-engine.ts'
-import { boundedRoutes,buildGraph,edgeRecords,endpointSearch,evidenceKey,shuffled } from '../frontend/src/features/games/graph.ts'
+import { branches,buildGraph,edgeRecords,endpointSearch,evidenceKey,shuffled } from '../frontend/src/features/games/graph.ts'
 import { archiveFacts } from '../frontend/src/features/games/guess.ts'
 import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
 import { parseQuizMarkup, previewText, connectionPreview, extractParticipantIds } from '../frontend/src/lib/markup.ts'
@@ -83,7 +83,8 @@ export function statistics(items){
 }
 
 const option = p=>({id:p.id,name:p.name})
-// Independent bounded BFS over only frozen choices, with record indices as answer values.
+// Project only real record/person incidences. A shortest path cannot need the
+// same record twice: the clique between its first and last users is shorter.
 export function shortestPath({question:q,members}) {
   const queue=[{id:q.start,path:[]}]
   const seen=new Set([q.start])
@@ -95,24 +96,24 @@ export function shortestPath({question:q,members}) {
         const route=[...path,String(index)]
         if(next===q.end)return route
         seen.add(next)
-        if(route.length<11)queue.push({id:next,path:[...route,next]})
+        queue.push({id:next,path:[...route,next]})
       }
     }
   }
   return null
 }
 
-// Match records to hops, trying alternate sources when the same visible excerpt
-// occurs on two edges. The six-step witness must use six distinct records.
-function evidence(graph,path,existing,random){
-  const rows=new Map(existing)
-  const selected=[],owner=new Map()
+// Augment a matching between hops and stable record IDs. An existing record
+// may serve other trails, never two hops of the same trail.
+export function assignEvidence(graph,path,random=Math.random,existing=new Map()){
+  if(new Set(path).size!==path.length)return null
   const edges=path.slice(1).map((to,i)=>edgeRecords(graph,path[i],to,random)
-    .filter(row=>!existing.has(evidenceKey(row))||existing.get(evidenceKey(row))===row)
+    .filter(r=>!existing.has(evidenceKey(r))||existing.get(evidenceKey(r))===r)
     .sort((a,b)=>Number(existing.has(evidenceKey(b)))-Number(existing.has(evidenceKey(a)))))
+  const selected=[],owner=new Map()
   function assign(i,visited){
     for(const row of edges[i]){
-      const key=evidenceKey(row)
+      const key=recordStableKey(row)
       if(visited.has(key))continue
       visited.add(key)
       if(owner.has(key)&&!assign(owner.get(key),visited))continue
@@ -122,86 +123,164 @@ function evidence(graph,path,existing,random){
     }
     return false
   }
-  if(!edges.every((_,i)=>assign(i,new Set())))return null
-  for(const row of selected)rows.set(evidenceKey(row),row)
-  return {rows,selected}
+  return edges.every((_,i)=>assign(i,new Set()))?selected:null
 }
 
-export function verifySix({question:q,members,six}){
-  if(!six||six.length!==11)return false
-  const people=[q.start,...six.filter((_,i)=>i%2),q.end]
-  const indices=six.filter((_,i)=>i%2===0)
-  return new Set(people).size===7&&new Set(indices).size===6&&
-    people.every(id=>q.people.some(p=>p.id===id))&&
-    indices.every((r,i)=>members[r]?.includes(people[i])&&members[r].includes(people[i+1]))
+export function verifyRoutes(item){
+  const {question:q,members,answer,paths,sources,distance}=item
+  if(!paths?.length||new Set(sources).size!==q.records.length||distance<2||distance>q.maxSteps||
+    new Set(sources).size!==members.length||sources.length!==members.length||
+    shortestPath(item)?.length!==2*distance-1||answer.length!==2*distance-1)return false
+  const first=new Set(),last=new Set(),records=new Set(),people=new Set()
+  for(const path of [answer,...paths]){
+    const ids=[q.start,...path.filter((_,i)=>i%2),q.end]
+    const indices=path.filter((_,i)=>!(i%2))
+    if(indices.length!==ids.length-1||new Set(ids).size!==ids.length||
+       new Set(indices).size!==indices.length||!ids.every(id=>q.people.some(p=>p.id===id))||
+       !indices.every((r,i)=>members[r]?.includes(ids[i])&&members[r].includes(ids[i+1])))return false
+    first.add(ids[1]);last.add(ids.at(-2))
+    ids.forEach(id=>people.add(id))
+    indices.forEach(i=>records.add(i))
+  }
+  return first.size>=2&&last.size>=2&&records.size===members.length&&people.size===q.people.length
 }
 
-function connections(graph,random){
-  const list=[],buckets=new Map(),search=new Map()
-  let diameter=0
+// Grow a real detour by subdividing edges. Re-match the entire trail on each
+// insertion, since an apparent triangle can be just one shared document.
+function extend(graph,seed,limit,random){
+  let route=seed
+  while(route.length-1<limit){
+    let found=false
+    for(const i of shuffled(route.slice(1).keys(),random)){
+      const adjacent=graph.edges.get(route[i])
+      for(const id of shuffled(adjacent.keys(),random)){
+        if(route.includes(id)||!graph.edges.get(id).has(route[i+1]))continue
+        const next=[...route.slice(0,i+1),id,...route.slice(i+1)]
+        if(!assignEvidence(graph,next,random))continue
+        route=next;found=true;break
+      }
+      if(found)break
+    }
+    if(!found)break
+  }
+  return route
+}
+
+function candidates(forward,reverse,random){
+  const collect=(map,flip)=>shuffled(map.values(),random).map(options=>{
+    const steps=shuffled(options,random).sort((a,b)=>a.length-b.length)[0]
+    const ids=[steps[0].from,...steps.map(s=>s.to)]
+    return flip?ids.reverse():ids
+  })
+  const routes=[...collect(forward,false),...collect(reverse,true)]
+  return [...new Map(routes.map(p=>[JSON.stringify(p),p])).values()]
+}
+
+function panel(graph,primary,others,diameter,random){
+  const start=primary[0],end=primary.at(-1),distance=primary.length-1
+  const rows=new Map(),people=new Set(),trails=[],selected=new Set()
+  const first=new Set(),last=new Set()
+  const add=(path,required=false)=>{
+    const key=JSON.stringify(path)
+    if(selected.has(key))return false
+    const fixed=assignEvidence(graph,path,random,rows)
+    if(!fixed||new Set(fixed.map(evidenceKey)).size!==fixed.length)return false
+    if(!required&&(new Set([...people,...path]).size>Math.max(11,distance+3)||
+       new Set([...rows.values(),...fixed]).size>Math.max(12,distance+4)))return false
+    for(const row of fixed)rows.set(evidenceKey(row),row)
+    for(const id of path)people.add(id)
+    first.add(path[1]);last.add(path.at(-2))
+    selected.add(key);trails.push({path,fixed})
+    return true
+  }
+  if(!add(primary,true))return null
+  for(const path of others){
+    if(first.size>1&&last.size>1)break
+    if((first.size<2&&!first.has(path[1]))||(last.size<2&&!last.has(path.at(-2))))add(path,true)
+  }
+  if(first.size<2||last.size<2)return null
+  // The display budget controls optional material only. D limits answers,
+  // never evidence. Keep room for an extra route when d equals D.
+  // Merge more short witnesses before adding a detour instead of generating
+  // many almost-identical panels for the same start or end.
+  for(const path of others){
+    if(distance===diameter||rows.size>=7)break
+    add(path)
+  }
+  const seed=trails[1].path
+  const limit=Math.max(distance+2,5+Math.floor(random()*4))
+  // A diameter-length shortest route can still support longer distractors.
+  // Try smaller insertions if the longest extension would overflow the board.
+  let extended=false
+  for(const route of [seed,primary]){
+    for(let length=limit;length>Math.max(distance,route.length-1);length--){
+      const long=extend(graph,route,length,random)
+      if(long.length===route.length)break
+      if(add(long)){extended=true;break}
+    }
+    if(extended)break
+  }
+  for(const path of others){
+    if(rows.size>=12)break
+    add(path)
+  }
+  const fixed=shuffled(rows.values(),random)
+  const question={type:'links',start,end,minSteps:2,maxSteps:diameter,distinctRecords:true,
+    people:shuffled(people,random).map(id=>option(graph.names.get(id))),
+    records:fixed.map((r,i)=>({number:i+1,date:r.date,...content(connectionPreview(r.content))}))}
+  const [answer,...paths]=trails.map(t=>t.fixed.flatMap((r,i)=>[String(fixed.indexOf(r)),t.path[i+1]]).slice(0,-1))
+  const item={question,group:[start,end].join('/'),sources:fixed.map(r=>r.archiveId),
+    members:fixed.map(row=>[...people].filter(id=>graph.appearances.get(id)?.includes(row))),
+    distance,answer,paths}
+  return verifyRoutes(item)?item:null
+}
+
+export function connections(graph,random=Math.random){
+  const list=[],pairs=[],lengths={},missed={start:0,end:0,both:0,unresolved:0}
+  let diameter=0,over=0,covered=0
   for(const start of graph.edges.keys()){
     const result=endpointSearch(graph,start)
-    search.set(start,result.distances)
     for(const n of result.distances.values())diameter=Math.max(diameter,n)
-    for(const [end,d] of result.goals){
-      if(start>=end)continue
-      if(!buckets.has(d))buckets.set(d,[])
-      buckets.get(d).push({start,end,d})
-    }
+    for(const [end,d] of result.goals)if(start<end)pairs.push({start,end,d})
   }
-  const pairs=shuffled([...buckets.values()].flat(),random)
-  const missed={noSix:0,noDistinctEvidence:0,ambiguousUnion:0}
   for(const {start,end,d} of pairs){
-    const used=new Set()
-    let found=false,witnessed=false
-    const back=search.get(end)
-    // The depth bound is the game rule. Lazily search every endpoint until
-    // no six-step witness with an independent set of intermediates remains.
-    for(const long of boundedRoutes(graph,start,end,6,back,random,used)){
-      if(long.some(id=>used.has(id)))continue
-      found=true
-      const witness=evidence(graph,long,new Map(),random)
-      if(!witness)continue
-      witnessed=true
-      let rows=witness.rows
-      const ids=new Set(long)
-      const selected=new Set([JSON.stringify(long)])
-      const add=path=>{
-        if(selected.has(JSON.stringify(path))||new Set([...ids,...path]).size>11)return false
-        const next=evidence(graph,path,rows,random)
-        if(!next||next.rows.size>12)return false
-        selected.add(JSON.stringify(path))
-        rows=next.rows
-        for(const id of path)ids.add(id)
-        return true
-      }
-      function include(length){
-        for(const path of boundedRoutes(graph,start,end,length,back,random)){
-          if(add(path))return true
-        }
-        return false
-      }
-      if(d<6&&!include(d))continue
-      // Prefer an alternative shortest path before filling with detours.
-      if(d>=4&&d<6)include(d)
-      for(let k=d+1;k<6 && rows.size<10;k++)include(k)
-      if((d<4&&rows.size<10)||d===6)include(d)
-      const fixed=shuffled(rows.values(),random)
-      const question={type:'links',start,end,minSteps:2,maxSteps:6,
-        people:shuffled(ids,random).map(id=>option(graph.names.get(id))),
-        records:fixed.map((r,i)=>({number:i+1,date:r.date,...content(connectionPreview(r.content))}))}
-      const item={question,group:[start,end].join('/'),sources:fixed.map(r=>r.archiveId),
-        members:fixed.map(row=>[...ids].filter(id=>graph.appearances.get(id)?.includes(row))),
-        six:witness.selected.flatMap((r,i)=>[String(fixed.indexOf(r)),long[i+1]]).slice(0,-1)}
-      const answer=shortestPath(item)
-      if(!answer||answer.length!==2*d-1||!verifySix(item))continue
-      list.push({...item,answer})
-      for(const id of long.slice(1,-1))used.add(id)
+    const left=branches(graph,start,end),right=branches(graph,end,start)
+    if(left.size<2||right.size<2){
+      missed[left.size<2?(right.size<2?'both':'start'):'end']++
+      continue
     }
-    if(!used.size)missed[!found?'noSix':!witnessed?'noDistinctEvidence':'ambiguousUnion']++
+    const paths=candidates(left,right,random)
+    const primary=paths.find(p=>p.length===d+1)
+    if(!primary){missed.unresolved++;continue}
+    const pending=new Set(paths.filter(p=>p!==primary))
+    const seen=new Set()
+    // Each new panel prioritises a branch not yet represented. Overlap is
+    // allowed, but order alone never qualifies as a distinct panel.
+    while(pending.size){
+      const next=pending.values().next().value
+      pending.delete(next)
+      const gain=p=>Number(p[1]!==primary[1])+Number(p.at(-2)!==primary.at(-2))
+      const others=[next,...paths.filter(p=>p!==next&&p!==primary).sort((a,b)=>
+        Number(pending.has(b))-Number(pending.has(a))||gain(b)-gain(a))]
+      const item=panel(graph,primary,others,diameter,random)
+      if(!item)continue
+      const ids=item.question.people.map(p=>p.id).sort()
+      const key=JSON.stringify([ids,[...item.sources].sort()])
+      if(seen.has(key))continue
+      seen.add(key)
+      for(const p of pending)if(p.every(id=>ids.includes(id))&&p.slice(1).every((to,i)=>
+        item.members.some(g=>g.includes(to)&&g.includes(p[i]))))pending.delete(p)
+      for(const path of item.paths){
+        const n=(path.length+1)/2
+        lengths[n]=(lengths[n]??0)+1
+        if(n>diameter)over++
+      }
+      list.push(item)
+    }
+    if(seen.size)covered++
+    else missed.unresolved++
   }
-  if(list.length<6)throw Error('Insufficient distinct six-step connections')
-  return {list,diameter,eligible:pairs.length,missed}
+  return {list,diameter,eligible:pairs.length,covered,missed,lengths,over}
 }
 
 // Enumerate injections, not just three independent best matches.
@@ -308,8 +387,13 @@ export function compileBank(input,random,passes){
   const facts=archiveFacts(rows,input.people)
   const seen=new Set()
   const pairs=pairings(facts,random,report,seen)
-  const {list,diameter,eligible,missed}=connections(graph,random)
-  report.endpoints={eligible,missed}
+  // Route search must not perturb the random stream for unrelated sections.
+  const checkpoint=state
+  const {list,diameter,...endpoints}=connections(graph,random)
+  state=checkpoint
+  report.endpoints=endpoints
+  const incidence={}
+  for(const [id,records] of graph.appearances)for(const row of records)(incidence[row.archiveId]??=[]).push(id)
   const common=ordinary(rows,people,random,report)
   // Increasing the effort replays the exact same prefix before resuming
   // unresolved triples. Extra passes never displace an accepted panel.
@@ -325,7 +409,7 @@ export function compileBank(input,random,passes){
     if(new Set(items.filter(i=>i.question.type===section.type).map(i=>i.group)).size<section.count)
       throw Error('Insufficient distinct sources for '+section.type)
   }
-  return {version:randomUUID(),revision:input.revision,grader:4,diameter,seed,rules:blueprint,items,report:{...report,stats:statistics(items)}}
+  return {version:randomUUID(),revision:input.revision,grader:5,certification:1,diameter,incidence,seed,rules:blueprint,items,report:{...report,stats:statistics(items)}}
 }
 
 function adminRpc(request,fn,body){
@@ -335,7 +419,7 @@ function adminRpc(request,fn,body){
 // Batches bound transport size only. Activation checks the complete sequence,
 // source revision, coverage and global allocation before flipping the version.
 export async function stageBank(request,bank){
-  const {items,report,...header}=bank
+  const {items,report,incidence,...header}=bank
   let batches=0,chunk=[],bytes=0
   const flush=async()=>{
     const part={...header,batch:batches,items:chunk}
@@ -348,7 +432,7 @@ export async function stageBank(request,bank){
     chunk.push(item);bytes+=size
   }
   if(chunk.length)await flush()
-  return {...header,batches,total:items.length}
+  return {...header,incidence,batches,total:items.length}
 }
 
 // Rehearse against the database's exact post-patch projection before uploading media.
@@ -372,8 +456,8 @@ export async function bankStatus(request,retry=false){
     status=await read()
   }
   if(!status)return {pending:true}
-  const {version,current,revision,generated,diameter,six,counts,distances,pending}=status
-  return {version,current,revision,generated,diameter,six,counts,distances,pending:pending||revision!==current}
+  const {version,current,revision,generated,diameter,certified,counts,distances,pending}=status
+  return {version,current,revision,generated,diameter,certified,counts,distances,pending:pending||revision!==current}
 }
 
 // Exact, exponential diagnostic. Prune disconnected residual branches. Never run during publication.

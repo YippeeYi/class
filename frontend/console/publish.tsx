@@ -28,7 +28,7 @@ type Bank = {
   current?: string
   generated?: string
   diameter?: number
-  six?: number
+  certified?: number
   counts?: Record<string, number>
   distances?: Record<string, number>
   pending: boolean
@@ -124,7 +124,7 @@ export function Publish({ catalog, confirm, run }: Work) {
               )}
               {bank.counts?.links && (
                 <span>
-                  六步可解率 {(100 * (bank.six ?? 0)) / bank.counts.links}% · 最长最短路{' '}
+                  双端分支认证率 {(100 * (bank.certified ?? 0)) / bank.counts.links}% · 最长最短路{' '}
                   {bank.diameter} 步
                 </span>
               )}

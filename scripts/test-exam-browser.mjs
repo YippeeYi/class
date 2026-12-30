@@ -106,7 +106,7 @@ try{
       await check(end,'第 1 则')
       await records.first().dragTo(record)
       await check(record,'第 1 则')
-      await check(end,'第 1 则')
+      await check(end,'第 2 则')
       await press('清空第 2 步共同记录')
       await check(end,'共同记录')
       await names.first().dragTo(next)
@@ -140,11 +140,12 @@ try{
       d.firstStep=await d.choose('第 1 步到达人物',0)
     }
     const filled=JSON.parse(await draft()).answers[12]
-    for(let n=3;n<6;n++)await press('增加一步')
+    d.limit=Number((await page.getByText(/最多 [0-9]+ 步，人物和记录/).innerText()).match(/最多 (\d+)/)[1])
+    for(let n=3;n<d.limit;n++)await press('增加一步')
     assert(await d.button('增加一步').isDisabled())
-    assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(6).fill('')])
+    assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(2*(d.limit-3)).fill('')])
     await press('减少一步')
-    assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(4).fill('')])
+    assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(2*(d.limit-4)).fill('')])
     await capture('links')
     await jump(15)
     if(d===desktop){
@@ -195,7 +196,7 @@ try{
     const draft=JSON.parse(saved[0][1])
     assert.deepEqual(Object.keys(draft).sort(),['answers','index','kind','updatedAt'])
     assert.equal(draft.index,14)
-    assert.equal(draft.answers[12].length,9)
+    assert.equal(draft.answers[12].length,2*d.limit-3)
     assert.equal(draft.answers[12][0],'0')
     assert(draft.answers[12][1])
     if(d===mobile){
@@ -214,7 +215,7 @@ try{
     await jump(11)
     assert.equal(await page.getByLabel('填写答案').inputValue(),('填空  练习\n').repeat(32))
     await jump(13)
-    await page.getByText('5 步',{exact:true}).waitFor()
+    await page.getByText((d.limit-1)+' 步',{exact:true}).waitFor()
     assert.equal(await page.getByLabel('第 1 步到达人物',{exact:true}).innerText(),d.firstStep)
     assert.equal(await page.getByLabel('第 1 步共同记录',{exact:true}).innerText(),'第 1 则')
     await jump(1)
@@ -536,6 +537,26 @@ try{
   const variable={...routeQuestions[0],steps:undefined,maxSteps:6,minSteps:2,
     records:routeQuestions[0].records.map((r,i)=>({...r,body:'合成共同记录',preview:i?undefined:
       connectionPreview('[[person:secretID|[[red:甲]]]][[anno:secretNote|字]][[latex:x^2]][[hide:secretText]][[illu:secret.png]][[video:secret.mp4]]')}))}
+  for(const limit of [2,5,8]){
+    const dynamic={...variable,maxSteps:limit,distinctRecords:true}
+    const dev=await device('DEMO',limit===5?375:1024,home+'?paper='+routeId,r=>r.fulfill({json:{id:routeId,date:null,submitted:false,questions:[dynamic]}}))
+    const p=dev.page
+    await p.getByText('最多 '+limit+' 步',{exact:false}).waitFor()
+    for(let n=3;n<limit;n++)await dev.press('增加一步')
+    assert(await dev.button('增加一步').isDisabled())
+    if(limit===5){
+      for(const step of [1,2]){
+        await dev.click(p.getByLabel('第 '+step+' 步共同记录',{exact:true}))
+        await dev.click(p.getByRole('option',{name:'第 1 则',exact:true}))
+      }
+      await dev.navigate()
+      await p.getByText('5 步',{exact:true}).waitFor()
+      assert.equal(await p.getByLabel('第 1 步共同记录',{exact:true}).innerText(),'共同记录')
+      assert.equal(await p.getByLabel('第 2 步共同记录',{exact:true}).innerText(),'第 1 则')
+    }
+    await dev.capture('dynamic'+limit+'-')
+    await p.close()
+  }
   const pairQ={number:2,type:'pair',points:10,people:routePeople.slice(0,6),clues:[['线索一'],['线索二'],['线索三']]}
   let live=false
   let resumeClock
@@ -602,6 +623,13 @@ try{
   await drops.first().getByText('第 1 则',{exact:true}).waitFor()
   const hasRoom=async()=>assert(await screen.locator('.quiz-question-content [data-slot=scroll-area-viewport]').evaluate(n=>n.scrollHeight<=n.clientHeight+1))
   await hasRoom()
+  // V4 still accepts the same document in independent slots.
+  await dragTouch(firstRecord,drops.nth(2))
+  await drops.nth(2).getByText('第 1 则',{exact:true}).waitFor()
+  await drops.first().getByText('第 1 则',{exact:true}).waitFor()
+  await pad.navigate()
+  await screen.getByText('6 步',{exact:true}).waitFor()
+  await drops.nth(2).getByText('第 1 则',{exact:true}).waitFor()
   await pad.capture('six')
   await screen.setViewportSize({width:1024,height:650})
   await screen.locator('[data-slot=select-trigger]').first().waitFor()

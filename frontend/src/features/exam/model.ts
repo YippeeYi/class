@@ -21,13 +21,14 @@ type Ordinary = {
 }
 type Links = {
   type: 'links'
+  distinctRecords?: boolean
   start: string
   end: string
   people: PersonOption[]
   records: { number: number; date: string; body: string; preview?: QuizMarkupNode[] }[]
 } & (
   | { steps: number; maxSteps?: never; minSteps?: never }
-  | { maxSteps: 6; minSteps?: 2; steps?: never }
+  | { maxSteps: number; minSteps?: 2; steps?: never }
 )
 export const slots = ['A', 'B', 'C']
 type Pair = { type: 'pair'; clues: string[][]; people: PersonOption[] }
@@ -60,14 +61,21 @@ export function validPath(q: Links, a: unknown): a is string[] {
   if (
     !Array.isArray(a) ||
     a.length % 2 !== 1 ||
-    (q.steps ? a.length !== 2 * q.steps - 1 : a.length > 11 || (q.minSteps === 2 && a.length < 3))
+    (q.steps
+      ? a.length !== 2 * q.steps - 1
+      : a.length > 2 * (q.maxSteps ?? 0) - 1 || (q.minSteps === 2 && a.length < 3))
   )
     return false
+  const records = new Set<string>()
   const used = new Set([q.start, q.end])
   return a.every((v, i) => {
     if (typeof v !== 'string') return false
     if (!v) return true
-    if (i % 2 === 0) return q.records.some((_, j) => String(j) === v)
+    if (i % 2 === 0) {
+      if (q.distinctRecords && records.has(v)) return false
+      records.add(v)
+      return q.records.some((_, j) => String(j) === v)
+    }
     if (used.has(v) || !q.people.some((p) => p.id === v)) return false
     used.add(v)
     return true

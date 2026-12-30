@@ -100,7 +100,7 @@ try {
       await wait('已发布 · 0')
       await tab('审计发布')
       await tap('刷新题库状态')
-      await page.getByText(/六步可解率 100%.*最长最短路 5 步/).waitFor()
+      await page.getByText(/双端分支认证率 100%.*最长最短路 5 步/).waitFor()
       assert.equal(await btn('重试更新').count(),0)
       await shot('bank')
       await tap('本地内容审计')
