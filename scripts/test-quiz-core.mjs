@@ -24,7 +24,7 @@ assert.match(engine, /markupBody: record\.content\.trim\(\)/, 'quiz sources must
 assert.match(engine, /originalMarkup/, 'randomized judge questions must preserve safe layout markup')
 assert.match(engine, /new Map\(questions\.map/, 'duplicate baseline sources must be collapsed')
 assert.doesNotMatch(engine, /blankAnswer/, 'question state must not duplicate the selected display label')
-assert.match(quiz, /normalizeText\(stripMarkup\(value\)\)/, 'answer normalization is missing')
+assert.match(quiz, /normalizeText\(value\) === normalizeText\(current.answer\)/, 'answer normalization is missing')
 assert.match(quiz, /buffer !== 'lamian'/, 'admin-only hidden quiz sequence was not preserved')
 assert.match(quiz, /!adminResource\.data/, 'hidden quiz data must be admin-gated')
 assert.match(quiz, /loadQuizQuestions\(true\)/, 'secret questions must load only after unlock')
@@ -272,6 +272,31 @@ try {
   } finally {
     Math.random = originalRandom
   }
+  const personTargets=identityQuestions.filter(q=>q.type==='fill'&&q.content==='person')
+  assert.equal(new Set(personTargets.map(q=>q.id)).size,3)
+  assert.equal(identityQuestions.filter(q=>q.content==='quote'&&q.type==='fill').length,2)
+  assert(personTargets.every(q=>q.prompt==='原记录中被挖空的文字是什么？'))
+  const {parseQuizMarkup,previewText}=await vite.ssrLoadModule('/src/lib/markup.ts')
+  const blank=previewText(parseQuizMarkup(personTargets[0].markupBody,personTargets[0].blankReference))
+  assert.match(blank,/____和普通文字乙；____小乙乙/)
+  const long='Ab C，'.repeat(140)
+  const expanded=buildQuestions([school('wide','2021-10-10',{content:'[[red:[[person:p1|'+long+']]]]与[[person:p1|小乙]] [[hide:[[person:private|不可见]]]]'})],
+     ['小乙','同学','同学','小甲','小丙','小丁'].map((name,i)=>({name,id:'p'+(i+1)})),[])
+  assert(expanded.some(q=>q.type==='fill'&&q.answer===long))
+  assert(!expanded.some(q=>q.answer==='不可见'||q.choices.includes('不可见')))
+  for(const q of expanded.filter(q=>q.type==='choice'))assert.equal(new Set(q.choices.map(x=>x.trim().toLowerCase())).size,4)
+  const template=expanded.find(q=>q.type==='judge'&&q.content==='person')
+  const changed=pickQuestion([template],()=>0)
+  assert.equal(changed.answer,'错误')
+  assert.notEqual(previewText(parseQuizMarkup(changed.markupBody,changed.blankReference)),previewText(parseQuizMarkup(changed.markupBody)))
+  const conflict=buildQuestions([
+    school('real1','2021-10-10',{author:'ab',content:'[[person:x|甲]]走进教室。'}),
+    school('real2','2021-10-11',{author:'cd',content:'[[person:y|乙]]走进教室。'}),
+    school('real3','2021-10-12',{author:'ef',content:'[[person:x|甲]]走进教室。'}),
+  ],[{id:'x',name:'甲'},{id:'y',name:'乙'}],[])
+  const proposed=conflict.find(q=>q.content==='person'&&q.type==='judge')
+  assert.equal(pickQuestion([proposed],()=>0).answer,'正确')
+  assert(!conflict.find(q=>q.content==='author'&&q.type==='judge').judgeTemplate.alternatives.includes('ef'))
   const identityPersonFill = identityQuestions.find(
     (question) => question.content === 'person' && question.type === 'fill',
   )

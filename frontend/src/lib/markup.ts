@@ -430,6 +430,7 @@ const hidden: QuizMarkupNode = { type: 'placeholder', value: '〔隐藏〕' }
  * so they cannot leak through links, attributes, portals, copied hidden nodes or accessibility text.
  */
 export type QuizMarkupRedaction = {
+  replacement?: string
   kind: 'person' | 'quote'
   id: string
   label: string
@@ -460,7 +461,9 @@ function quizSafeNodes(
         node.id === redaction.id &&
         visibleLabel === redaction.normalizedLabel
       )
-        return [{ type: 'blank', answer: redaction.label }]
+        return redaction.replacement
+          ? [{ type: 'text', value: redaction.replacement }]
+          : [{ type: 'blank', answer: redaction.label }]
       return quizSafeNodes(node.children, redaction)
     }
     if (node.type === 'annotation') return quizSafeNodes(node.children, redaction)

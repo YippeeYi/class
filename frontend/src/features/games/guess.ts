@@ -125,9 +125,12 @@ export function plan(
   facts: Fact[],
   left = questionLimit,
   used: Category[] = [],
+  failed = new Set<string>(),
 ): Fact[] | null {
   if (people.length <= 1) return []
   if (people.length > 2 ** left) return null
+  const key = JSON.stringify([left, used, people.map((p) => p.id)])
+  if (failed.has(key)) return null
   const splits = facts
     .map((f) => {
       const yes = people.filter((p) => f.evidence.has(p))
@@ -138,11 +141,12 @@ export function plan(
     .filter(({ f }) => used.length >= 3 || !used.includes(f.category))
     .sort((a, b) => a.size - b.size)
   for (const { f, yes, no } of splits) {
-    const a = plan(yes, facts, left - 1, [...used, f.category])
+    const a = plan(yes, facts, left - 1, [...used, f.category], failed)
     if (!a) continue
-    const b = plan(no, facts, left - 1, [...used, f.category])
+    const b = plan(no, facts, left - 1, [...used, f.category], failed)
     if (b) return [f, ...a, ...b]
   }
+  failed.add(key)
   return null
 }
 
@@ -192,20 +196,51 @@ export function balancedFacts(people: Person[], facts: Fact[], random: () => num
   return menu
 }
 
+// Reuse validated menus on sparse archives. Cache only within the live fact pool.
+const known = new WeakMap<Fact[], { people: Person[]; menu: Fact[] }>()
+
+const pending = new WeakMap<Fact[], Generator<Person[]>[]>()
+
+export function moreCandidates(pool: Pool) {
+  return Boolean(pending.get(pool.facts)?.length)
+}
+
+function* combinations(pool: Person[], size: number) {
+  const indices = Array.from({ length: size }, (_, i) => i)
+  while (size <= pool.length) {
+    yield indices.map((i) => pool[i] as Person)
+    let i = size - 1
+    while (i >= 0 && indices[i] === pool.length - size + i) i--
+    if (i < 0) return
+    for (let next = (indices[i] ?? 0) + 1; i < size; i++, next++) indices[i] = next
+  }
+}
+
 export function guessRound({ students, facts }: Pool, previous?: Person, random = Math.random) {
-  // People who differ only by a writer or peer would exhaust the contact quota.
-  // Draw across non-contact signatures first, leaving ties for smaller archives.
   const signature = (p: Person, fields: Fact[]) =>
     fields.map((f) => Number(f.evidence.has(p))).join('')
   const pool = shuffled(students, random)
   const distinct = [...new Map(pool.map((p) => [signature(p, facts), p])).values()]
   const core = facts.filter((f) => f.category !== 'contact')
   const profiles = new Map(distinct.map((p) => [p, signature(p, core)]))
-  for (let i = 0; i < 24 && distinct.length >= 8; i++) {
-    const draw = shuffled(distinct, random)
-    const varied = [...new Map(draw.map((p) => [profiles.get(p), p])).values()]
-    const size = i < 12 ? 8 : Math.min(distinct.length, 9 + (i % 2))
-    const people = [...new Set([...varied, ...draw])].slice(0, size)
+  const choose = (people: Person[], options: Fact[]) => {
+    const menu = shuffled(options, random)
+    const target = shuffled(people, random).find((p) => p !== previous)
+    return target ? { people, menu, target } : null
+  }
+  if (distinct.length < 8 || new Set(facts.map((f) => f.category)).size < 4) return null
+  const varied = [...new Map(distinct.map((p) => [profiles.get(p), p])).values()]
+  const order = [...new Set([...varied, ...distinct])]
+  const visited = new Set<string>()
+  // Sweep every starting candidate before exploring replacements. Charge the
+  // search by evidence cells so large pools do not block the question page.
+  let work = 0
+  const budget = order.length * facts.length * 10 * 3 + 120000
+  const tryGroup = (people: Person[]) => {
+    const key = JSON.stringify(people.map((p) => p.id).sort())
+    if (visited.has(key)) return null
+    visited.add(key)
+    work += people.length * facts.length
     const options = balancedFacts(people, facts, random)
     if (
       options.length < questionLimit + 1 ||
@@ -213,10 +248,32 @@ export function guessRound({ students, facts }: Pool, previous?: Person, random 
       options.filter((f) => f.category === 'contact').length * 3 > options.length ||
       !plan(people, options)
     )
-      continue
-    const menu = shuffled(options, random)
-    const target = shuffled(people, random).find((p) => p !== previous)
-    if (target) return { people, menu, target }
+      return null
+    known.set(facts, { people, menu: options })
+    return choose(people, options)
   }
-  return null
+  const searches = pending.get(facts) ?? []
+  const continuing = searches.length > 0
+  for (let size = 8; size <= Math.min(10, order.length); size++) {
+    for (let i = 0; i < order.length; i++) {
+      const round = tryGroup([...order.slice(i), ...order.slice(0, i)].slice(0, size))
+      if (round) return round
+    }
+    if (!continuing) searches.push(combinations(order, size))
+  }
+  pending.set(facts, searches)
+  while (searches.length && work < budget) {
+    for (const search of [...searches]) {
+      const next = search.next()
+      if (next.done) searches.splice(searches.indexOf(search), 1)
+      else {
+        const round = tryGroup(next.value)
+        if (round) return round
+      }
+    }
+  }
+  const cached = known.get(facts)
+  return cached?.people.every((p) => students.includes(p))
+    ? choose(cached.people, cached.menu)
+    : null
 }

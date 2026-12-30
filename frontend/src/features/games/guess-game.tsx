@@ -15,7 +15,14 @@ import {
 } from '@/features/quiz/workspace'
 import { recordStableKey } from '@/lib/record-identity'
 import type { Person } from '@/types/domain'
-import { type Fact, guessLimit, guessRound, type Pool, questionLimit } from './guess'
+import {
+  type Fact,
+  guessLimit,
+  guessRound,
+  moreCandidates,
+  type Pool,
+  questionLimit,
+} from './guess'
 import { CompactFeedback, Evidence, Feedback, PersonLink, steadyAction } from './shared'
 
 export function GuessGame({ pool }: { pool: Pool }) {
@@ -53,7 +60,19 @@ export function GuessGame({ pool }: { pool: Pool }) {
   if (!round)
     return (
       <QuestionPage title="猜人">
-        <EmptyState title="暂时无法出题" description="普通档案中可区分的同学或线索不足。" />
+        {moreCandidates(pool) ? (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setRound(guessRound(pool))
+              reset((v) => v + 1)
+            }}
+          >
+            继续寻找可解题目
+          </Button>
+        ) : (
+          <EmptyState title="暂时无法出题" description="普通档案中可区分的同学或线索不足。" />
+        )}
       </QuestionPage>
     )
   const { people, menu, target } = round

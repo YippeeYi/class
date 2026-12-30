@@ -1,6 +1,13 @@
 import type { Person, QuizQuestion, Quote, RecordItem } from '@/types/domain'
-import { unique } from '../../lib/archive.ts'
-import { extractMarkupReferences, stripMarkup } from '../../lib/markup.ts'
+import { normalizeText, unique } from '../../lib/archive.ts'
+import {
+  extractMarkupReferences,
+  parseQuizMarkup,
+  previewText,
+  type QuizMarkupRedaction,
+  stripMarkup,
+} from '../../lib/markup.ts'
+import { filterProfanity } from '../../lib/profanity.ts'
 import { recordDisplayTitle, recordStableKey } from '../../lib/record-identity.ts'
 
 export type QuizCorrection = {
@@ -10,7 +17,6 @@ export type QuizCorrection = {
 }
 
 type TokenMarker = { id: string; label: string }
-type ReplacementPerson = { id: string; labels: string[] }
 
 type JudgeTemplate =
   | {
@@ -21,11 +27,11 @@ type JudgeTemplate =
   | {
       kind: 'token'
       content: 'person' | 'quote'
+      truths: Set<string>
       originalBody: string
       originalMarkup: string
-      markers: TokenMarker[]
-      replacementPeople: ReplacementPerson[]
-      replacementPool: string[]
+      marker: TokenMarker
+      alternatives: string[]
     }
 
 export type PlayQuestion = {
@@ -41,7 +47,7 @@ export type PlayQuestion = {
   choices: string[]
   explanation?: string
   image?: string
-  blankReference?: { kind: 'person' | 'quote'; id: string; label: string }
+  blankReference?: QuizMarkupRedaction
   corrections?: QuizCorrection[]
   sideLabel?: string
   sideText?: string
@@ -79,7 +85,7 @@ function normalizedUnique(items: string[]) {
   const output: string[] = []
   for (const item of items) {
     const value = String(item || '').trim()
-    const key = stripMarkup(value).replace(/\s+/g, ' ').trim().toLocaleLowerCase('zh-CN')
+    const key = normalizeText(filterProfanity(value))
     if (!value || !key || seen.has(key)) continue
     seen.add(key)
     output.push(value)
@@ -88,26 +94,32 @@ function normalizedUnique(items: string[]) {
 }
 
 function choicePool(answer: string, pool: string[], random = Math.random) {
-  const distractors = shuffle(
-    normalizedUnique(pool.filter((item) => item && item !== answer)),
-    random,
-  ).slice(0, 3)
-  return distractors.length === 3 ? shuffle(normalizedUnique([answer, ...distractors]), random) : []
+  const options = [answer]
+  const seen = new Set([normalizeText(filterProfanity(answer))])
+  for (const label of shuffle(pool, random)) {
+    const key = normalizeText(filterProfanity(label))
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    options.push(label)
+    if (options.length === 4) return shuffle(options, random)
+  }
+  return []
 }
 
-function dayNumber(date: string) {
-  const time = new Date(`${date}T00:00:00`).getTime()
-  return Number.isFinite(time) ? Math.floor(time / 86_400_000) : 0
-}
-
+// Mix one distractor from each distance band. Every valid date remains eligible.
 function dateChoicePool(answer: string, dates: string[], random = Math.random) {
-  const distantDates = dates
+  const origin = Date.parse(answer)
+  const sorted = dates
     .filter((date) => date !== answer)
-    .map((date) => ({ date, distance: Math.abs(dayNumber(date) - dayNumber(answer)) }))
-    .sort((a, b) => b.distance - a.distance)
-    .slice(0, 8)
-    .map((item) => item.date)
-  return choicePool(answer, distantDates, random)
+    .map((date) => ({ date, d: Math.abs(Date.parse(date) - origin) }))
+    .sort((a, b) => a.d - b.d)
+    .map((x) => x.date)
+  const selected = [0, 1, 2].map(
+    (i) =>
+      pickRandom(sorted.slice((i * sorted.length) / 3, ((i + 1) * sorted.length) / 3), random) ??
+      '',
+  )
+  return shuffle([answer, ...selected], random)
 }
 
 function addLabel(map: Map<string, string[]>, id: string, label: string) {
@@ -121,8 +133,7 @@ function addLabel(map: Map<string, string[]>, id: string, label: string) {
 function buildPersonLabels(records: RecordItem[], people: Person[]) {
   const labels = new Map<string, string[]>()
   for (const person of people) {
-    addLabel(labels, person.id, person.id)
-    addLabel(labels, person.id, stripMarkup(person.name || person.id))
+    addLabel(labels, person.id, stripMarkup(person.name))
     addLabel(labels, person.id, stripMarkup(person.alias || ''))
     for (const alias of person.aliases || []) addLabel(labels, person.id, stripMarkup(alias))
   }
@@ -132,36 +143,6 @@ function buildPersonLabels(records: RecordItem[], people: Person[]) {
     }
   }
   return labels
-}
-
-function personChoicePool(
-  answer: TokenMarker,
-  labels: Map<string, string[]>,
-  random = Math.random,
-) {
-  const answerAliases = shuffle(
-    (labels.get(answer.id) || []).filter((label) => label !== answer.label),
-    random,
-  )
-  const otherPeople = shuffle(
-    [...labels.entries()]
-      .filter(([id, values]) => id !== answer.id && values.length)
-      .map(([id, values]) => ({ id, labels: shuffle(values, random) })),
-    random,
-  )
-  const candidates: string[][] = []
-  if (answerAliases.length >= 3) candidates.push([answer.label, ...answerAliases.slice(0, 3)])
-  const twoLabelPerson = otherPeople.find((person) => person.labels.length >= 2)
-  if (answerAliases.length && twoLabelPerson)
-    candidates.push([answer.label, answerAliases[0] || '', ...twoLabelPerson.labels.slice(0, 2)])
-  if (otherPeople.length >= 3)
-    candidates.push([
-      answer.label,
-      ...otherPeople.slice(0, 3).map((person) => person.labels[0] || ''),
-    ])
-  const usable = candidates.filter((items) => normalizedUnique(items).length === 4)
-  const selected = pickRandom(usable, random)
-  return selected ? shuffle(normalizedUnique(selected), random) : []
 }
 
 function questionId(
@@ -192,167 +173,33 @@ function baseQuestion(
   }
 }
 
-function markerFor(
-  record: RecordItem,
-  content: 'person' | 'quote',
-  random = Math.random,
-): TokenMarker | undefined {
-  const references = extractMarkupReferences(record.content)
-  const markers = content === 'person' ? references.personMarkers : references.quoteMarkers
-  return pickRandom(
-    markers
-      .map((marker) => ({ id: marker.id, label: stripMarkup(marker.label).trim() }))
-      .filter((marker) => marker.id && marker.label),
-    random,
-  )
-}
-
-function replaceRandomOccurrence(
-  source: string,
-  target: string,
-  replacement: string,
-  random = Math.random,
-) {
-  if (!target || !source.includes(target)) return null
-  const indexes: number[] = []
-  for (let start = 0; start <= source.length - target.length; ) {
-    const index = source.indexOf(target, start)
-    if (index < 0) break
-    indexes.push(index)
-    start = index + target.length
-  }
-  const index = pickRandom(indexes, random)
-  if (index === undefined) return null
-  return {
-    text: `${source.slice(0, index)}${replacement}${source.slice(index + target.length)}`,
-    correction: { index, wrongText: replacement, correctText: target },
-    change: { index, oldLength: target.length, newLength: replacement.length },
-    occurrence: indexes.indexOf(index),
-  }
-}
-
-function replaceOccurrence(
-  source: string,
-  target: string,
-  replacement: string,
-  occurrence: number,
-) {
-  let seen = 0
-  return source.replaceAll(target, (value) => {
-    if (seen !== occurrence) {
-      seen += 1
-      return value
-    }
-    seen += 1
-    return replacement
-  })
-}
-
-function shiftCorrections(
-  corrections: QuizCorrection[],
-  change: { index: number; oldLength: number; newLength: number },
-) {
-  for (const correction of corrections) {
-    if (change.index < correction.index) correction.index += change.newLength - change.oldLength
-  }
-}
-
 function randomizeTokenJudge(
   question: PlayQuestion,
   template: Extract<JudgeTemplate, { kind: 'token' }>,
   random: () => number,
-) {
-  if (random() >= 0.5) {
-    return {
-      ...question,
-      body: template.originalBody,
-      markupBody: template.originalMarkup,
-      answer: '正确',
-      corrections: [],
-      explanation: '',
-    }
-  }
-  let body = template.originalBody
-  let markupBody = template.originalMarkup
-  const corrections: QuizCorrection[] = []
-
-  if (template.content === 'person') {
-    const markerGroups = [
-      ...template.markers.reduce((map, marker) => {
-        const group = map.get(marker.id) || { id: marker.id, labels: [] as string[] }
-        if (!group.labels.includes(marker.label)) group.labels.push(marker.label)
-        map.set(marker.id, group)
-        return map
-      }, new Map<string, ReplacementPerson>()),
-    ].map(([, value]) => value)
-    const targetCount = markerGroups.length ? 1 + randomIndex(markerGroups.length, random) : 0
-    for (const group of shuffle(markerGroups, random).slice(0, targetCount)) {
-      const replacementPerson = pickRandom(
-        shuffle(template.replacementPeople, random).filter(
-          (person) =>
-            person.id !== group.id && person.labels.some((label) => label && !body.includes(label)),
-        ),
-        random,
-      )
-      if (!replacementPerson) continue
-      const replacementLabels = replacementPerson.labels.filter(
-        (label) => label && !body.includes(label),
-      )
-      if (!replacementLabels.length) continue
-      const labelsToReplace =
-        random() < 0.76 ? group.labels : [pickRandom(group.labels, random) || '']
-      for (const label of labelsToReplace.sort((a, b) => b.length - a.length)) {
-        if (!label || !body.includes(label)) continue
-        const replacement = pickRandom(
-          replacementLabels.filter((item) => item !== label),
-          random,
-        )
-        if (!replacement) continue
-        const replaced = replaceRandomOccurrence(body, label, replacement, random)
-        if (!replaced) continue
-        shiftCorrections(corrections, replaced.change)
-        body = replaced.text
-        markupBody = replaceOccurrence(markupBody, label, replacement, replaced.occurrence)
-        corrections.push(replaced.correction)
-      }
-    }
-  } else {
-    const marker = pickRandom(template.markers, random)
-    const replacement = marker
-      ? pickRandom(
-          shuffle(template.replacementPool, random).filter(
-            (item) => item !== marker.label && item !== marker.id && !body.includes(item),
-          ),
-          random,
-        )
-      : undefined
-    const replaced =
-      marker && replacement
-        ? replaceRandomOccurrence(body, marker.label, replacement, random)
-        : null
-    if (replaced && marker && replacement) {
-      body = replaced.text
-      markupBody = replaceOccurrence(markupBody, marker.label, replacement, replaced.occurrence)
-      corrections.push(replaced.correction)
-    }
-  }
-
-  if (!corrections.length) {
-    return {
-      ...question,
-      body: template.originalBody,
-      markupBody: template.originalMarkup,
-      answer: '正确',
-      corrections: [],
-      explanation: '',
-    }
-  }
+): PlayQuestion {
+  const { marker, content, originalBody, originalMarkup } = template
+  if (random() >= 0.5) return question
+  const replacement = pickRandom(template.alternatives, random)
+  if (!replacement) return question
+  const blankReference = { kind: content, ...marker, replacement }
+  const shown = (ref?: QuizMarkupRedaction) =>
+    normalizeText(filterProfanity(previewText(parseQuizMarkup(originalMarkup, ref))))
+  const proposed = shown(blankReference)
+  if (proposed === shown() || template.truths.has(proposed)) return question
+  // Match the actual reference node, never identical ordinary text, notes or IDs.
   return {
     ...question,
-    body,
-    markupBody,
     answer: '错误',
-    corrections,
+    markupBody: originalMarkup,
+    blankReference,
+    corrections: [
+      {
+        index: originalBody.indexOf(marker.label),
+        wrongText: replacement,
+        correctText: marker.label,
+      },
+    ],
     explanation: '标出的内容与原记录不符。',
   }
 }
@@ -394,11 +241,23 @@ export function buildQuestions(
   )
   const ordinary = eligible.filter((record) => !record.recordType || record.recordType === 'record')
   const authors = normalizedUnique(ordinary.map((record) => record.author).filter(Boolean))
+  const authorOptions = new Map(authors.map((a) => [a, authors.filter((x) => x !== a)]))
   const dates = normalizedUnique(
-    ordinary.map((record) => record.date).filter((date) => date?.length === 10),
+    ordinary
+      .map((record) => record.date)
+      .filter(
+        (date) =>
+          /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+          Number.isFinite(Date.parse(date)) &&
+          new Date(date).toISOString().startsWith(date),
+      ),
   )
   const personLabels = buildPersonLabels(eligible, people)
-  const replacementPeople = [...personLabels.entries()].map(([id, labels]) => ({ id, labels }))
+  const names = new Map(people.map((p) => [p.archiveId || p.id, p.id]))
+  const canonical = (id: string) => names.get(id) ?? id
+  const replacements = new Map(people.map((p) => [p.id, stripMarkup(p.name).trim()]))
+  for (const [id, labels] of personLabels)
+    if (!replacements.has(canonical(id))) replacements.set(canonical(id), labels[0] ?? '')
   const sources = new Set(eligible.map((record) => record.archiveId || record.id))
   const quoteOptions = normalizedUnique([
     ...quotes
@@ -410,6 +269,28 @@ export function buildQuestions(
       ),
     ),
   ])
+  const labels = normalizedUnique([...personLabels.values()].flat())
+  const replacementsById = new Map<string, string[]>()
+  const truths = new Set(
+    eligible.map((row) =>
+      normalizeText(filterProfanity(previewText(parseQuizMarkup(row.content)))),
+    ),
+  )
+  const normalizedLabels = new Map<string, string>()
+  const labelKey = (label: string) => {
+    const previous = normalizedLabels.get(label)
+    if (previous !== undefined) return previous
+    const key = normalizeText(filterProfanity(label))
+    normalizedLabels.set(label, key)
+    return key
+  }
+  const signed = new Map<string, Set<string>>()
+  for (const row of ordinary) {
+    const key = normalizeText(filterProfanity(stripMarkup(row.content)))
+    const existing = signed.get(key) ?? new Set()
+    existing.add(labelKey(row.author || ''))
+    signed.set(key, existing)
+  }
   const questions: PlayQuestion[] = []
 
   for (const record of eligible) {
@@ -417,47 +298,62 @@ export function buildQuestions(
     const body = stripMarkup(record.content).trim()
     if (!body) continue
 
+    const references = extractMarkupReferences(record.content)
     for (const content of ['person', 'quote'] as const) {
-      const marker = markerFor(record, content, random)
-      if (!marker || !body.includes(marker.label)) continue
-      const options =
-        content === 'person'
-          ? personChoicePool(marker, personLabels, random)
-          : choicePool(
-              marker.label,
-              quoteOptions.filter((item) => !body.includes(item)),
-              random,
-            )
-      if (options.length === 4) {
-        questions.push({
-          ...baseQuestion(record, sourceType, content, 'choice'),
-          prompt:
-            content === 'person'
-              ? '请根据记录内容选择被挖空的人名。'
-              : '请根据记录内容选择被挖空的术语。',
-          answer: marker.label,
-          choices: options,
-          blankReference: { kind: content, id: marker.id, label: marker.label },
+      const markers = content === 'person' ? references.personMarkers : references.quoteMarkers
+      const targets = new Set<string>()
+      for (const raw of markers) {
+        const marker = { id: raw.id, label: stripMarkup(raw.label).trim() }
+        const target = JSON.stringify([marker.id, marker.label])
+        if (!marker.id || !marker.label || !body.includes(marker.label) || targets.has(target))
+          continue
+        targets.add(target)
+        const base = baseQuestion(record, sourceType, content, 'fill')
+        const keyed = (type: PlayQuestion['type']) => ({
+          ...base,
+          type,
+          id: `${questionId(base.sourceId, content, type)}:${target}`,
         })
-      }
-      questions.push({
-        ...baseQuestion(record, sourceType, content, 'fill'),
-        prompt: content === 'person' ? '请填写记录中被挖空的人名。' : '请填写记录中被挖空的术语。',
-        answer: marker.label,
-        choices: [],
-        blankReference: { kind: content, id: marker.id, label: marker.label },
-      })
-
-      const markers = (
-        content === 'person'
-          ? extractMarkupReferences(record.content).personMarkers
-          : extractMarkupReferences(record.content).quoteMarkers
-      )
-        .map((item) => ({ id: item.id, label: stripMarkup(item.label).trim() }))
-        .filter((item) => item.id && item.label && body.includes(item.label))
-      if (markers.length) {
+        const id = canonical(marker.id)
+        let pool = replacementsById.get(id)
+        if (!pool) {
+          pool = normalizedUnique(
+            [...replacements].filter(([key]) => key !== id).map(([, name]) => name),
+          )
+          replacementsById.set(id, pool)
+        }
+        const candidates = content === 'person' ? pool : quoteOptions
+        const normalized = labelKey(marker.label)
+        const alternatives = candidates.filter(
+          (label) => !body.includes(label) && labelKey(label) !== normalized,
+        )
+        const options = choicePool(
+          marker.label,
+          content === 'person' ? labels : quoteOptions,
+          random,
+        )
+        const blankReference = { kind: content, ...marker }
+        if (options.length === 4)
+          questions.push({
+            ...keyed('choice'),
+            prompt:
+              content === 'person'
+                ? '原记录中被挖空的文字是什么？'
+                : '请根据记录内容选择被挖空的术语。',
+            answer: marker.label,
+            choices: options,
+            blankReference,
+          })
         questions.push({
-          ...baseQuestion(record, sourceType, content, 'judge'),
+          ...keyed('fill'),
+          prompt:
+            content === 'person' ? '原记录中被挖空的文字是什么？' : '请填写记录中被挖空的术语。',
+          answer: marker.label,
+          choices: [],
+          blankReference,
+        })
+        questions.push({
+          ...keyed('judge'),
           type: 'judge',
           prompt: '请判断下方记录内容是否正确。',
           answer: '正确',
@@ -465,12 +361,11 @@ export function buildQuestions(
           judgeTemplate: {
             kind: 'token',
             content,
+            truths,
             originalBody: body,
-            originalMarkup: record.content.trim(),
-            markers,
-            replacementPeople,
-            replacementPool:
-              content === 'person' ? [...personLabels.values()].flat() : quoteOptions,
+            originalMarkup: base.markupBody,
+            marker,
+            alternatives,
           },
         })
       }
@@ -478,6 +373,7 @@ export function buildQuestions(
 
     if (sourceType !== 'record') continue
     if (record.author) {
+      const credited = signed.get(normalizeText(filterProfanity(body)))
       if (authors.length >= 4) {
         const choices = choicePool(record.author, authors, random)
         if (choices.length === 4)
@@ -505,11 +401,13 @@ export function buildQuestions(
         judgeTemplate: {
           kind: 'author',
           answer: record.author,
-          alternatives: authors.filter((author) => author !== record.author),
+          alternatives: (authorOptions.get(record.author) ?? authors).filter(
+            (a) => !credited?.has(labelKey(a)),
+          ),
         },
       })
     }
-    if (record.date?.length === 10 && dates.length >= 4) {
+    if (dates.includes(record.date) && dates.length >= 4) {
       const choices = dateChoicePool(record.date, dates, random)
       if (choices.length === 4)
         questions.push({
@@ -531,10 +429,26 @@ export function filteredQuestions(
   return questions.filter((question) => types.has(question.type) && contents.has(question.content))
 }
 
+const sourceIndex = new WeakMap<
+  PlayQuestion[],
+  { sources: string[]; groups: Map<string, PlayQuestion[]> }
+>()
+
 export function pickQuestion(questions: PlayQuestion[], random = Math.random) {
-  const sources = unique(questions.map((question) => question.sourceId))
-  const source = pickRandom(sources, random)
-  const sourceQuestions = questions.filter((question) => question.sourceId === source)
+  let index = sourceIndex.get(questions)
+  if (!index) {
+    const groups = new Map<string, PlayQuestion[]>()
+    for (const q of questions) {
+      const group = groups.get(q.sourceId) ?? []
+      group.push(q)
+      groups.set(q.sourceId, group)
+    }
+    const sources = unique([...groups.keys()])
+    index = { sources, groups }
+    sourceIndex.set(questions, index)
+  }
+  const source = pickRandom(index.sources, random)
+  const sourceQuestions = source ? (index.groups.get(source) ?? []) : []
   const contents = unique(sourceQuestions.map((question) => question.content))
   const content = pickRandom(contents, random)
   const contentQuestions = sourceQuestions.filter((question) => question.content === content)

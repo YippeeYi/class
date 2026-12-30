@@ -34,7 +34,6 @@ import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { CardContent } from '@/components/ui/card'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import {
   Sheet,
@@ -45,6 +44,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
+import { Textarea } from '@/components/ui/textarea'
 import { useArchive } from '@/features/archive/archive-context'
 import { useContentPreferences, useFilteredText } from '@/features/preferences/content-preferences'
 import {
@@ -68,7 +68,6 @@ import { useAsyncData, useReadingSeed } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { normalizeText } from '@/lib/archive'
-import { stripMarkup } from '@/lib/markup'
 import { filterProfanity } from '@/lib/profanity'
 import { cn } from '@/lib/utils'
 import { hasAdminAccess, loadQuizQuestions, loadSupplementalRecords } from '@/services/data'
@@ -504,7 +503,7 @@ export function QuizPage() {
       setScore((score) => ({ correct: score.correct + 1, total: score.total + 1 }))
       return
     }
-    const correct = normalizeText(stripMarkup(value)) === normalizeText(stripMarkup(current.answer))
+    const correct = normalizeText(value) === normalizeText(current.answer)
     answerLocked.current = true
     setResult(correct ? 'correct' : 'wrong')
     setScore((score) => ({ correct: score.correct + Number(correct), total: score.total + 1 }))
@@ -796,10 +795,21 @@ export function QuizPage() {
                     <Field>
                       <FieldLabel htmlFor="quiz-answer">填入完整答案（需完全相同）</FieldLabel>
                       <div className="flex min-w-0 items-center gap-2">
-                        <Input
+                        <Textarea
+                          rows={1}
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === 'Enter' &&
+                              !event.shiftKey &&
+                              !event.nativeEvent.isComposing
+                            ) {
+                              event.preventDefault()
+                              event.currentTarget.form?.requestSubmit()
+                            }
+                          }}
                           id="quiz-answer"
                           className={cn(
-                            'quiz-answer-input h-11 min-w-0 disabled:opacity-100',
+                            'quiz-answer-input min-h-11 max-h-40 resize-none min-w-0 disabled:opacity-100',
                             result === 'correct' && 'is-correct',
                             result === 'wrong' && 'is-wrong',
                           )}
@@ -870,7 +880,9 @@ export function QuizPage() {
                               String.fromCharCode(65 + index)
                             )}
                           </span>
-                          <span>{filterProfanity(choice, hideProfanity)}</span>
+                          <span className="wrap-anywhere">
+                            {filterProfanity(choice, hideProfanity)}
+                          </span>
                         </QuestionOption>
                       )
                     })}

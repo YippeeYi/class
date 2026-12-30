@@ -26,7 +26,7 @@ assert.equal(moves(graph,'a','d',[]).size,2)
 assert.deepEqual(moves(graph,'a','d',[]).get(ab),['b'])
 assert.equal(moves(graph,'a','d',[{from:'a',to:'b',record:ab}]).has(ab),false)
 assert.deepEqual(connectionRound(buildGraph([],people,false)),[])
-assert.equal(connectionRound(buildGraph([ab],people,false)).length,1)
+assert.deepEqual(connectionRound(buildGraph([ab],people,false)),[])
 for(let i=0;i<50;i++){
   const path=connectionRound(graph,()=>i/50)
   const start=path[0].from, goal=path.at(-1).to
@@ -35,7 +35,8 @@ for(let i=0;i<50;i++){
   path.forEach(({to,record},j)=>assert.ok(moves(graph,start,goal,path.slice(0,j)).get(record).includes(to)))
 }
 
-const single = buildGraph([ab],people,false)
+const single = buildGraph([ab,records[2]],people,false)
+assert.equal(connectionRound(single).length,2)
 assert.deepEqual(connectionRound(single,()=>0,connectionRound(single)),[])
 const prior = connectionRound(graph,()=>0)
 const changed = connectionRound(graph,()=>0,prior)

@@ -67,8 +67,13 @@ export function remainingPath(graph: Graph, start: string, goal: string, path: S
   return pathTo(explore(graph, current, new Set(path.map((step) => step.from))).parents, goal)
 }
 
+const endpoints = new WeakMap<Graph, Map<string, ReturnType<typeof explore>>>()
+
 export function endpointSearch(graph: Graph, start: string) {
-  const search = explore(graph, start)
+  const index = endpoints.get(graph) ?? new Map<string, ReturnType<typeof explore>>()
+  endpoints.set(graph, index)
+  const search = index.get(start) ?? explore(graph, start)
+  index.set(start, search)
   return { ...search, goals: [...search.distances].filter(([, d]) => d >= 2 && d <= 6) }
 }
 
@@ -87,40 +92,66 @@ export function edgeRecords(graph: Graph, from: string, to: string, random: () =
 
 // Enumerate bounded alternatives, pruning any prefix that cannot finish in time.
 // Only exam generation needs full trails. Free play expands just the next hop.
-export function boundedRoutes(
+export function* boundedRoutes(
   graph: Graph,
   start: string,
   goal: string,
   length: number,
   back: Map<string, number>,
   random: () => number,
+  avoid = new Set<string>(),
 ) {
-  const routes: string[][] = []
   const path = [start]
-  let budget = 3000
-  function visit(id: string) {
+  const adjacent = new Map<string, string[]>()
+  // After taking a witness its intermediates no longer lead to a new
+  // independent branch. Recompute the remaining bound once per witness.
+  let excluded = 0
+  let bounds = back
+  function* visit(id: string): Generator<string[]> {
     if (id === goal) {
-      if (path.length === length + 1) routes.push([...path])
+      if (path.length === length + 1) yield [...path]
       return
     }
+    if (excluded !== avoid.size) {
+      excluded = avoid.size
+      bounds = explore(graph, goal, avoid).distances
+    }
     const left = length - path.length
-    for (const next of shuffled(graph.edges.get(id)?.keys() ?? [], random)) {
-      if (--budget < 0 || routes.length >= 32) return
-      if (path.includes(next) || (back.get(next) ?? Infinity) > left || (next === goal && left > 0))
+    if ((bounds.get(id) ?? Infinity) > left + 1) return
+    if (left === 0) {
+      if (graph.edges.get(id)?.has(goal)) yield [...path, goal]
+      return
+    }
+    let options = adjacent.get(id)
+    if (!options) {
+      options = shuffled(graph.edges.get(id)?.keys() ?? [], random)
+      adjacent.set(id, options)
+    }
+    for (const next of options) {
+      if (
+        path.includes(next) ||
+        (bounds.get(next) ?? Infinity) > left ||
+        (next === goal && left > 0) ||
+        avoid.has(next)
+      )
         continue
       path.push(next)
-      visit(next)
+      yield* visit(next)
       path.pop()
+      if (avoid.has(id)) return
+      if (excluded !== avoid.size) {
+        excluded = avoid.size
+        bounds = explore(graph, goal, avoid).distances
+        if ((bounds.get(id) ?? Infinity) > left + 1) return
+      }
     }
   }
-  visit(start)
-  return routes
+  yield* visit(start)
 }
 
 export function connectionRound(graph: Graph, random = Math.random, previous?: Step[]) {
   const starts = [...graph.edges.keys()]
   const offset = Math.floor(random() * starts.length)
-  let fallback: Step[] = []
   for (let i = 0; i < starts.length; i++) {
     const start = starts[(i + offset) % starts.length]
     if (!start) continue
@@ -132,19 +163,12 @@ export function connectionRound(graph: Graph, random = Math.random, previous?: S
           (goal === previous[0]?.from && start === previous.at(-1)?.to))
       )
     const best = goals.filter(([goal]) => available(goal))
-    if (!best.length) {
-      const neighbors = [...parents.values()].filter(
-        (edge) => edge.from === start && available(edge.to),
-      )
-      const adjacent = neighbors[Math.floor(random() * neighbors.length)]
-      if (!fallback.length && adjacent) fallback = [adjacent]
-      continue
-    }
+    if (!best.length) continue
     const goal = best[Math.floor(random() * best.length)]?.[0]
     if (!goal) continue
     return pathTo(parents, goal)
   }
-  return fallback
+  return []
 }
 
 export function moves(graph: Graph, start: string, goal: string, path: Step[]) {
