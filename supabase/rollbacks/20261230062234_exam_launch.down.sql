@@ -238,3 +238,8 @@ end $$;
 notify pgrst,'reload schema';
 alter table class_archive_internal.exam_bank drop column publication;
 drop function class_archive_internal.exam_inputs(),class_archive_internal.exam_active(date,timestamptz,date),class_archive_internal.exam_now();
+
+drop function class_archive_internal.exam_draw(uuid,jsonb,uuid);
+drop function class_archive_internal.exam_assignment(uuid,jsonb,uuid),class_archive_internal.exam_marks_v4(jsonb,jsonb);
+drop function class_archive_internal.exam_normalize(text);
+drop table class_archive_internal.exam_pool,class_archive_internal.exam_batches;

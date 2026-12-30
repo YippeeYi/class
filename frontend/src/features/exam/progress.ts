@@ -21,7 +21,7 @@ function valid(q: Question, a: unknown) {
     )
   if (q.type === 'links') return validPath(q, a)
   if (typeof a !== 'string') return false
-  if (q.type === 'fill') return a.length <= 64
+  if (q.type === 'fill') return a.length <= (q.extended ? 8192 : 64)
   if (q.type === 'guess') return q.people.some((p) => p.id === a)
   return q.options.some((_, i) => a === String(i))
 }

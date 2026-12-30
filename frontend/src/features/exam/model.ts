@@ -17,6 +17,7 @@ type Ordinary = {
   body: string
   preview?: QuizMarkupNode[]
   options: string[]
+  extended?: boolean
 }
 type Links = {
   type: 'links'

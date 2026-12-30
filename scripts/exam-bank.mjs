@@ -1,9 +1,11 @@
 // Only the trusted maintenance process sees keys. Readers receive SQL projections.
 import { createHash,randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { buildQuestions, pickQuestion } from '../frontend/src/features/quiz/quiz-engine.ts'
+import { normalizeText } from '../frontend/src/lib/archive.ts'
+import { filterProfanity } from '../frontend/src/lib/profanity.ts'
+import { buildQuestions } from '../frontend/src/features/quiz/quiz-engine.ts'
 import { boundedRoutes,buildGraph,edgeRecords,endpointSearch,evidenceKey,shuffled } from '../frontend/src/features/games/graph.ts'
-import { archiveFacts, balancedFacts } from '../frontend/src/features/games/guess.ts'
+import { archiveFacts } from '../frontend/src/features/games/guess.ts'
 import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
 import { parseQuizMarkup, previewText, connectionPreview, extractParticipantIds } from '../frontend/src/lib/markup.ts'
 import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
@@ -28,25 +30,56 @@ function content(nodes){
   return nodes.some(n=>n.type!=='text') ? {body,preview:nodes} : {body}
 }
 
-function ordinary(records,people,random) {
-  const bySource = new Map(records.map(r=>['record:'+recordStableKey(r),r]))
-  return buildQuestions(records,people,[],false,random).flatMap(template=>{
-    const q=pickQuestion([template],random)
+// A wrong statement stores a safe substitution site and its distinct
+// alternatives once. Only the sampled text enters the frozen question.
+const slot='⟦替换目标⟧'
+function ordinary(records,people,random,report) {
+  const bySource=new Map(records.map(r=>['record:'+recordStableKey(r),r]))
+  const unique=new Map()
+  const templates=buildQuestions(records,people,[],false,random)
+  report.free=statistics(templates.map(q=>({question:q,sources:[q.sourceId],group:q.sourceId})))
+  const skip=reason=>{report.skipped[reason]=(report.skipped[reason]??0)+1}
+  for(const q of templates){
     const row=bySource.get(q.sourceId)
-    if(!row || q.body.length<9 || q.body.length>420 || !q.answer.trim() ||
-       q.answer.length>64 || q.choices.some(s=>s.length>80) || /\[\[|\]\]/.test(q.body))return []
+    if(!row||!q.answer.trim()||/\[\[|\]\]/.test(q.body)){skip('invalid');continue}
     const nodes=freeze(parseQuizMarkup(q.markupBody||q.body,q.blankReference))
+    function add(parts,answer,variants){
+      const projected=content(parts)
+      const question={type:q.type,prompt:q.prompt,...projected,options:q.choices}
+      if(q.type==='fill')question.extended=true
+      const key=JSON.stringify([row.archiveId,q.type,q.prompt,projected,answer])
+      if(unique.has(key)){skip('duplicate');return}
+      unique.set(key,{question,answer,group:row.archiveId,sources:[row.archiveId],...(variants?{variants}:{})})
+    }
+    const body=previewText(nodes)
+    if(q.blankReference&&(!body.includes('____')||!body.replaceAll('____','').trim())){skip('noIndependentBlank');continue}
+    if(q.type==='fill' && q.content==='author'&&!/^[a-z]+$/i.test(row.author)){skip('nonInitials');continue}
+    if(q.type==='fill' && (q.answer.length>8192)){skip('wireFormat');continue}
+    if(q.content==='date' && body.includes(q.answer)){skip('visibleDate');continue}
     if(q.sideText)nodes.push({type:'text',value:'\n记录人　'+q.sideText})
-    const projected=content(nodes)
-    const body=projected.body
-    if(q.blankReference&&(!body.includes('____')||body.includes(q.answer)))return []
-    if(q.type==='fill' && q.content==='author' && !/^[a-z]{2,8}$/i.test(row.author))return []
-    if(q.content==='date' && body.includes(q.answer))return []
-    const question={type:q.type,prompt:q.prompt,...projected,options:q.choices}
-    const answer=q.choices.length ? String(q.choices.indexOf(q.answer)) : q.answer
-    if(answer==='-1')return []
-    return [{question,answer,group:row.archiveId,sources:[row.archiveId]}]
-  })
+    const answer=q.choices.length?String(q.choices.indexOf(q.answer)):q.answer
+    if(answer==='-1'){skip('missingAnswer');continue}
+    add(nodes,answer)
+    const t=q.judgeTemplate
+    if(!t||body.includes(slot))continue
+    const parts=t.kind==='author'?[...nodes.slice(0,-1),{type:'text',value:'\n记录人　'+slot}]:
+      freeze(parseQuizMarkup(t.originalMarkup,{...t.marker,kind:t.content,replacement:slot}))
+    const prompt=previewText(parts)
+    if(!prompt.includes(slot)){skip('noVisibleSubstitution');continue}
+    const variants=t.alternatives.filter(value=>value&&!value.includes(slot)&&
+      (t.kind==='author'||!t.truths.has(normalizeText(filterProfanity(prompt.replaceAll(slot,()=>value))))))
+    if(variants.length)add(parts,'1',variants)
+    else skip('noUnambiguousReplacement')
+  }
+  return [...unique.values()]
+}
+
+export function statistics(items){
+  return Object.fromEntries(blueprint.map(({type})=>{
+    const subset=items.filter(i=>i.question.type===type)
+    return [type,{templates:subset.length,groups:new Set(subset.map(i=>i.group)).size,
+      variants:subset.reduce((n,i)=>n+(i.variants?.length??1),0),sources:new Set(subset.flatMap(i=>i.sources)).size}]
+  }))
 }
 
 const option = p=>({id:p.id,name:p.name})
@@ -73,24 +106,25 @@ export function shortestPath({question:q,members}) {
 // occurs on two edges. The six-step witness must use six distinct records.
 function evidence(graph,path,existing,random){
   const rows=new Map(existing)
-  const selected=[], used=new Set()
-  let budget=256
+  const selected=[],owner=new Map()
   const edges=path.slice(1).map((to,i)=>edgeRecords(graph,path[i],to,random)
+    .filter(row=>!existing.has(evidenceKey(row))||existing.get(evidenceKey(row))===row)
     .sort((a,b)=>Number(existing.has(evidenceKey(b)))-Number(existing.has(evidenceKey(a)))))
-  function visit(i){
-    if(i===edges.length)return true
+  function assign(i,visited){
     for(const row of edges[i]){
-      if(--budget<0)return false
-      const key=evidenceKey(row),old=rows.get(key)
-      if(used.has(key)||(old&&old!==row))continue
-      used.add(key);rows.set(key,row);selected.push(row)
-      if(visit(i+1))return true
-      selected.pop();used.delete(key)
-      if(!old)rows.delete(key)
+      const key=evidenceKey(row)
+      if(visited.has(key))continue
+      visited.add(key)
+      if(owner.has(key)&&!assign(owner.get(key),visited))continue
+      owner.set(key,i)
+      selected[i]=row
+      return true
     }
     return false
   }
-  return visit(0)?{rows,selected}:null
+  if(!edges.every((_,i)=>assign(i,new Set())))return null
+  for(const row of selected)rows.set(evidenceKey(row),row)
+  return {rows,selected}
 }
 
 export function verifySix({question:q,members,six}){
@@ -115,36 +149,43 @@ function connections(graph,random){
       buckets.get(d).push({start,end,d})
     }
   }
-  // Sample without replacement. Give each distance a first draw, then weight
-  // by the square root of its population so rare endpoints do not dominate.
-  const pairs=[...buckets.values()].flatMap(pool=>shuffled(pool,random)
-    .map((pair,i)=>({...pair,order:i/Math.sqrt(pool.length)}))).sort((a,b)=>a.order-b.order)
-  for(const {start,end,d} of pairs.slice(0,1200)){
-    const trails=[]
-    for(let k=d;k<=6;k++)trails.push(...boundedRoutes(graph,start,end,k,search.get(end),random))
-    const best=trails.filter(p=>p.length===d+1)
-    for(const long of trails.filter(p=>p.length===7).slice(0,8)){
+  const pairs=shuffled([...buckets.values()].flat(),random)
+  const missed={noSix:0,noDistinctEvidence:0,ambiguousUnion:0}
+  for(const {start,end,d} of pairs){
+    const used=new Set()
+    let found=false,witnessed=false
+    const back=search.get(end)
+    // The depth bound is the game rule. Lazily search every endpoint until
+    // no six-step witness with an independent set of intermediates remains.
+    for(const long of boundedRoutes(graph,start,end,6,back,random,used)){
+      if(long.some(id=>used.has(id)))continue
+      found=true
       const witness=evidence(graph,long,new Map(),random)
       if(!witness)continue
-      const chosen=[long]
+      witnessed=true
       let rows=witness.rows
       const ids=new Set(long)
+      const selected=new Set([JSON.stringify(long)])
       const add=path=>{
-        if(chosen.includes(path))return false
+        if(selected.has(JSON.stringify(path))||new Set([...ids,...path]).size>11)return false
         const next=evidence(graph,path,rows,random)
-        if(!next)return false
-        if(next.rows.size>12||new Set([...ids,...path]).size>11)return false
-        chosen.push(path);rows=next.rows
+        if(!next||next.rows.size>12)return false
+        selected.add(JSON.stringify(path))
+        rows=next.rows
         for(const id of path)ids.add(id)
         return true
       }
-      if(d<6&&!best.some(add))continue
-      while(chosen.length<5){
-        const diversity=p=>Number(!chosen.some(c=>c.length===p.length))*8+
-          Number(!chosen.some(c=>c[1]===p[1]))*4+p.filter(id=>!ids.has(id)).length
-        if(!trails.sort((a,b)=>diversity(b)-diversity(a)).some(add))break
-        if(rows.size>=10)break
+      function include(length){
+        for(const path of boundedRoutes(graph,start,end,length,back,random)){
+          if(add(path))return true
+        }
+        return false
       }
+      if(d<6&&!include(d))continue
+      // Prefer an alternative shortest path before filling with detours.
+      if(d>=4&&d<6)include(d)
+      for(let k=d+1;k<6 && rows.size<10;k++)include(k)
+      if((d<4&&rows.size<10)||d===6)include(d)
       const fixed=shuffled(rows.values(),random)
       const question={type:'links',start,end,minSteps:2,maxSteps:6,
         people:shuffled(ids,random).map(id=>option(graph.names.get(id))),
@@ -155,12 +196,12 @@ function connections(graph,random){
       const answer=shortestPath(item)
       if(!answer||answer.length!==2*d-1||!verifySix(item))continue
       list.push({...item,answer})
-      break
+      for(const id of long.slice(1,-1))used.add(id)
     }
-    if(list.length>=120)break
+    if(!used.size)missed[!found?'noSix':!witnessed?'noDistinctEvidence':'ambiguousUnion']++
   }
   if(list.length<6)throw Error('Insufficient distinct six-step connections')
-  return {list,diameter}
+  return {list,diameter,eligible:pairs.length,missed}
 }
 
 // Enumerate injections, not just three independent best matches.
@@ -173,44 +214,89 @@ export function assignments(people,groups){
   return answers
 }
 
-function pairings({students,facts},random){
-  const items=new Map()
-  if(students.length<5)return []
-  for(let draw=0;draw<240&&items.size<40;draw++){
-    const people=shuffled(students,random).slice(0,6)
-    // A frozen clue must have a record source. Profile-only hints belong to free play.
-    const questions=balancedFacts(people,facts.filter(f=>f.category!=='profile'),random)
-    const eligible=people.map(p=>{
-      const group=[]
-      let matching=people
-      for(const f of shuffled(questions,random)){
-        if(group.some(g=>g.category===f.category))continue
-        if(!f.evidence.has(p))continue
-        const next=matching.filter(x=>f.evidence.has(x))
-        if(next.length<matching.length){
-          group.push(f)
-          matching=next
-        }
-        if(matching.length===1||group.length===3)break
+// A six-person board fits in one byte. Intersect masks before enumerating
+// assignments, keeping all eligible facts independent of the free-game menu.
+function pairings({students,facts},random,report,previous){
+  const items=[]
+  if(students.length<5)return items
+  const pool=shuffled(students,random)
+  const clues=facts.filter(f=>f.category!=='profile'&&f.evidence.size>1)
+  const byPerson=new Map(pool.map(p=>[p,clues.filter(f=>f.evidence.has(p))]))
+  const categories=new Map(pool.map(p=>[p,new Set(byPerson.get(p).map(f=>f.category))]))
+  const size=Array.from({length:64},(_,i)=>i.toString(2).replaceAll('0','').length)
+  const masks=new Map(pool.map(p=>[p,new Set(byPerson.get(p))]))
+  const index=new Map(clues.map((f,i)=>[f,i]))
+  const rows=new Map(pool.map(p=>[p,Uint8Array.from(clues,f=>Number(masks.get(p).has(f)))]))
+  let eligible=0,impossible=0,panels=0
+  for(let i=0;i<pool.length;i++)for(let j=i+1;j<pool.length;j++)for(let k=j+1;k<pool.length;k++){
+    eligible++
+    const key='pair:'+[pool[i].id,pool[j].id,pool[k].id].sort().join('/')
+    if(previous.has(key))continue
+    const targets=shuffled([pool[i],pool[j],pool[k]],random)
+    const fields=targets.map(p=>byPerson.get(p))
+    const sets=targets.map(p=>categories.get(p))
+    // Each answer needs two categories, but at most two contact clues may
+    // appear across the board. If all three require one, no panel can work.
+    if(sets.some(s=>s.size<2)||sets.every(s=>s.size===2&&s.has('contact'))||
+        new Set([...sets[0],...sets[1],...sets[2]]).size<4){
+      impossible++
+      continue
+    }
+    const others=shuffled(pool.filter(p=>!targets.includes(p)),random)
+    const answer=targets.map(p=>p.id)
+    const group=key
+    const used=new Set()
+    const active=new Uint8Array(clues.length)
+    // A second clue set must introduce fresh non-contact evidence for all
+    // three targets. Do not multiply equivalent boards by swapping names.
+    for(let n=0;n<others.length;n++){
+      const people=[...targets,...Array.from({length:Math.min(others.length,3)},(_,b)=>others[(n+b)%others.length])]
+      panels++
+      active.fill(0)
+      for(const [bit,p] of people.entries()){
+        const row=rows.get(p)
+        for(let z=0;z<row.length;z++)active[z]|=row[z]<<bit
       }
-      return group
-    }).filter(g=>g.length>=2)
-    if(eligible.length<3)continue
-    const groups=shuffled(eligible,random).slice(0,3)
-    const clues=groups.flat()
-    if(new Set(clues.map(f=>f.category)).size<4 || clues.filter(f=>f.category==='contact').length>2)continue
-    const solutions=assignments(people,groups)
-    if(solutions.length!==1)continue
-    const answer=solutions[0].map(p=>p.id)
-    const group='pair:'+answer.slice().sort().join('/')
-    const sources=groups.flatMap((fs,i)=>fs.flatMap(f=>f.evidence.get(solutions[0][i]).map(r=>r.archiveId)))
-    const question={type:'pair',people:people.map(option),clues:groups.map(fs=>fs.map(f=>f.text))}
-    items.set(group,{question,answer,group,sources:[...new Set(sources)]})
+      const groups=[]
+      for(const fs of fields){
+        const group=[]
+        let match=(1<<people.length)-1
+        const offset=Math.floor(random()*fs.length)
+        const eligible=[]
+        for(let b=0;b<fs.length;b++){
+          const f=fs[(offset+b)%fs.length],bits=active[index.get(f)]
+          if(size[bits]>=2&&size[bits]<=people.length-2&&!used.has(f))eligible.push(f)
+        }
+        eligible.sort((a,b)=>Number(a.category==='contact')-Number(b.category==='contact'))
+        for(const f of eligible){
+          const bits=active[index.get(f)]
+          if(group.some(g=>g.category===f.category))continue
+          if((bits&match)===match)continue
+          group.push(f);match&=bits
+          if(size[match]===1||group.length===3)break
+        }
+        if(group.length<2)break
+        groups.push(group)
+      }
+      if(groups.length!==3)continue
+      const flat=groups.flat()
+      if(new Set(flat.map(f=>f.category)).size<4||flat.filter(f=>f.category==='contact').length>2)continue
+      const displayed=shuffled(people,random)
+      const solutions=assignments(displayed,groups)
+      if(solutions.length!==1||solutions[0].some((p,t)=>p!==targets[t]))continue
+      for(const f of flat)if(f.category!=='contact')used.add(f)
+      const sources=groups.flatMap((fs,t)=>fs.flatMap(f=>f.evidence.get(targets[t]).map(r=>r.archiveId)))
+      const question={type:'pair',people:displayed.map(option),clues:groups.map(fs=>fs.map(f=>f.text))}
+      items.push({question,answer,group,sources:[...new Set(sources)]})
+      if(fields.some(fs=>!fs.some(f=>!used.has(f)&&f.category!=='contact')))break
+    }
   }
-  return [...items.values()]
+  for(const item of items)previous.add(item.group)
+  report.triples={eligible,covered:previous.size,impossible,unresolved:eligible-previous.size-impossible,panels:panels+(report.triples?.panels??0)}
+  return items
 }
 
-export function compileBank(input,random){
+export function compileBank(input,random,passes){
   const seed=createHash('sha256').update(JSON.stringify(input)).digest('hex')
   let state=Number.parseInt(seed.slice(0,8),16)
   random??=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296)
@@ -218,18 +304,51 @@ export function compileBank(input,random){
   const ids=new Set(rows.flatMap(r=>extractParticipantIds(r.content)))
   const people=input.people.filter(p=>p.name && (ids.has(p.id)||ids.has(p.archiveId)))
   const graph=buildGraph(rows,people,false)
-  const pairs=pairings(archiveFacts(rows,input.people),random)
-  const {list,diameter}=connections(graph,random)
-  const items=[...ordinary(rows,people,random),...list,...pairs]
+  const report={skipped:{}}
+  const facts=archiveFacts(rows,input.people)
+  const seen=new Set()
+  const pairs=pairings(facts,random,report,seen)
+  const {list,diameter,eligible,missed}=connections(graph,random)
+  report.endpoints={eligible,missed}
+  const common=ordinary(rows,people,random,report)
+  // Increasing the effort replays the exact same prefix before resuming
+  // unresolved triples. Extra passes never displace an accepted panel.
+  passes??=Math.max(1,Math.ceil(Math.log2(facts.students.length)))
+  report.passes=1
+  while(report.passes<passes&&report.triples?.unresolved){
+    const more=pairings(facts,random,report,seen)
+    for(const item of more)pairs.push(item)
+    report.passes++
+  }
+  const items=[...common,...list,...pairs]
   for(const section of blueprint){
     if(new Set(items.filter(i=>i.question.type===section.type).map(i=>i.group)).size<section.count)
       throw Error('Insufficient distinct sources for '+section.type)
   }
-  return {version:randomUUID(),revision:input.revision,grader:3,diameter,seed,rules:blueprint,items}
+  return {version:randomUUID(),revision:input.revision,grader:4,diameter,seed,rules:blueprint,items,report:{...report,stats:statistics(items)}}
 }
 
 function adminRpc(request,fn,body){
   return request('/rest/v1/rpc/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+}
+
+// Batches bound transport size only. Activation checks the complete sequence,
+// source revision, coverage and global allocation before flipping the version.
+export async function stageBank(request,bank){
+  const {items,report,...header}=bank
+  let batches=0,chunk=[],bytes=0
+  const flush=async()=>{
+    const part={...header,batch:batches,items:chunk}
+    if(await adminRpc(request,'manage_exam_bank',{bank:part})!==header.version)throw Error('Unexpected batch receipt')
+    batches++;chunk=[];bytes=0
+  }
+  for(const item of items){
+    const size=Buffer.byteLength(JSON.stringify(item))+1
+    if(chunk.length&&bytes+size>1_048_576)await flush()
+    chunk.push(item);bytes+=size
+  }
+  if(chunk.length)await flush()
+  return {...header,batches,total:items.length}
 }
 
 // Rehearse against the database's exact post-patch projection before uploading media.
@@ -238,7 +357,7 @@ export async function preparePublication(request,{operation_id,changes}){
   const publish=(action,extra)=>adminRpc(request,'publish_exam_archive',{operation_id,changes,action,...extra})
   const prepared=await publish('prepare')
   if(prepared.journal)return ()=>prepared
-  const candidate=prepared.input?compileBank(prepared.input):null
+  const candidate=prepared.input?await stageBank(request,compileBank(prepared.input)):null
   const payload={expected:prepared.expected,candidate}
   await publish('validate',payload)
   return ()=>publish('apply',payload)
@@ -248,7 +367,7 @@ export async function bankStatus(request,retry=false){
   const read=()=>adminRpc(request,'publish_exam_archive',{action:'status'})
   let status=await read()
   if(retry&&(!status||status.pending||status.revision!==status.current)){
-    const bank=compileBank(await adminRpc(request,'manage_exam_bank',{bank:null}))
+    const bank=await stageBank(request,compileBank(await adminRpc(request,'manage_exam_bank',{bank:null})))
     if(await adminRpc(request,'manage_exam_bank',{bank})!==bank.version)throw Error('Unexpected bank version')
     status=await read()
   }
@@ -289,10 +408,12 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     console.log('Longest simple path',longestSimplePath(buildGraph(input.records,input.people,false)))
     process.exit(0)
   }
-  const bank=compileBank(input)
-  console.log('Candidate bank',bank.version,bank.items.length)
+  const passes=process.env.CLASS_PAIR_PASSES?Number(process.env.CLASS_PAIR_PASSES):undefined
+  if(passes!==undefined&&(!Number.isSafeInteger(passes)||passes<1))throw Error('Expected positive CLASS_PAIR_PASSES')
+  const bank=compileBank(input,undefined,passes)
+  console.log('Candidate bank',bank.version,bank.items.length,bank.report)
   if(process.argv[2]==='--install'){
-    const result=await rpc({bank})
+    const result=await rpc({bank:await stageBank(request,bank)})
     if(result!==bank.version)throw Error('Unexpected bank version')
     console.log('Installed for future papers only.')
   }

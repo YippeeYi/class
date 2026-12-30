@@ -161,7 +161,7 @@ try{
   assert.match(race.find(r=>r.status==='rejected').reason.stderr,/Removed|Challenge state changed/)
   assert.equal(query("select count(*) from class_archive_internal.exam_attempts where paper_id="+quote(raceId),'after_exam'),race[1].status==='fulfilled'?'1':'0')
   const blank=challenge()
-  assert.equal(query('select grader from class_archive_internal.exam_papers where id='+quote(blank),'after_exam'),'3')
+  assert.equal(query('select grader from class_archive_internal.exam_papers where id='+quote(blank),'after_exam'),'4')
   const results=await Promise.all(Array.from({length:4},()=>{
     const child=asyncRun('psql',[...psql,'-d','after_exam'],{env})
     child.child.stdin.end(discardDraft(blank))

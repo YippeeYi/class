@@ -12,8 +12,8 @@ import { QuizMarkupContent } from '@/components/archive/markup-content'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { PersonPicker } from '@/components/archive/person-picker'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { Endpoints } from '@/features/games/endpoints'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
@@ -24,7 +24,11 @@ function options(people: { id: string; name: string }[]) {
 }
 
 function Text({ text }: { text: string }) {
-  return <span className="font-book text-reading whitespace-pre-wrap">{useFilteredText(text)}</span>
+  return (
+    <span className="wrap-anywhere font-book text-reading whitespace-pre-wrap">
+      {useFilteredText(text)}
+    </span>
+  )
 }
 
 type Assignment = Extract<Question, { type: 'links' | 'pair' }>
@@ -446,11 +450,12 @@ export function ExamQuestion({
       </blockquote>
       {q.type === 'fill' ? (
         onChange && (
-          <Input
+          <Textarea
+            rows={1}
             aria-label="填写答案"
             autoComplete="off"
-            className="min-h-11"
-            maxLength={64}
+            className="min-h-11 max-h-40 resize-none"
+            maxLength={q.extended ? 8192 : 64}
             value={String(value ?? '')}
             onChange={(e) => onChange(e.target.value)}
           />

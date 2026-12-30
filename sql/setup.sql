@@ -2711,37 +2711,134 @@ $$;
 revoke all on function class_archive_internal.exam_now(),class_archive_internal.exam_active(date,timestamptz,date),
   class_archive_internal.exam_inputs() from public,anon,authenticated,service_role;
 
+-- Only trusted, prevalidated chunks are addressable. An unpublished version
+-- never enters the draw, even if its upload is interrupted.
+create table class_archive_internal.exam_pool (
+  version uuid not null, batch int not null, seq int not null, kind text not null,
+  grp text not null, item jsonb not null, primary key(version,batch,seq)
+);
+create index exam_pool_draw on class_archive_internal.exam_pool(version,kind,grp);
+create table class_archive_internal.exam_batches (
+  version uuid not null, batch int not null, revision text not null, digest text not null,
+  sources uuid[] not null, staged_at timestamptz not null default clock_timestamp(),
+  primary key(version,batch)
+);
+alter table class_archive_internal.exam_pool enable row level security;
+alter table class_archive_internal.exam_batches enable row level security;
+revoke all on class_archive_internal.exam_pool,class_archive_internal.exam_batches from public,anon,authenticated,service_role;
+
+create function class_archive_internal.exam_normalize(v text) returns text
+language sql immutable set search_path=pg_catalog,pg_temp as $$
+  select lower(btrim(regexp_replace(v,U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+',' ','g')))
+$$;
+
+create function class_archive_internal.exam_marks_v4(items jsonb, answers jsonb)
+returns jsonb language plpgsql immutable set search_path=pg_catalog,pg_temp as $$
+declare i jsonb; a jsonb; marks jsonb:='[]'; v text;
+begin
+  if jsonb_typeof(answers) is distinct from 'array' or jsonb_array_length(answers)<>jsonb_array_length(items)
+    then raise exception 'Invalid answer count' using errcode='22023'; end if;
+  for i in select value from jsonb_array_elements(items) loop
+    a:=answers->jsonb_array_length(marks);
+    if i#>>'{question,type}'='fill' and a<>'null' then
+      v:=a#>>'{}';
+      if jsonb_typeof(a)<>'string' or octet_length(v)>32768 then raise exception 'Invalid text' using errcode='22023'; end if;
+      marks:=marks||jsonb_build_array(case when class_archive_internal.exam_normalize(v)=class_archive_internal.exam_normalize(i->>'answer')
+        then (i#>>'{question,points}')::int else 0 end);
+    else
+      marks:=marks||class_archive_internal.exam_marks_v3(jsonb_build_array(i),jsonb_build_array(a));
+    end if;
+  end loop;
+  return marks;
+end $$;
+
+-- Find an augmenting path from each slot. At most N-1 groups can already
+-- be occupied, so N distinct neighbours per type preserve every feasible match.
+create function class_archive_internal.exam_assignment(v uuid, rules jsonb, salt uuid)
+returns text[] language plpgsql stable set search_path=pg_catalog,pg_temp as $$
+declare
+  types text[]; choices jsonb:='{}'; matches text[]; parents int[]; queue int[];
+  n int; root int; current_slot int; occupied int; cursor_pos int; k text; g text; tmp text;
+begin
+  select array_agg(r->>'type' order by pos,t) into types
+    from jsonb_array_elements(rules) with ordinality rs(r,pos),generate_series(1,(r->>'count')::int) t;
+  n:=cardinality(types);
+  matches:=array_fill(null::text,array[n]);
+  for k in select distinct unnest(types) loop
+    choices:=choices||jsonb_build_object(k,(select jsonb_agg(grp order by rank,grp) from (
+      select grp,md5(salt::text||':group:'||k||':'||grp) rank from (
+        select distinct grp from class_archive_internal.exam_pool where version=v and kind=k
+      ) groups order by rank,grp limit n
+    ) ordered));
+  end loop;
+  for root in 1..n loop
+    queue:=array[root]; cursor_pos:=1; parents:=array_fill(0,array[n]);
+    <<search>>
+    while cursor_pos<=cardinality(queue) loop
+      current_slot:=queue[cursor_pos]; cursor_pos:=cursor_pos+1;
+      if choices->types[current_slot]='null' then exit; end if;
+      for g in select value from jsonb_array_elements_text(choices->types[current_slot]) loop
+        occupied:=array_position(matches,g);
+        if occupied is null then
+          while current_slot<>0 loop
+            tmp:=matches[current_slot]; matches[current_slot]:=g;
+            g:=tmp; current_slot:=parents[current_slot];
+          end loop;
+          exit search;
+        elsif not occupied=any(queue) then
+          queue:=array_append(queue,occupied); parents[occupied]:=current_slot;
+        end if;
+      end loop;
+    end loop;
+    if matches[root] is null then raise exception 'No complete exam allocation' using errcode='22023'; end if;
+  end loop;
+  return matches;
+end $$;
+revoke all on function class_archive_internal.exam_assignment(uuid,jsonb,uuid),
+  class_archive_internal.exam_normalize(text),class_archive_internal.exam_marks_v4(jsonb,jsonb)
+  from public,anon,authenticated,service_role;
+
 create or replace function public.manage_exam_bank(bank jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 declare
   revision text; item jsonb; q jsonb; stats jsonb; n int; groups int; item_count int;
+  v uuid; part int; checksum text; actual int; previous uuid;
 begin
   if bank is null then return class_archive_internal.exam_inputs(); end if;
-  perform pg_advisory_xact_lock(49131,701);
-  revision:=class_archive_internal.exam_inputs()->>'revision';
-  if bank->>'revision' is distinct from revision then
-    raise exception 'Exam source changed' using errcode='40001';
-  end if;
-  if jsonb_typeof(bank->'items') is distinct from 'array' or bank->>'version' is null
+  v:=(bank->>'version')::uuid;
+  revision:=bank->>'revision';
+  if v is null or revision is null or bank->>'grader' is distinct from '4'
     or jsonb_typeof(bank->'diameter') is distinct from 'number' or bank->>'seed' is null
-    or bank->>'grader' is distinct from '3'
     or bank->'rules' is distinct from '[{"type":"choice","count":8,"points":5},{"type":"judge","count":2,"points":5},{"type":"fill","count":2,"points":5},{"type":"links","count":2,"points":10},{"type":"pair","count":2,"points":10}]'::jsonb
-    or not class_archive_internal.exam_visible(bank->'items')
-    or exists(select from jsonb_array_elements(bank->'items') i where
-      not (i ?& array['question','answer','group','sources']) or jsonb_array_length(i->'sources')<1
-      or (i->'question')-array['type','prompt','body','options','people','records','start','end','minSteps','maxSteps','preview','clues'] <> '{}')
-    or exists(select from jsonb_array_elements(bank->'rules') r where
-      (select count(distinct i->>'group') from jsonb_array_elements(bank->'items') i
-       where i#>>'{question,type}'=r->>'type')<(r->>'count')::int)
-    then raise exception 'Invalid exam bank' using errcode='22023'; end if;
-  select count(*),count(distinct least(i#>>'{question,start}',i#>>'{question,end}')||'/'||
-      greatest(i#>>'{question,start}',i#>>'{question,end}')) into item_count,groups
-    from jsonb_array_elements(bank->'items') i where i#>>'{question,type}'='links';
-  if groups<6 or groups<>item_count then raise exception 'Insufficient distinct routes'; end if;
+    then raise exception 'Invalid exam version' using errcode='22023'; end if;
+  if not (bank ? 'batch') then perform pg_advisory_xact_lock(49131,701); end if;
+  perform pg_advisory_xact_lock(hashtextextended(v::text,415));
+  if bank ? 'items' then
+    part:=coalesce((bank->>'batch')::int,0);
+    checksum:=encode(sha256(convert_to((bank->'items')::text,'UTF8')),'hex');
+    if exists(select from class_archive_internal.exam_batches x where x.version=v and x.batch=part) then
+      if exists(select from class_archive_internal.exam_batches x where x.version=v and x.batch=part
+        and x.digest=checksum and x.revision=bank->>'revision') then return bank->'version'; end if;
+      raise exception 'Chunk mismatch' using errcode='22023';
+    end if;
+    if part<0 or jsonb_typeof(bank->'items')<>'array' or jsonb_array_length(bank->'items')<1
+      or exists(select from class_archive_internal.exam_bank where version=v)
+      or exists(select from jsonb_array_elements(bank->'items') i where
+        not (i ?& array['question','answer','group','sources']) or jsonb_array_length(i->'sources')<1
+        or i#>>'{question,type}' not in ('choice','fill','judge','links','pair')
+        or (i->'question')-array['type','prompt','body','options','people','records','start','end','minSteps','maxSteps','preview','clues','extended'] <> '{}'
+        or (i#>>'{question,type}' in ('choice','fill','judge') and (i->>'group' is distinct from i#>>'{sources,0}'))
+        or (i#>>'{question,type}'='fill' and (octet_length(i->>'answer')>32768 or class_archive_internal.exam_normalize(i->>'answer')=''))
+        or (i#>>'{question,type}' in ('choice','judge') and (i#>'{question,options}'->((i->>'answer')::int) is null or
+          (select count(distinct class_archive_internal.exam_normalize(label)) from jsonb_array_elements_text(i#>'{question,options}') t(label))
+          <>case when i#>>'{question,type}'='choice' then 4 else 2 end))
+        or (i ? 'variants' and (i#>>'{question,type}'<>'judge' or i->>'answer'<>'1'
+          or jsonb_array_length(i->'variants')<1 or position('⟦替换目标⟧' in i#>>'{question,body}')=0)))
+      then raise exception 'Invalid exam batch' using errcode='22023'; end if;
   for item in select value from jsonb_array_elements(bank->'items') where value#>>'{question,type}'='links' loop
     q:=item->'question';
     n:=jsonb_array_length(q->'records');
-    if not (item ?& array['six','members']) or not (q ?& array['people','records','start','end'])
+    if item->>'group' is distinct from (q->>'start')||'/'||(q->>'end') or (q->>'start') collate "C">=(q->>'end') collate "C" or not (item ?& array['six','members']) or not (q ?& array['people','records','start','end'])
        or q->'minSteps' is distinct from '2'::jsonb or q->'maxSteps' is distinct from '6'::jsonb
        or q-array['people','records','start','end','type','minSteps','maxSteps']<>'{}'
        or q->>'start'=q->>'end'
@@ -2760,20 +2857,49 @@ begin
        or (select count(distinct s) from jsonb_array_elements_text(item->'sources') s)<>n
        or jsonb_array_length(item->'sources')<>n or jsonb_array_length(item->'members')<>n
        or jsonb_array_length(item->'answer')<3 or jsonb_array_length(item->'six')<>11
-       or (select count(distinct v) from jsonb_array_elements_text(item->'six') with ordinality t(v,j) where j%2=1)<>6
+       or (select count(distinct t.v) from jsonb_array_elements_text(item->'six') with ordinality t(v,j) where j%2=1)<>6
        or class_archive_internal.exam_marks_v3(jsonb_build_array(item,item),jsonb_build_array(item->'answer',item->'six'))
           is distinct from jsonb_build_array(10,greatest(2,jsonb_array_length(item->'answer')-1))
        then raise exception 'Invalid six-step evidence' using errcode='22023'; end if;
   end loop;
+
+    insert into class_archive_internal.exam_batches(version,batch,revision,digest,sources)
+      select v,part,bank->>'revision',checksum,array_agg(distinct src::uuid)
+      from jsonb_array_elements(bank->'items') i, jsonb_array_elements_text(i->'sources') s(src);
+    insert into class_archive_internal.exam_pool(version,batch,seq,kind,grp,item)
+      select v,part,pos,i#>>'{question,type}',i->>'group',i
+      from jsonb_array_elements(bank->'items') with ordinality t(i,pos);
+    if bank ? 'batch' then return bank->'version'; end if;
+  end if;
+  perform pg_advisory_xact_lock(49131,701);
+  if revision is distinct from (class_archive_internal.exam_inputs()->>'revision') then
+    raise exception 'Exam source changed' using errcode='40001'; end if;
+  select version into previous from class_archive_internal.exam_bank;
+  if previous=v then return bank->'version'; end if;
+  if not (select count(*)=coalesce((bank->>'batches')::int,1) and min(batch)=0 and max(batch)=count(*)-1
+      and bool_and(x.revision=bank->>'revision') from class_archive_internal.exam_batches x where version=v)
+    or exists(select from (select distinct unnest(sources) id from class_archive_internal.exam_batches where version=v) s
+      where not exists(select from public.class_records r where r.archive_id=s.id and not r.hidden and r.chapter='main'))
+    then raise exception 'Incomplete or stale exam source' using errcode='22023'; end if;
+  select count(*) into actual from class_archive_internal.exam_pool where version=v;
+  if actual<>coalesce((bank->>'total')::int,jsonb_array_length(bank->'items')) then
+    raise exception 'Incomplete exam bank' using errcode='22023'; end if;
+  select count(*),count(distinct grp) into item_count,groups from class_archive_internal.exam_pool where version=v and kind='links';
+  if groups<6 then raise exception 'Insufficient distinct routes'; end if;
+  perform class_archive_internal.exam_assignment(v,bank->'rules',v);
   stats:=jsonb_build_object('revision',revision,'generated',clock_timestamp(),'diameter',bank->'diameter',
-    'seed',bank->'seed','six',item_count,'pending',false,
-    'counts',(select jsonb_object_agg(kind,total) from (select i#>>'{question,type}' kind,count(*) total from jsonb_array_elements(bank->'items') i group by 1) c),
-    'distances',(select jsonb_object_agg(d,total) from (select (jsonb_array_length(i->'answer')+1)/2 d,count(*) total
-      from jsonb_array_elements(bank->'items') i where i#>>'{question,type}'='links' group by 1) c));
+    'seed',bank->'seed','six',item_count,'pending',false,'groups',groups,
+    'counts',(select jsonb_object_agg(kind,total) from (select kind,count(*) total from class_archive_internal.exam_pool where version=v group by 1) c),
+    'distances',(select jsonb_object_agg(d,total) from (select (jsonb_array_length(pool.item->'answer')+1)/2 d,count(*) total
+      from class_archive_internal.exam_pool pool where version=v and kind='links' group by 1) c));
   begin
     insert into class_archive_internal.exam_bank(version,rules,items,publication)
-    values ((bank->>'version')::uuid,bank->'rules',bank->'items',stats)
+    values (v,bank->'rules','[]',stats)
     on conflict(singleton) do update set version=excluded.version,rules=excluded.rules,items=excluded.items,publication=excluded.publication;
+    -- Keep the previous bank and recent interrupted uploads. Frozen papers own their items.
+    with expired as (delete from class_archive_internal.exam_batches x where x.version<>v and x.version<>previous
+      and x.staged_at<clock_timestamp()-interval '1 day' returning x.version,x.batch)
+    delete from class_archive_internal.exam_pool p using expired e where p.version=e.version and p.batch=e.batch;
   exception when others then
     raise exception 'Exam installation failed' using errcode='P7112';
   end;
@@ -2833,12 +2959,38 @@ end $$;
 revoke all on function public.publish_exam_archive(text,uuid,jsonb,text,jsonb) from public,anon,authenticated;
 grant execute on function public.publish_exam_archive(text,uuid,jsonb,text,jsonb) to service_role;
 
+create function class_archive_internal.exam_draw(v uuid,rules jsonb,salt uuid)
+returns jsonb language plpgsql stable set search_path=pg_catalog,pg_temp as $$
+declare
+  allocation text[]; slot int:=0; alternative text;
+  section jsonb; chosen jsonb; picked jsonb:='[]';
+begin
+  allocation:=class_archive_internal.exam_assignment(v,rules,salt);
+  for section in select value from jsonb_array_elements(rules) loop
+    for idx in 1..(section->>'count')::int loop
+      slot:=slot+1;
+      select p.item into strict chosen from class_archive_internal.exam_pool p
+        where p.version=v and p.kind=section->>'type' and p.grp=allocation[slot]
+        order by md5(salt::text||':variant:'||p.grp||':'||p.batch||':'||p.seq) limit 1;
+      if chosen ? 'variants' then
+        select value into strict alternative from jsonb_array_elements_text(chosen->'variants')
+          order by md5(salt::text||':statement:'||value) limit 1;
+        chosen:=jsonb_set(chosen-'variants','{question}',replace((chosen->'question')::text,'⟦替换目标⟧',
+            substr(to_jsonb(alternative)::text,2,length(to_jsonb(alternative)::text)-2))::jsonb);
+      end if;
+      picked:=picked||jsonb_build_array(jsonb_set(chosen,'{question,points}',section->'points'));
+    end loop;
+  end loop;
+  return picked;
+end $$;
+revoke all on function class_archive_internal.exam_draw(uuid,jsonb,uuid) from public,anon,authenticated,service_role;
+
 -- A daily run and a first reader racing one another must see exactly one snapshot.
 create or replace function class_archive_internal.make_exam(owner_id uuid default null,nonce uuid default null)
 returns uuid language plpgsql set search_path=pg_catalog,pg_temp as $$
 declare
   d date; pid uuid; salt uuid:=gen_random_uuid(); b class_archive_internal.exam_bank;
-  section jsonb; chosen jsonb; picked jsonb:='[]'; used text[]:='{}'; total integer;
+  picked jsonb;
 begin
   perform pg_advisory_xact_lock_shared(49131,701);
   if owner_id is null then
@@ -2857,28 +3009,13 @@ begin
   end if;
   select * into strict b from class_archive_internal.exam_bank;
   if b.publication->>'revision' is distinct from (class_archive_internal.exam_inputs()->>'revision')
-    or (b.publication->>'pending')::boolean or not class_archive_internal.exam_visible(b.items)
+    or (b.publication->>'pending')::boolean
     then raise exception 'Exam bank pending' using errcode='P0002'; end if;
-  for section in select value from jsonb_array_elements(b.rules) loop
-    total:=(section->>'count')::int;
-    for chosen in
-      select item from (
-        select distinct on (i->>'group') i item,md5(salt::text||ordinality::text) draw
-        from jsonb_array_elements(b.items) with ordinality candidates(i,ordinality)
-        where i#>>'{question,type}'=section->>'type' and not (i->>'group'=any(used))
-          and class_archive_internal.exam_visible(jsonb_build_array(i))
-        order by i->>'group',draw
-      ) pool order by draw limit total
-    loop
-      picked:=picked||jsonb_build_array(jsonb_set(chosen,'{question,points}',section->'points'));
-      used:=array_append(used,chosen->>'group');
-      total:=total-1;
-    end loop;
-    if total<>0 then raise exception 'Insufficient distinct exam sources' using errcode='P0002'; end if;
-  end loop;
+  picked:=class_archive_internal.exam_draw(b.version,b.rules,salt);
+  if not class_archive_internal.exam_visible(picked) then raise exception 'Paper withdrawn' using errcode='P0002'; end if;
   insert into class_archive_internal.exam_papers(exam_day,creator,request_id,seed,bank_version,items,grader,created_at)
     values(d,owner_id,nonce,salt,b.version,picked,
-      case when picked @> '[{"question":{"type":"links","maxSteps":6}}]' then 3 else 2 end,class_archive_internal.exam_now()) returning id into pid;
+      4,class_archive_internal.exam_now()) returning id into pid;
   return pid;
 end $$;
 
@@ -2892,7 +3029,7 @@ declare
 begin
   if public.has_class_record_access() is not true then raise insufficient_privilege; end if;
   if action is null or action not in ('today','challenge','read','submit','practice','history','library','catalog','reveal','forget','clock')
-    or jsonb_typeof(payload) is distinct from 'object' or octet_length(payload::text)>16384
+    or jsonb_typeof(payload) is distinct from 'object' or octet_length(payload::text)>(case when action in ('submit','practice') then 131072 else 16384 end)
     then raise exception 'Invalid request' using errcode='22023'; end if;
   select id into sid from public.invite_access_sessions
     where token_hash=public.hash_invite_secret(current_setting('request.headers')::jsonb->>'x-class-record-access')
@@ -3009,6 +3146,7 @@ begin
     case p.grader
       when 1 then grades:=class_archive_internal.exam_marks_v1(p.items,payload->'answers');
       when 2 then grades:=class_archive_internal.exam_marks_v2(p.items,payload->'answers');
+      when 4 then grades:=class_archive_internal.exam_marks_v4(p.items,payload->'answers');
       when 3 then grades:=class_archive_internal.exam_marks_v3(p.items,payload->'answers');
       else raise exception 'Unsupported rubric';
     end case;

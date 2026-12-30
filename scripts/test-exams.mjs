@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 import {annotationFixture} from './test-annotations.mjs'
 import {classmates,events} from './sample/deduction.mjs'
 import {archiveFacts,guessRound} from '../frontend/src/features/games/guess.ts'
-import {bankStatus,preparePublication,assignments,compileBank,shortestPath,verifySix} from './exam-bank.mjs'
+import {stageBank,bankStatus,preparePublication,assignments,compileBank,shortestPath,verifySix} from './exam-bank.mjs'
 
 const migration='20261228001600_archive_exams'
 export function priorBank(bank){
@@ -14,6 +14,7 @@ export function priorBank(bank){
   delete copy.grader
   for(const {question:q,answer} of copy.items){
     delete q.preview
+    delete q.extended
     if(q.type==='links'){
       delete q.maxSteps
       delete q.minSteps
@@ -82,7 +83,7 @@ export async function examFixture(){
   assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例|遮蔽公式|未公开注释|private-image|private-video/)
   const paths=bank.items.filter(i=>i.question.type==='links')
   assert(paths.some(item=>item.question.records.some(r=>r.body.startsWith('没有出现姓名'))))
-  assert.equal(new Set(paths.map(i=>i.group)).size,paths.length)
+  assert(new Set(paths.map(i=>i.group)).size>=6)
   assert.deepEqual(compileBank(source).items,bank.items)
   for(const item of paths){
     assert(verifySix(item))
@@ -102,6 +103,63 @@ export async function examFixture(){
   await db.exec("insert into invite_codes(code_hash,access_level) values (hash_invite_secret('FIXTURE-MAIN'),'normal')")
   const main=(await scalar("verify_invite_code('FIXTURE-MAIN')")).accessToken
   return {...fixture,main,call,closeDay,bank,source,install}
+}
+
+async function testAllocation(){
+  const {bank,source,install,db,scalar,call,normal,rpc}=await examFixture()
+  try{
+    const groups=[...new Set(bank.items.filter(i=>i.question.type==='choice').map(i=>i.group))]
+      .filter(g=>['judge','fill'].every(kind=>bank.items.some(i=>i.group===g&&i.question.type===kind)))
+    assert(groups.length>=12)
+    const pick=(kind,start,count)=>groups.slice(start,start+count).map(g=>bank.items.find(i=>i.question.type===kind&&i.group===g))
+    const links=[...new Map(bank.items.filter(i=>i.six).map(i=>[i.group,i])).values()].slice(0,6)
+    const pairs=bank.items.filter(i=>i.question.type==='pair')
+    const fills=structuredClone(pick('fill',10,2))
+    fills[0].answer='Ab C!？'.repeat(100)
+    const build=n=>({...bank,version:randomUUID(),items:[...pick('choice',0,n),...pick('judge',0,2),...fills,...links,...pairs]})
+    await assert.rejects(install(build(8)),/No complete exam allocation/)
+    const valid=build(10)
+    const seeds=Array.from({length:96},(_,i)=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0'))
+    const samples=version=>scalar(`(select jsonb_agg(to_jsonb(class_archive_internal.exam_assignment($1,$2,seed::uuid)) order by seed)
+      from unnest($3::text[]) t(seed))`,[version,JSON.stringify(bank.rules),seeds])
+    await install(valid)
+    const first=await samples(valid.version)
+    for(const allocation of first){
+      assert.deepEqual(allocation.slice(0,8).sort(),groups.slice(2,10).sort())
+      assert.deepEqual(allocation.slice(8,10).sort(),groups.slice(0,2).sort())
+      assert.equal(new Set(allocation).size,16)
+    }
+    const variants=compileBank({...source,records:[...source.records].reverse()}).items
+    const extra=variants.find(i=>i.six&&links.some(l=>l.group===i.group&&l.sources.slice().sort().join()!==i.sources.slice().sort().join()))
+    assert(extra)
+    const expanded=build(10)
+    expanded.items.push(extra)
+    const send=(url,opt)=>rpc('',url.split('/').at(-1),JSON.parse(opt.body),'service_role')
+    const header=await stageBank(send,expanded)
+    await assert.rejects(install({...header,batches:header.batches+1}))
+    assert.equal(await install(header),expanded.version)
+    assert.deepEqual(await samples(expanded.version),first,'variants cannot affect group sampling')
+    const draw=seed=>scalar('class_archive_internal.exam_draw($1,$2,$3)',[expanded.version,JSON.stringify(bank.rules),seed])
+    assert.deepEqual(await draw(seeds[0]),await draw(seeds[0]))
+    const selected=new Set()
+    for(const [i,a] of first.entries()){
+      if(!a.includes(extra.group))continue
+      selected.add((await draw(seeds[i])).find(q=>q.group===extra.group).sources.join())
+    }
+    assert.equal(selected.size,2)
+    const paper=await call(normal,'challenge',null,{request:randomUUID()})
+    const items=await scalar('(select items from class_archive_internal.exam_papers where id=$1)',[paper.id])
+    const answers=items.map(i=>i.answer)
+    const fill=items.findIndex(i=>i.answer===fills[0].answer)
+    answers[fill]='　 '+fills[0].answer.toUpperCase().replaceAll(' ','\n\t　 ')+' '
+    const cmp=answer=>scalar('class_archive_internal.exam_marks_v4($1,$2)',[JSON.stringify([items[fill]]),JSON.stringify([answer])])
+    assert.deepEqual(await cmp(answers[fill]),[5])
+    assert.deepEqual(await cmp(answers[fill].replace('!','')),[0])
+    assert.deepEqual(await cmp('其他称呼'),[0])
+    const result=await call(normal,'submit',paper.id,{answers})
+    assert.equal(result.result.score,100)
+    console.log('Allocation passed: forced A1/A2, impossible quotas, deterministic draw and identical groups over 96 seeds, extended fill.')
+  }finally{await db.close()}
 }
 
 async function testLaunch(){
@@ -195,6 +253,7 @@ async function testLaunch(){
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
+ await testAllocation()
  await testLaunch()
  const {db,normal,admin,main,scalar,call,closeDay,bank,source,install,rpc}=await examFixture()
  try{
@@ -240,9 +299,10 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     assert.deepEqual(await pairGrade(value),[expected])
   }
   for(const invalid of [[a,a,c],[a,b,'missing'],[a,b],[a,b,null],a,[1,2,3]])await assert.rejects(pairGrade(invalid))
-  assert.equal(await scalar('(select grader from class_archive_internal.exam_papers where id=$1)',[id]),3)
+  assert.equal(await scalar('(select grader from class_archive_internal.exam_papers where id=$1)',[id]),4)
   await testGrades(async(item,value)=>(await scalar('class_archive_internal.exam_marks_v3($1::jsonb,$2::jsonb)',[JSON.stringify([item]),JSON.stringify([value])]))[0])
-  const multi=priorBank(bank).items.find(i=>i.question.type==='links'&&i.question.steps===4&&i.question.start.startsWith('s')&&i.question.end.startsWith('s'))
+  const multi=priorBank(bank).items.find(i=>i.question.type==='links'&&i.question.steps===4&&i.question.start.startsWith('s')&&i.question.end.startsWith('s')&&
+    Array.from({length:8},(_,n)=>i.members.some(m=>m.includes('s'+n)&&m.includes('s'+((n+1)%8)))).every(Boolean))
   assert(multi,'ring has two shortest routes')
   const q=multi.question
   const alternate=[]
@@ -258,7 +318,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   const grade=a=>scalar('class_archive_internal.exam_marks_v1($1::jsonb,$2::jsonb)',[JSON.stringify([{...multi,question:{...q,points:10}}]),JSON.stringify([a])])
   assert.deepEqual(await grade(alternate),[10])
   for(const v of [2,3]){
-    const path=v===2?multi:bank.items.find(i=>i.group===multi.group)
+    const path=v===2?multi:bank.items.find(i=>i.group===multi.group&&i.sources.join()===multi.sources.join())
     for(const a of [alternate,multi.answer]){
       const marks=await scalar('class_archive_internal.exam_marks_v'+v+'($1::jsonb,$2::jsonb)',[JSON.stringify([{...path,question:{...path.question,points:10}}]),JSON.stringify([a])])
       assert.deepEqual(marks,[10])
@@ -409,6 +469,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   await assert.rejects(library(normal))
   for(const action of ['reveal','catalog','forget'])await assert.rejects(call(normal,action,challenge.id),e=>e.code==='42501')
   await assert.rejects(call(normal,'forget',blank.id,draft),e=>e.code==='42501')
+  await assert.rejects(db.exec(await readFile('supabase/rollbacks/20261230062234_exam_launch.down.sql','utf8')),/Keep launch/)
+  await db.exec("insert into class_archive_internal.exam_papers(creator,request_id,bank_version,grader,items) select gen_random_uuid(),gen_random_uuid(),bank_version,3,items from class_archive_internal.exam_papers where grader=4 limit 1")
   await assert.rejects(db.exec(await readFile('supabase/rollbacks/20261229151128_exam_variable_paths.down.sql','utf8')),/Keep the active/)
   await db.exec(await readFile('supabase/rollbacks/20261229074303_exam_draft_forget.down.sql','utf8'))
   await db.exec(await readFile('supabase/rollbacks/20261228163542_exam_review.down.sql','utf8'))
