@@ -260,8 +260,9 @@ function shiftCorrections(
 function randomizeTokenJudge(
   question: PlayQuestion,
   template: Extract<JudgeTemplate, { kind: 'token' }>,
+  random: () => number,
 ) {
-  if (Math.random() >= 0.5) {
+  if (random() >= 0.5) {
     return {
       ...question,
       body: template.originalBody,
@@ -284,25 +285,30 @@ function randomizeTokenJudge(
         return map
       }, new Map<string, ReplacementPerson>()),
     ].map(([, value]) => value)
-    const targetCount = markerGroups.length ? 1 + randomIndex(markerGroups.length) : 0
-    for (const group of shuffle(markerGroups).slice(0, targetCount)) {
+    const targetCount = markerGroups.length ? 1 + randomIndex(markerGroups.length, random) : 0
+    for (const group of shuffle(markerGroups, random).slice(0, targetCount)) {
       const replacementPerson = pickRandom(
-        shuffle(template.replacementPeople).filter(
+        shuffle(template.replacementPeople, random).filter(
           (person) =>
             person.id !== group.id && person.labels.some((label) => label && !body.includes(label)),
         ),
+        random,
       )
       if (!replacementPerson) continue
       const replacementLabels = replacementPerson.labels.filter(
         (label) => label && !body.includes(label),
       )
       if (!replacementLabels.length) continue
-      const labelsToReplace = Math.random() < 0.76 ? group.labels : [pickRandom(group.labels) || '']
+      const labelsToReplace =
+        random() < 0.76 ? group.labels : [pickRandom(group.labels, random) || '']
       for (const label of labelsToReplace.sort((a, b) => b.length - a.length)) {
         if (!label || !body.includes(label)) continue
-        const replacement = pickRandom(replacementLabels.filter((item) => item !== label))
+        const replacement = pickRandom(
+          replacementLabels.filter((item) => item !== label),
+          random,
+        )
         if (!replacement) continue
-        const replaced = replaceRandomOccurrence(body, label, replacement)
+        const replaced = replaceRandomOccurrence(body, label, replacement, random)
         if (!replaced) continue
         shiftCorrections(corrections, replaced.change)
         body = replaced.text
@@ -311,16 +317,19 @@ function randomizeTokenJudge(
       }
     }
   } else {
-    const marker = pickRandom(template.markers)
+    const marker = pickRandom(template.markers, random)
     const replacement = marker
       ? pickRandom(
-          shuffle(template.replacementPool).filter(
+          shuffle(template.replacementPool, random).filter(
             (item) => item !== marker.label && item !== marker.id && !body.includes(item),
           ),
+          random,
         )
       : undefined
     const replaced =
-      marker && replacement ? replaceRandomOccurrence(body, marker.label, replacement) : null
+      marker && replacement
+        ? replaceRandomOccurrence(body, marker.label, replacement, random)
+        : null
     if (replaced && marker && replacement) {
       body = replaced.text
       markupBody = replaceOccurrence(markupBody, marker.label, replacement, replaced.occurrence)
@@ -348,12 +357,12 @@ function randomizeTokenJudge(
   }
 }
 
-function randomizeQuestion(question: PlayQuestion) {
+function randomizeQuestion(question: PlayQuestion, random: () => number) {
   const template = question.judgeTemplate
   if (!template) return question
   if (template.kind === 'author') {
-    const wrongAuthor = pickRandom(shuffle(template.alternatives))
-    const correct = Math.random() >= 0.5 || !wrongAuthor
+    const wrongAuthor = pickRandom(shuffle(template.alternatives, random), random)
+    const correct = random() >= 0.5 || !wrongAuthor
     const sideText = correct ? template.answer : wrongAuthor || template.answer
     return {
       ...question,
@@ -365,7 +374,7 @@ function randomizeQuestion(question: PlayQuestion) {
       explanation: correct ? '' : `正确的记录人是“${template.answer}”。`,
     }
   }
-  return randomizeTokenJudge(question, template)
+  return randomizeTokenJudge(question, template, random)
 }
 
 export function buildQuestions(
@@ -373,6 +382,7 @@ export function buildQuestions(
   people: Person[],
   quotes: Quote[],
   full = false,
+  random = Math.random,
 ) {
   const eligible = records.filter(
     (record) =>
@@ -408,14 +418,15 @@ export function buildQuestions(
     if (!body) continue
 
     for (const content of ['person', 'quote'] as const) {
-      const marker = markerFor(record, content)
+      const marker = markerFor(record, content, random)
       if (!marker || !body.includes(marker.label)) continue
       const options =
         content === 'person'
-          ? personChoicePool(marker, personLabels)
+          ? personChoicePool(marker, personLabels, random)
           : choicePool(
               marker.label,
               quoteOptions.filter((item) => !body.includes(item)),
+              random,
             )
       if (options.length === 4) {
         questions.push({
@@ -468,7 +479,7 @@ export function buildQuestions(
     if (sourceType !== 'record') continue
     if (record.author) {
       if (authors.length >= 4) {
-        const choices = choicePool(record.author, authors)
+        const choices = choicePool(record.author, authors, random)
         if (choices.length === 4)
           questions.push({
             ...baseQuestion(record, sourceType, 'author', 'choice'),
@@ -499,7 +510,7 @@ export function buildQuestions(
       })
     }
     if (record.date?.length === 10 && dates.length >= 4) {
-      const choices = dateChoicePool(record.date, dates)
+      const choices = dateChoicePool(record.date, dates, random)
       if (choices.length === 4)
         questions.push({
           ...baseQuestion(record, sourceType, 'date', 'choice'),
@@ -528,7 +539,7 @@ export function pickQuestion(questions: PlayQuestion[], random = Math.random) {
   const content = pickRandom(contents, random)
   const contentQuestions = sourceQuestions.filter((question) => question.content === content)
   const question = pickRandom(contentQuestions, random)
-  return question ? randomizeQuestion(question) : null
+  return question ? randomizeQuestion(question, random) : null
 }
 
 export function normalizeSecretQuestion(question: QuizQuestion): PlayQuestion {

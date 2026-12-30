@@ -30,7 +30,7 @@ assert.equal(connectionRound(buildGraph([ab],people,false)).length,1)
 for(let i=0;i<50;i++){
   const path=connectionRound(graph,()=>i/50)
   const start=path[0].from, goal=path.at(-1).to
-  assert.ok(path.length>=2 && path.length<=4)
+  assert.ok(path.length>=2 && path.length<=6)
   assert.equal(explore(graph,start).distances.get(goal),path.length)
   path.forEach(({to,record},j)=>assert.ok(moves(graph,start,goal,path.slice(0,j)).get(record).includes(to)))
 }
@@ -60,7 +60,7 @@ function checkTurns(g,path,random) {
   const current=path.at(-1)?.to ?? 'a'
   if(current==='d')return
   const choices=connectionChoices(g,'a','d',path,random)
-  assert.ok(choices.people.length<=4 && choices.records.length<=3)
+  assert.ok(choices.people.length<=4 && choices.records.length<=6)
   assert.equal(new Set(choices.people).size,choices.people.length)
   assert.equal(new Set(choices.records.map(r=>r.id)).size,choices.records.length)
   assert.ok(choices.records.every(r=>!r.hidden && choices.people.some(to=>sharesRecord(g,current,to,r))))
@@ -92,6 +92,15 @@ for(const n of [0,0.25,0.99]){
  assert.deepEqual(choices.people.sort(),['b','c','f'])
 }
 assert(orders.size>1)
+const dense=buildGraph(Array.from({length:9},(_,i)=>row(String(i),['a','b'])),people,false)
+assert.equal(connectionChoices(dense,'a','b',[]).records.length,6)
+for(const length of [3,5,6,8]){
+ const chain=Array.from({length:length+1},(_,i)=>({id:String(i),name:'同学'+i}))
+ const g=buildGraph(chain.slice(1).map((p,i)=>row(String(i),[String(i),p.id])),chain,false)
+ assert.equal(explore(g,'0').distances.get(String(length)),length)
+ assert.equal(connectionRound(g,()=>0).length,2)
+ assert.equal(remainingPath(g,'0',String(length),[]).length,length)
+}
 const sample=sampleArchive(false).tables.class_archive_records
 for(const rows of [sample,sample.filter(row=>row.chapter==='main')]){
   const preview=buildGraph(rows,samplePeople,false)

@@ -34,7 +34,7 @@ export function PersonLink({ person }: { person: Person }) {
 
 export function Excerpt({ record }: { record: RecordItem }) {
   return (
-    <div className="min-w-0 max-w-full font-book text-data whitespace-normal">
+    <div className="w-full min-w-0 max-w-full font-book text-data whitespace-normal">
       <QuizMarkupContent content={connectionPreview(record.content)} />
     </div>
   )

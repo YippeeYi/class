@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { interactiveSurfaceVariants } from '@/components/archive/interaction'
-import { QuizMarkupContent } from '@/components/archive/markup-content'
+import { MarkupContent } from '@/components/archive/markup-content'
 import { PageHeading } from '@/components/archive/page-heading'
 import { type RecordOrder, RecordOrderToggle } from '@/components/archive/record-order-toggle'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -145,8 +145,8 @@ export function QuotesPage() {
                         {quote.id}
                       </span>
                     </div>
-                    <blockquote id={`text-${id}`} className="my-4 font-book font-medium">
-                      <QuizMarkupContent content={quote.quote} />
+                    <blockquote id={`text-${id}`} className="my-4">
+                      <MarkupContent content={quote.quote} className="font-book font-medium" />
                     </blockquote>
                     <div className="quote-card-footer flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-meta">
                       <div id={`source-${id}`} className="grid min-w-0 gap-1">

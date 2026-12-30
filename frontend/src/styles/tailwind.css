@@ -1800,6 +1800,14 @@ body .app-interactive-media:not(:disabled):active {
   line-height: 1.7;
 }
 
+/* The card link covers ordinary text only. Redactions must never forward activation. */
+.quote-record-link
+  .record-markup
+  :is(a, button, .record-annotation, video, .record-redacted, .record-table-scroll) {
+  position: relative;
+  z-index: 2;
+}
+
 /* The quote source action already owns layout space. Only paint changes during
    hover/focus, keeping the card and text perfectly still while the footer and
    destination cue respond as one continuous surface. */

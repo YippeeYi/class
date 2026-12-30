@@ -1,9 +1,8 @@
-import { ArrowRight, ChevronDown, CornerUpLeft, RotateCcw, Route } from 'lucide-react'
+import { ArrowRight, CornerUpLeft, RotateCcw, Route } from 'lucide-react'
 import { useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   ChangeQuestion,
   QuestionCard,
@@ -204,7 +203,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   {choices.records.map((row) => (
                     <QuestionOption
                       key={recordStableKey(row)}
-                      className="grid grid-cols-1 justify-items-start gap-1 @min-[34rem]/question:grid-cols-[7rem_1fr]"
+                      className="grid grid-cols-1 justify-items-stretch gap-1 @min-[34rem]/question:grid-cols-[7rem_minmax(0,1fr)]"
                       aria-pressed={record === row}
                       onClick={() => {
                         setRecord(row)
@@ -254,21 +253,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
               </>
             ) : won ? (
               <Trail graph={graph} path={path} title="你的路径" />
-            ) : (
-              path.length > 0 && (
-                <Collapsible className="min-w-0">
-                  <CollapsibleTrigger
-                    render={<Button variant="ghost" className="group min-h-10" />}
-                  >
-                    <ChevronDown className="group-aria-expanded:rotate-180" />
-                    路径详情
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="py-2">
-                    <Trail graph={graph} path={path} />
-                  </CollapsibleContent>
-                </Collapsible>
-              )
-            )}
+            ) : null}
             {won && !sameTrail(reference, path) && (
               <Trail graph={graph} path={reference} title="参考最短路径" />
             )}

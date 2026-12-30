@@ -67,6 +67,56 @@ export function remainingPath(graph: Graph, start: string, goal: string, path: S
   return pathTo(explore(graph, current, new Set(path.map((step) => step.from))).parents, goal)
 }
 
+export function endpointSearch(graph: Graph, start: string) {
+  const search = explore(graph, start)
+  return { ...search, goals: [...search.distances].filter(([, d]) => d >= 2 && d <= 6) }
+}
+
+const keys = new WeakMap<RecordItem, string>()
+export function evidenceKey(row: RecordItem) {
+  const cached = keys.get(row)
+  if (cached) return cached
+  const key = `${row.date}|${previewText(connectionPreview(row.content)).replace(/\s/g, '')}`
+  keys.set(row, key)
+  return key
+}
+
+export function edgeRecords(graph: Graph, from: string, to: string, random: () => number) {
+  return shuffled(graph.edges.get(from)?.get(to) ?? [], random)
+}
+
+// Enumerate bounded alternatives, pruning any prefix that cannot finish in time.
+// Only exam generation needs full trails. Free play expands just the next hop.
+export function boundedRoutes(
+  graph: Graph,
+  start: string,
+  goal: string,
+  length: number,
+  back: Map<string, number>,
+  random: () => number,
+) {
+  const routes: string[][] = []
+  const path = [start]
+  let budget = 3000
+  function visit(id: string) {
+    if (id === goal) {
+      if (path.length === length + 1) routes.push([...path])
+      return
+    }
+    const left = length - path.length
+    for (const next of shuffled(graph.edges.get(id)?.keys() ?? [], random)) {
+      if (--budget < 0 || routes.length >= 32) return
+      if (path.includes(next) || (back.get(next) ?? Infinity) > left || (next === goal && left > 0))
+        continue
+      path.push(next)
+      visit(next)
+      path.pop()
+    }
+  }
+  visit(start)
+  return routes
+}
+
 export function connectionRound(graph: Graph, random = Math.random, previous?: Step[]) {
   const starts = [...graph.edges.keys()]
   const offset = Math.floor(random() * starts.length)
@@ -74,14 +124,14 @@ export function connectionRound(graph: Graph, random = Math.random, previous?: S
   for (let i = 0; i < starts.length; i++) {
     const start = starts[(i + offset) % starts.length]
     if (!start) continue
-    const { distances, parents } = explore(graph, start)
+    const { goals, parents } = endpointSearch(graph, start)
     const available = (goal: string) =>
       !(
         previous &&
         ((start === previous[0]?.from && goal === previous.at(-1)?.to) ||
           (goal === previous[0]?.from && start === previous.at(-1)?.to))
       )
-    const best = [...distances].filter(([goal, d]) => d >= 2 && d <= 4 && available(goal))
+    const best = goals.filter(([goal]) => available(goal))
     if (!best.length) {
       const neighbors = [...parents.values()].filter(
         (edge) => edge.from === start && available(edge.to),
@@ -139,17 +189,11 @@ export function connectionChoices(
   if (current === goal) return { people: [], records: [] }
   const { distances } = explore(graph, goal, new Set([start, ...path.map((s) => s.to)]))
   const neighbors = graph.edges.get(current)
-  const candidates = [...(neighbors?.keys() ?? [])].filter((id) => distances.has(id))
+  const candidates = shuffled(neighbors?.keys() ?? [], random).filter((id) => distances.has(id))
   const coverage = new Map<RecordItem, number>()
   for (const id of candidates)
     for (const row of neighbors?.get(id) ?? []) coverage.set(row, (coverage.get(row) ?? 0) + 1)
   const lengths = new Set<number>()
-  const keys = new Map<RecordItem, string>()
-  function key(r: RecordItem) {
-    if (!keys.has(r))
-      keys.set(r, r.date + '|' + previewText(connectionPreview(r.content)).replace(/\s/g, ''))
-    return keys.get(r) as string
-  }
   // Pick a real edge for each new distance first, then fill from other reachable branches.
   while (people.size < 4) {
     const priority = (id: string) => {
@@ -160,20 +204,29 @@ export function connectionChoices(
     let found = false
     for (const id of candidates) {
       if (people.has(id)) continue
-      const rows = shuffled(neighbors?.get(id) ?? [], random).sort(
+      const rows = edgeRecords(graph, current, id, random).sort(
         (a, b) => (coverage.get(b) ?? 0) - (coverage.get(a) ?? 0),
       )
       const row =
-        (records.size < 3 && rows.find((r) => !records.has(key(r)))) ||
-        rows.find((r) => records.get(key(r)) === r)
+        rows.find((r) => !records.has(evidenceKey(r))) ||
+        rows.find((r) => records.get(evidenceKey(r)) === r)
       if (!row) continue
       people.add(id)
       lengths.add(distances.get(id) ?? 0)
-      records.set(key(row), row)
+      records.set(evidenceKey(row), row)
       found = true
       break
     }
     if (!found) break
+  }
+  const extra = shuffled(coverage.keys(), random)
+  for (const row of extra) {
+    if (records.size === 6) break
+    if (
+      [...people].some((id) => neighbors?.get(id)?.includes(row)) &&
+      !records.has(evidenceKey(row))
+    )
+      records.set(evidenceKey(row), row)
   }
   return { people: shuffled(people, random), records: shuffled(records.values(), random) }
 }
