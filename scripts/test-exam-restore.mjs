@@ -56,7 +56,10 @@ try{
   const scope='20261230172500_exam_sources'
   const projection=await sqlFile('supabase/migrations/'+scope+'.sql')
   const undoScope=await sqlFile('supabase/rollbacks/'+scope+'.down.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5+'\n-- '+scope+'.sql\n'+projection)
+  const validation='20261231012500_exam_validation'
+  const fast=await sqlFile('supabase/migrations/'+validation+'.sql')
+  const undoFast=await sqlFile('supabase/rollbacks/'+validation+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5+'\n-- '+scope+'.sql\n'+projection+'\n-- '+validation+'.sql\n'+fast)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -137,6 +140,11 @@ try{
   assert.equal(query("select manage_exam_bank(null)->>'revision'"),restricted)
   query('begin;'+projection+'commit;')
   assert.notEqual(query("select manage_exam_bank(null)->>'revision'"),restricted)
+  const validators="select pg_get_functiondef('public.manage_exam_bank'::regproc)||pg_get_functiondef('class_archive_internal.exam_network_valid'::regproc)"
+  const previousValidators=query(validators)
+  query('begin;'+fast+undoFast+'commit;')
+  assert.equal(query(validators),previousValidators)
+  query('begin;'+fast+'commit;')
   const certified=compileBank(JSON.parse(query('select manage_exam_bank(null)')))
   await checkV5(async(item,value,v=5)=>JSON.parse(query('select class_archive_internal.exam_marks_v'+v+'('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
   await testGrades(async (item,value)=>JSON.parse(query('select class_archive_internal.exam_marks_v3('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
