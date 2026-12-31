@@ -28,7 +28,8 @@ assert.match(quiz, /normalizeText\(value\) === normalizeText\(current.answer\)/,
 assert.match(quiz, /buffer !== 'lamian'/, 'admin-only hidden quiz sequence was not preserved')
 assert.match(quiz, /!adminResource\.data/, 'hidden quiz data must be admin-gated')
 assert.match(quiz, /loadQuizQuestions\(true\)/, 'secret questions must load only after unlock')
-assert.match(quiz, /loadSupplementalRecords/, 'written messages and supplements must share quiz sources')
+assert.match(quiz, /loadGameData\(full\)/)
+assert.match(await readFrontend('src/services/data.ts'), /function loadRecordSet[\s\S]*loadSupplementalRecords\(\)[\s\S]*full \? loadSupplementalRecords\(\{ hidden: true/, 'scope must cover page entities')
 assert.match(engine, /entryId = recordDisplayTitle\(record\)/, 'quiz source labels must use titles or dates')
 assert.doesNotMatch(quiz, /fileName: item\.fileName/, 'quiz source labels must not expose supplement file names')
 assert.match(quiz, /secretProgress/, 'secret fill questions must retain correct character positions')
@@ -143,13 +144,14 @@ try {
   })))
   assert.ok(ordinaryQuiz.some(q => q.type === 'choice' && q.content === 'quote'))
   assert.ok(ordinaryQuiz.some(q => q.content === 'date'))
-  assert.doesNotMatch(JSON.stringify(ordinaryQuiz), /不参与题库|校内原话(after|private|routine)/)
+  assert.doesNotMatch(JSON.stringify(ordinaryQuiz), /不参与题库|校内原话(private|routine)/)
+  assert.match(JSON.stringify(ordinaryQuiz), /校内原话after/)
   for (const question of ordinaryQuiz.filter(q => q.content === 'date')) {
-    for (const date of [question.answer, ...question.choices]) assert.match(date, /^2021-10-0[1-4]$/)
+    for (const date of [question.answer, ...question.choices]) assert.match(date, /^(2021-10-0[1-4]|2031-04-11)$/)
   }
   const fullQuiz = JSON.stringify(buildQuestions(sources, [], [], true))
   assert.match(fullQuiz, /校内原话after/)
-  assert.match(fullQuiz, /校内原话private/)
+  assert.match(fullQuiz, /校内原话(private|routine)/)
   assert.doesNotMatch(fullQuiz, /校内原话routine/)
   const runtimeQuestions = [
     { id: 'a-person-choice', sourceId: 'a', content: 'person', type: 'choice' },

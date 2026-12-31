@@ -53,21 +53,25 @@ try{
   const routes='20261230163500_exam_routes'
   const v5=await sqlFile('supabase/migrations/'+routes+'.sql')
   const undoV5=await sqlFile('supabase/rollbacks/'+routes+'.down.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5)
+  const scope='20261230172500_exam_sources'
+  const projection=await sqlFile('supabase/migrations/'+scope+'.sql')
+  const undoScope=await sqlFile('supabase/rollbacks/'+scope+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5+'\n-- '+scope+'.sql\n'+projection)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
     create table storage.objects(bucket_id text,name text);
     alter table storage.objects enable row level security;`+prior)
   const fixture=await examFixture()
-  const {source,bank}=fixture
+  const {source}=fixture
+  const bank=compileBank({...source,records:source.records.filter(r=>r.chapter==='main')})
   await fixture.db.close()
   query(`insert into invite_code_settings(pepper) values ('restore-test-only');
     insert into invite_codes(code_hash,access_level) values
       (hash_invite_secret('NATIVE-NORMAL'),'normal'),(hash_invite_secret('NATIVE-ADMIN'),'admin');`+
     source.people.map(p=>`insert into class_people(id,archive_id,name,role) values (${quote(p.id)},${p.archiveId?quote(p.archiveId):'null'},${quote(p.name??'')},${quote(p.role)});`).join('')+
-    source.records.map((r,i)=>`insert into class_records(archive_id,file_name,content,chapter,hidden,author,record_date)
-      values ('${r.archiveId}','synthetic-${i}',${quote(r.content)},'main',false,${quote(r.author)},${r.date?quote(r.date):"null"});`).join('\n'))
+    source.records.filter(r=>r.recordType==='record').map((r,i)=>`insert into class_records(archive_id,file_name,content,chapter,hidden,author,record_date)
+      values ('${r.archiveId}','synthetic-${i}',${quote(r.content)},${quote(r.chapter)},false,${quote(r.author)},${r.date?quote(r.date):"null"});`).join('\n'))
   const signature="select md5(string_agg(row_to_json(t)::text,',' order by archive_id)) from class_records t"
   const initial=query(signature)
   dump('before_exam')
@@ -128,6 +132,11 @@ try{
   query('begin;'+v5+undoV5+'commit;')
   assert.equal(query(rpc),v4rpc)
   query('begin;'+v5+'commit;')
+  const restricted=query("select manage_exam_bank(null)->>'revision'")
+  query('begin;'+projection+undoScope+'commit;')
+  assert.equal(query("select manage_exam_bank(null)->>'revision'"),restricted)
+  query('begin;'+projection+'commit;')
+  assert.notEqual(query("select manage_exam_bank(null)->>'revision'"),restricted)
   const certified=compileBank(JSON.parse(query('select manage_exam_bank(null)')))
   await checkV5(async(item,value,v=5)=>JSON.parse(query('select class_archive_internal.exam_marks_v'+v+'('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
   await testGrades(async (item,value)=>JSON.parse(query('select class_archive_internal.exam_marks_v3('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])

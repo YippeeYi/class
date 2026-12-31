@@ -1,4 +1,5 @@
 import { extractMarkupReferences, stripMarkup, visiblePersonAliases } from '../../lib/markup.ts'
+import { gameRecords } from '../../lib/record-stream.ts'
 import type { Person, RecordItem } from '../../types/domain.ts'
 import { shuffled } from './graph.ts'
 
@@ -22,9 +23,9 @@ const topics = {
   class: ['自习', '讲台', '试卷'],
 }
 
-// Never infer a speaker from proximity to a quotation. Only structured, ordinary
+// Never infer a speaker from proximity to a quotation. Only scoped, structured
 // archive references count, and an event can contribute once per person.
-export function archiveFacts(records: RecordItem[], people: Person[]) {
+export function archiveFacts(records: RecordItem[], people: Person[], full = false) {
   const lookup = new Map<string, Person>()
   for (const p of people) {
     if (!p.name.trim()) continue
@@ -48,8 +49,7 @@ export function archiveFacts(records: RecordItem[], people: Person[]) {
     if (row && rows.length < 2 && !rows.includes(row)) rows.push(row)
     fact.evidence.set(p, rows)
   }
-  for (const row of records) {
-    if (row.hidden || row.chapter === 'continuation') continue
+  for (const row of gameRecords(records, full)) {
     const refs = extractMarkupReferences(row.content)
     const members = resolve(refs.participantIds)
     const authors = resolve([row.author, ...refs.extraAuthorIds])

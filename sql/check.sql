@@ -730,6 +730,7 @@ select 'exams.private_and_server_graded' as check_item,
         or has_function_privilege(reader,'class_archive_internal.exam_distances(jsonb,text)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_routes_valid(jsonb)','execute')
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v4(jsonb,jsonb)','execute')
+        or has_table_privilege(reader,'class_archive_internal.exam_sources','select')
         or has_table_privilege(reader,'class_archive_internal.exam_pool','select,insert,update,delete')
         or has_table_privilege(reader,'class_archive_internal.exam_batches','select,insert,update,delete')
         or has_function_privilege(reader,'class_archive_internal.exam_marks_v3(jsonb,jsonb)','execute')

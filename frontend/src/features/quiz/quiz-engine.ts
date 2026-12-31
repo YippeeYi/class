@@ -8,7 +8,8 @@ import {
   stripMarkup,
 } from '../../lib/markup.ts'
 import { filterProfanity } from '../../lib/profanity.ts'
-import { recordDisplayTitle, recordStableKey } from '../../lib/record-identity.ts'
+import { gameSourceKey, recordDisplayTitle } from '../../lib/record-identity.ts'
+import { gameRecords } from '../../lib/record-stream.ts'
 
 export type QuizCorrection = {
   index: number
@@ -155,13 +156,11 @@ function questionId(
 
 function baseQuestion(
   record: RecordItem,
-  sourceType: NonNullable<RecordItem['recordType']>,
   content: PlayQuestion['content'],
   type: PlayQuestion['type'],
 ) {
   const entryId = recordDisplayTitle(record)
-  const sourceKey = recordStableKey(record)
-  const sourceId = `${sourceType}:${sourceKey}`
+  const sourceId = gameSourceKey(record)
   return {
     id: questionId(sourceId, content, type),
     entryId,
@@ -227,23 +226,23 @@ function randomizeQuestion(question: PlayQuestion, random: () => number) {
 export function buildQuestions(
   records: RecordItem[],
   people: Person[],
-  quotes: Quote[],
+  _quotes: Quote[],
   full = false,
   random = Math.random,
 ) {
-  const eligible = records.filter(
+  // A date heading alone is not an independent quiz prompt.
+  const eligible = gameRecords(records, full).filter(
     (record) =>
-      record.content &&
-      (full || (!record.hidden && record.chapter !== 'continuation')) &&
       !(record.recordKind
         ? record.recordKind === 'date_entry'
-        : /-00(?:\.json)?$/.test(record.fileName || record.id)),
+        : !record.archiveId && /-00(?:\.json)?$/.test(record.fileName || record.id)),
   )
-  const ordinary = eligible.filter((record) => !record.recordType || record.recordType === 'record')
-  const authors = normalizedUnique(ordinary.map((record) => record.author).filter(Boolean))
+  const signedBy = (record: RecordItem) => record.author?.trim() && record.author !== '???'
+  const authors = normalizedUnique(eligible.filter(signedBy).map((record) => record.author))
   const authorOptions = new Map(authors.map((a) => [a, authors.filter((x) => x !== a)]))
   const dates = normalizedUnique(
-    ordinary
+    eligible
+      .filter((record) => record.recordType !== 'message')
       .map((record) => record.date)
       .filter(
         (date) =>
@@ -258,17 +257,13 @@ export function buildQuestions(
   const replacements = new Map(people.map((p) => [p.id, stripMarkup(p.name).trim()]))
   for (const [id, labels] of personLabels)
     if (!replacements.has(canonical(id))) replacements.set(canonical(id), labels[0] ?? '')
-  const sources = new Set(eligible.map((record) => record.archiveId || record.id))
-  const quoteOptions = normalizedUnique([
-    ...quotes
-      .filter((quote) => sources.has(quote.recordFile))
-      .map((quote) => stripMarkup(quote.quote)),
-    ...eligible.flatMap((record) =>
+  const quoteOptions = normalizedUnique(
+    eligible.flatMap((record) =>
       extractMarkupReferences(record.content).quoteMarkers.map((marker) =>
         stripMarkup(marker.label),
       ),
     ),
-  ])
+  )
   const labels = normalizedUnique([...personLabels.values()].flat())
   const replacementsById = new Map<string, string[]>()
   const truths = new Set(
@@ -285,7 +280,7 @@ export function buildQuestions(
     return key
   }
   const signed = new Map<string, Set<string>>()
-  for (const row of ordinary) {
+  for (const row of eligible) {
     const key = normalizeText(filterProfanity(stripMarkup(row.content)))
     const existing = signed.get(key) ?? new Set()
     existing.add(labelKey(row.author || ''))
@@ -294,7 +289,6 @@ export function buildQuestions(
   const questions: PlayQuestion[] = []
 
   for (const record of eligible) {
-    const sourceType = record.recordType || 'record'
     const body = stripMarkup(record.content).trim()
     if (!body) continue
 
@@ -308,7 +302,7 @@ export function buildQuestions(
         if (!marker.id || !marker.label || !body.includes(marker.label) || targets.has(target))
           continue
         targets.add(target)
-        const base = baseQuestion(record, sourceType, content, 'fill')
+        const base = baseQuestion(record, content, 'fill')
         const keyed = (type: PlayQuestion['type']) => ({
           ...base,
           type,
@@ -371,27 +365,27 @@ export function buildQuestions(
       }
     }
 
-    if (sourceType !== 'record') continue
-    if (record.author) {
+    if (signedBy(record)) {
       const credited = signed.get(normalizeText(filterProfanity(body)))
       if (authors.length >= 4) {
         const choices = choicePool(record.author, authors, random)
         if (choices.length === 4)
           questions.push({
-            ...baseQuestion(record, sourceType, 'author', 'choice'),
+            ...baseQuestion(record, 'author', 'choice'),
             prompt: '请选择这条记录的记录人。',
             answer: record.author,
             choices,
           })
       }
+      if (/^[a-z]+$/i.test(record.author))
+        questions.push({
+          ...baseQuestion(record, 'author', 'fill'),
+          prompt: '请填写这条记录的记录人姓名拼音首字母。',
+          answer: record.author.toLocaleLowerCase('zh-CN'),
+          choices: [],
+        })
       questions.push({
-        ...baseQuestion(record, sourceType, 'author', 'fill'),
-        prompt: '请填写这条记录的记录人姓名拼音首字母。',
-        answer: record.author.toLocaleLowerCase('zh-CN'),
-        choices: [],
-      })
-      questions.push({
-        ...baseQuestion(record, sourceType, 'author', 'judge'),
+        ...baseQuestion(record, 'author', 'judge'),
         type: 'judge',
         prompt: '请判断下方记录人与记录内容是否匹配。',
         answer: '正确',
@@ -407,11 +401,11 @@ export function buildQuestions(
         },
       })
     }
-    if (dates.includes(record.date) && dates.length >= 4) {
+    if (record.recordType !== 'message' && dates.includes(record.date) && dates.length >= 4) {
       const choices = dateChoicePool(record.date, dates, random)
       if (choices.length === 4)
         questions.push({
-          ...baseQuestion(record, sourceType, 'date', 'choice'),
+          ...baseQuestion(record, 'date', 'choice'),
           prompt: '请选择这条记录的记录时间。',
           answer: record.date,
           choices,

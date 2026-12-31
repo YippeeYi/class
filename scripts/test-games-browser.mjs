@@ -464,9 +464,10 @@ try {
     await capture('links-cleared')
     full=true
     deduction=true
+    const reads=hiddenReads
     await page.goto(origin+'games/guess/?full')
     await click(questions.first())
-    assert.doesNotMatch(await main.innerText(),/小藏|受限事件/)
+    assert(hiddenReads>reads)
     assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('受限事件')),false)
     await click(button('结束本局'))
     await main.getByText(/本局结束/).waitFor()
@@ -476,6 +477,7 @@ try {
     full=false
     await page.evaluate(()=>window.dispatchEvent(new Event('online')))
     await main.getByText(/提问 0\/4/).waitFor()
+    assert.doesNotMatch(await main.innerText(),/小藏|受限事件/)
     await capture('cleared')
     await click(questions.first())
     valid=false

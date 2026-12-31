@@ -8,19 +8,16 @@ import { QuestionPage } from '@/features/quiz/workspace'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { GAME_TITLES } from '@/lib/page-title'
-import { loadPeople, loadRecordStreamData } from '@/services/data'
+import { loadGameData } from '@/services/data'
 
 type Game = 'links' | 'guess'
 
 function Round({ game, full }: { game: Game; full: boolean }) {
   const { data, error, retry, refreshing } = useAsyncData(async () => {
-    const [{ records }, people] = await Promise.all([
-      loadRecordStreamData(game === 'links' && full),
-      loadPeople(),
-    ])
+    const { records, people } = await loadGameData(full)
     return game === 'links'
       ? { graph: buildGraph(records, people, full) }
-      : { pool: archiveFacts(records, people) }
+      : { pool: archiveFacts(records, people, full) }
   }, [game, full])
   if (!data || error)
     return (

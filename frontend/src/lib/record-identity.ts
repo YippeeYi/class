@@ -12,6 +12,15 @@ export function recordStableKey(record: Partial<RecordItem>) {
   return `record:${normalizeRecordKey(record.fileName || record.id)}`
 }
 
+// Legacy main papers store bare UUIDs. Qualify the other entities for
+// frozen sources, including chapter-aware links back to the reader.
+export function gameSourceKey(row: RecordItem) {
+  if (!row.archiveId) return recordStableKey(row)
+  if (row.recordType === 'message' || row.recordType === 'supplement')
+    return `${row.recordType}:${row.archiveId}`
+  return row.chapter === 'continuation' ? `continuation:${row.archiveId}` : row.archiveId
+}
+
 export function recordDisplayTitle(record: Partial<RecordItem>) {
   return record.title || record.date || (record.recordType ? recordTypeLabel(record) : '日期待考')
 }

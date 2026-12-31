@@ -132,7 +132,8 @@ export async function examFixture(){
     assert.equal(assignments(candidates,[[],[],[]]).length,120)
     assert.equal(assignments(candidates,[[{evidence:new Map()}],[],[]]).length,0)
   }
-  assert.doesNotMatch(JSON.stringify(bank),/第39场|第40场|合成私藏|遮蔽样例|遮蔽公式|未公开注释|private-image|private-video/)
+  assert.match(JSON.stringify(bank),/第40场/)
+  assert.doesNotMatch(JSON.stringify(bank),/第39场|合成私藏|遮蔽样例|遮蔽公式|未公开注释|private-image|private-video/)
   const paths=bank.items.filter(i=>i.question.type==='links')
   assert(paths.some(item=>item.question.records.some(r=>r.body.startsWith('没有出现姓名'))))
   assert(new Set(paths.map(i=>i.group)).size>=6)
@@ -214,6 +215,75 @@ async function testAllocation(){
   }finally{await db.close()}
 }
 
+async function testScope(){
+ const {db,scalar,rpc,normal,admin,call,install}=await examFixture()
+ try{
+  const request=(url,options)=>rpc('',url.split('/').at(-1),JSON.parse(options.body),'service_role')
+  const status=()=>bankStatus(request)
+  const id=randomUUID()
+  const sources=[
+    ['class_records','file_name','scope-cont',{chapter:'continuation'} ,'continuation:'],
+    ['class_page_messages','page','scope-page',{},'message:'],
+    ['class_page_supplements','file_name','scope-note',{page:'77',supplement_index:1,event_date:'2024-06-15'},'supplement:'],
+  ]
+  const change=async ([table,pk,key],fields,expect=true)=>{
+    const before=await scalar('(select to_jsonb(t) from '+table+' t where '+pk+'=$1)',[key])
+    const after=fields?{[pk]:key,...fields}:null
+    const prior=await status()
+    const run=await preparePublication(request,{operation_id:randomUUID(),changes:[{table,key,before,after}]})
+    assert(!(await run()).pending)
+    const latest=await status()
+    assert.equal(latest.current,latest.revision)
+    assert.equal(latest.version!==prior.version,expect)
+  }
+  const body='[[person:s1|小乙]]和[[person:s2|小丙]]在教室[[hide:[[person:s7|遮蔽]]]][[anno:解释|注]]'
+  for(const entry of sources){
+    const [, ,key,extra,prefix]=entry
+    await change(entry,{...extra,archive_id:id,author:'abc',content:body+key})
+    await change(entry,{content:body+key+'修改'})
+    await change(entry,{annotation:'独立原注'},false)
+    const input=await install(null)
+    const src=prefix+id
+    assert.equal(input.records.filter(r=>r.id===src).length,1)
+    assert(!JSON.stringify(input).includes('独立原注'))
+    const bank=compileBank(input)
+    assert.deepEqual(bank.incidence[src].sort(),['s1','s2'])
+    const variants=bank.items.filter(i=>i.group===src)
+    assert.deepEqual(new Set(variants.map(i=>i.question.type)),new Set(['choice','judge','fill']))
+    assert.equal(variants.some(i=>i.question.prompt.includes('记录时间')),!!extra.event_date)
+    assert.doesNotMatch(JSON.stringify(variants),/遮蔽|解释/)
+  }
+  const bank=compileBank(await install(null))
+  for(const [,,key,,prefix] of sources){
+    const src=prefix+id
+    const item=bank.items.find(i=>i.group===src&&i.question.type==='fill')
+    // Frozen review fixture forces each entity onto a submitted paper even if
+    // a random draw happens not to include it. All three entities share a UUID.
+    const paper=await call(normal,'challenge',null,{request:randomUUID()})
+    await db.query("update class_archive_internal.exam_papers set items=jsonb_set(items,'{10}',$1) where id=$2",[JSON.stringify(item),paper.id])
+    const result=await call(normal,'submit',paper.id,{answers:Array(16).fill(null)})
+    assert.deepEqual(result.result.key[10].sources,[src])
+    const entry=sources.find(e=>e[2]===key)
+    await change(entry,{hidden:true})
+    assert(!(await install(null)).records.some(r=>r.id===src))
+    for(const token of [normal,admin])await assert.rejects(call(token,'read',paper.id),/withdrawn/)
+    const row=(await call(normal,'catalog')).papers.find(p=>p.id===paper.id)
+    assert(!row.available&&row.score===undefined)
+    const stale=compileBank(await install(null))
+    stale.items.push(item)
+    await assert.rejects(install(stale),/stale exam source/)
+    await change(entry,{content:'非公开变更'},false)
+    await change(entry,{hidden:false})
+    assert.deepEqual((await call(normal,'read',paper.id)).result,result.result)
+    await change(entry,null)
+    await assert.rejects(call(normal,'read',paper.id),/withdrawn/)
+  }
+  await change(['class_people','id','s0'],{alias:'合成别称'})
+  await assert.rejects(db.exec(await readFile('supabase/rollbacks/20261230172500_exam_sources.down.sql','utf8')),/Keep source scope/)
+  console.log('Four-source publication passed: typed IDs, extra dates, automatic rebuild, hidden edits, withdrawal, deletion and people.')
+ }finally{await db.close()}
+}
+
 async function testLaunch(){
  const {db,scalar,rpc,normal,admin,call,bank,install}=await examFixture()
  try{
@@ -253,7 +323,7 @@ async function testLaunch(){
   assert.equal((await status()).version,bank.version)
   const read=name=>scalar('(select to_jsonb(t) from class_records t where file_name=$1)',[name])
   const patch=async(key,after)=>({operation_id:randomUUID(),changes:[{table:'class_records',key,before:await read(key),after}]})
-  for(const key of ['fixture-38','fixture-39']){
+  for(const key of ['fixture-38']){
     const commit=await preparePublication(request,await patch(key,{file_name:key,content:'非题源修改'}))
     assert.equal((await commit()).pending,false)
     assert.equal((await status()).version,bank.version)
@@ -323,6 +393,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  testNetworks()
  await testAllocation()
  await testLaunch()
+ await testScope()
  const {db,normal,admin,main,scalar,call,closeDay,bank,source,install,rpc}=await examFixture()
  try{
   // The preview mixes a ring of nearly identical students with richer event profiles.
@@ -345,7 +416,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.deepEqual(other,paper)
   assert.equal(paper.questions.length,16)
   assert.equal(paper.questions.reduce((n,q)=>n+q.points,0),100)
-  assert.doesNotMatch(JSON.stringify(paper),/"(solution|answer|key|marks|score|seed|members|board|sources)"|第39场|第40场|遮蔽样例/)
+  assert.doesNotMatch(JSON.stringify(paper),/"(solution|answer|key|marks|score|seed|members|board|sources)"|第39场|遮蔽样例/)
   const id=paper.id
   assert.deepEqual(await library(normal),[])
   const catalog=async token=>(await call(token,'catalog')).papers
@@ -504,12 +575,13 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.equal(await scalar("(select count(*)::int from class_archive_internal.exam_locks where paper_id=$1 and kind='deleted' and submitted_at is null)",[blank.id]),2)
   for(let i=0;i<4;i++)await call(normal,'challenge',null,{request:randomUUID()})
   await assert.rejects(call(normal,'challenge',null,{request:randomUUID()}),e=>e.code==='PT429')
-  await db.query('update class_records set hidden=true where archive_id=$1',[items[0].sources[0]])
+  const testSource=items.flatMap(i=>i.sources).find(id=>!id.includes(':'))
+  await db.query('update class_records set hidden=true where archive_id=$1',[testSource])
   await assert.rejects(call(admin,'read',id))
   const withdrawn=(await library(admin)).find(p=>p.id===id)
   assert(!withdrawn.available && !('score' in withdrawn) && !('total' in withdrawn))
   await assert.rejects(call(main,'read',id))
-  await db.query('update class_records set hidden=false where archive_id=$1',[items[0].sources[0]])
+  await db.query('update class_records set hidden=false where archive_id=$1',[testSource])
   // An outstanding legacy challenge and a graded v1 daily stay readable with their own keys.
   const legacy=randomUUID()
   const oldItem={question:{type:'guess',points:10,clues:['旧卷合成线索'],people:pair.question.people},answer:a,sources:pair.sources}

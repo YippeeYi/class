@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { buildGraph, connectionChoices, connectionRound, explore, branches as exits, legalMove, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
 import { archiveFacts, guessRound, plan } from '../frontend/src/features/games/guess.ts'
+import {buildQuestions} from '../frontend/src/features/quiz/quiz-engine.ts'
 import {classmates,events} from './sample/deduction.mjs'
 import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
 
@@ -8,6 +9,29 @@ const people = Array.from('abcdefg', id=>({id,archiveId:'uuid-'+id,name:'合成'
 const row = (id,ids,date='2024-01-10',hidden=false)=>({
   id, date, hidden, author:'g',content: ids.map(p=>'[[person:'+p+'|同学]]').join('')+'活动'+id,
 })
+const scoped=['main','continuation','message','supplement'].flatMap((kind,i)=>[false,true].map(hidden=>{
+ const key=kind+Number(hidden)
+ return {...row(key,['a','b'],'2025-04-0'+(i+1),hidden),archiveId:key,author:'c',
+  ...(i<2?{chapter:kind}:{recordType:kind}),
+  content:'[[person:a|甲]][[person:b|乙]]'+key+'[[quote:q|原话'+key+']][[anno:注释内容|注]][[hide:[[person:d|私密]]]]'}
+}))
+for(const full of [false,true]){
+ const expected=scoped.filter(r=>full||!r.hidden)
+ const quiz=buildQuestions(scoped,people,[],full)
+ const g=buildGraph(scoped,people,full)
+ assert.deepEqual(g.edges.get('a').get('b'),expected)
+ assert(!g.edges.has('c')&&!g.edges.has('d'))
+ for(const r of scoped){
+  const qs=quiz.filter(q=>q.sourceId.split(':').at(-1)===r.archiveId)
+  const facts=archiveFacts([r],people,full)
+  if(!expected.includes(r)){assert(!qs.length&&!facts.students.length);continue}
+  for(const kind of ['author','person','quote'])assert(qs.some(q=>q.content===kind))
+  assert.equal(facts.students.length,2)
+  assert(facts.facts.some(f=>f.id==='author'&&f.evidence.get(people[2])?.includes(r)))
+  assert(!qs.some(q=>q.answer==='私密'))
+  if(r.recordType==='message')assert(!qs.some(q=>q.content==='date'))
+ }
+}
 const ab = row('ab',['a','uuid-a','uuid-b','unknown'])
 const records = [
   ab,row('ab2',['b','a']),row('bc',['b','c']),row('cd',['c','d'],'2024-02-20'),
@@ -173,7 +197,7 @@ const evidence=archiveFacts([
 ],people.map((p,i)=>i? p:{...p,alias:'笔名'}))
 assert(evidence.facts.some(f=>f.id==='signed-supplement'))
 assert(evidence.facts.some(f=>f.id==='alias' && f.category==='profile'))
-assert.deepEqual(evidence.facts.filter(f=>f.category==='topic').map(f=>f.text),['出现在提到“教室”的记录中'])
+assert.deepEqual(evidence.facts.filter(f=>f.category==='topic').map(f=>f.text),['出现在提到“教室”的记录中','出现在提到“班会”的记录中'])
 assert(evidence.facts.some(f=>f.id==='quote' && f.category==='form'))
 assert(!evidence.facts.some(f=>/说过|发言|参加过|他的名言/.test(f.text)))
 const fixed=guessRound(clean,undefined,()=>0)

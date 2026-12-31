@@ -6,7 +6,8 @@ import { filterProfanity } from '../frontend/src/lib/profanity.ts'
 import { buildQuestions } from '../frontend/src/features/quiz/quiz-engine.ts'
 import { branches,buildGraph,edgeRecords,endpointSearch,evidenceKey,shuffled } from '../frontend/src/features/games/graph.ts'
 import { archiveFacts } from '../frontend/src/features/games/guess.ts'
-import { recordStableKey } from '../frontend/src/lib/record-identity.ts'
+import { gameRecords } from '../frontend/src/lib/record-stream.ts'
+import { gameSourceKey } from '../frontend/src/lib/record-identity.ts'
 import { parseQuizMarkup, previewText, connectionPreview, extractParticipantIds } from '../frontend/src/lib/markup.ts'
 import { createAdminRequest, loadAdminDotEnv } from './admin-runtime.mjs'
 
@@ -34,7 +35,7 @@ function content(nodes){
 // alternatives once. Only the sampled text enters the frozen question.
 const slot='⟦替换目标⟧'
 function ordinary(records,people,random,report) {
-  const bySource=new Map(records.map(r=>['record:'+recordStableKey(r),r]))
+  const bySource=new Map(records.map(r=>[gameSourceKey(r),r]))
   const unique=new Map()
   const templates=buildQuestions(records,people,[],false,random)
   report.free=statistics(templates.map(q=>({question:q,sources:[q.sourceId],group:q.sourceId})))
@@ -47,9 +48,9 @@ function ordinary(records,people,random,report) {
       const projected=content(parts)
       const question={type:q.type,prompt:q.prompt,...projected,options:q.choices}
       if(q.type==='fill')question.extended=true
-      const key=JSON.stringify([row.archiveId,q.type,q.prompt,projected,answer])
+      const key=JSON.stringify([q.sourceId,q.type,q.prompt,projected,answer])
       if(unique.has(key)){skip('duplicate');return}
-      unique.set(key,{question,answer,group:row.archiveId,sources:[row.archiveId],...(variants?{variants}:{})})
+      unique.set(key,{question,answer,group:q.sourceId,sources:[q.sourceId],...(variants?{variants}:{})})
     }
     const body=previewText(nodes)
     if(q.blankReference&&(!body.includes('____')||!body.replaceAll('____','').trim())){skip('noIndependentBlank');continue}
@@ -113,7 +114,7 @@ export function assignEvidence(graph,path,random=Math.random,existing=new Map())
   const selected=[],owner=new Map()
   function assign(i,visited){
     for(const row of edges[i]){
-      const key=recordStableKey(row)
+      const key=gameSourceKey(row)
       if(visited.has(key))continue
       visited.add(key)
       if(owner.has(key)&&!assign(owner.get(key),visited))continue
@@ -229,7 +230,7 @@ function panel(graph,primary,others,diameter,random){
     people:shuffled(people,random).map(id=>option(graph.names.get(id))),
     records:fixed.map((r,i)=>({number:i+1,date:r.date,...content(connectionPreview(r.content))}))}
   const [answer,...paths]=trails.map(t=>t.fixed.flatMap((r,i)=>[String(fixed.indexOf(r)),t.path[i+1]]).slice(0,-1))
-  const item={question,group:[start,end].join('/'),sources:fixed.map(r=>r.archiveId),
+  const item={question,group:[start,end].join('/'),sources:fixed.map(gameSourceKey),
     members:fixed.map(row=>[...people].filter(id=>graph.appearances.get(id)?.includes(row))),
     distance,answer,paths}
   return verifyRoutes(item)?item:null
@@ -364,7 +365,7 @@ function pairings({students,facts},random,report,previous){
       const solutions=assignments(displayed,groups)
       if(solutions.length!==1||solutions[0].some((p,t)=>p!==targets[t]))continue
       for(const f of flat)if(f.category!=='contact')used.add(f)
-      const sources=groups.flatMap((fs,t)=>fs.flatMap(f=>f.evidence.get(targets[t]).map(r=>r.archiveId)))
+      const sources=groups.flatMap((fs,t)=>fs.flatMap(f=>f.evidence.get(targets[t]).map(gameSourceKey)))
       const question={type:'pair',people:displayed.map(option),clues:groups.map(fs=>fs.map(f=>f.text))}
       items.push({question,answer,group,sources:[...new Set(sources)]})
       if(fields.some(fs=>!fs.some(f=>!used.has(f)&&f.category!=='contact')))break
@@ -379,7 +380,7 @@ export function compileBank(input,random,passes){
   const seed=createHash('sha256').update(JSON.stringify(input)).digest('hex')
   let state=Number.parseInt(seed.slice(0,8),16)
   random??=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296)
-  const rows=input.records.filter(r=>r.archiveId&&r.chapter==='main'&&r.hidden===false && r.content)
+  const rows=gameRecords(input.records).filter(r=>r.archiveId&&r.hidden===false)
   const ids=new Set(rows.flatMap(r=>extractParticipantIds(r.content)))
   const people=input.people.filter(p=>p.name && (ids.has(p.id)||ids.has(p.archiveId)))
   const graph=buildGraph(rows,people,false)
@@ -393,7 +394,7 @@ export function compileBank(input,random,passes){
   state=checkpoint
   report.endpoints=endpoints
   const incidence={}
-  for(const [id,records] of graph.appearances)for(const row of records)(incidence[row.archiveId]??=[]).push(id)
+  for(const [id,records] of graph.appearances)for(const row of records)(incidence[gameSourceKey(row)]??=[]).push(id)
   const common=ordinary(rows,people,random,report)
   // Increasing the effort replays the exact same prefix before resuming
   // unresolved triples. Extra passes never displace an accepted panel.

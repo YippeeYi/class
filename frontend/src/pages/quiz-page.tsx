@@ -45,7 +45,7 @@ import {
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import { useArchive } from '@/features/archive/archive-context'
+import { useArchiveSnapshot } from '@/features/archive/archive-context'
 import { useContentPreferences, useFilteredText } from '@/features/preferences/content-preferences'
 import {
   buildQuestions,
@@ -70,7 +70,7 @@ import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { normalizeText } from '@/lib/archive'
 import { filterProfanity } from '@/lib/profanity'
 import { cn } from '@/lib/utils'
-import { hasAdminAccess, loadQuizQuestions, loadSupplementalRecords } from '@/services/data'
+import { hasAdminAccess, loadGameData, loadQuizQuestions } from '@/services/data'
 import {
   preloadImageDimensions,
   rememberImageDimensions,
@@ -323,20 +323,17 @@ type Attempt = {
 }
 
 export function QuizPage() {
-  const resource = useArchive()
+  const { full } = useArchiveSnapshot()
+  return <QuizRound key={useDataVersion()} full={full} />
+}
+
+function QuizRound({ full }: { full: boolean }) {
+  const resource = useAsyncData(() => loadGameData(full), [full])
   const { hideProfanity } = useContentPreferences()
   const adminResource = useAsyncData(() => hasAdminAccess(), [], { business: false })
-  const supplementalResource = useAsyncData(
-    async () => [
-      ...(await loadSupplementalRecords()),
-      ...(resource.full ? await loadSupplementalRecords({ hidden: true }) : []),
-    ],
-    [resource.full],
-    { readingKey: 'supplements' },
-  )
   const { key } = useLocation()
   const { initial, remember } = useReadingSeed<Attempt | null>(
-    resource.full ? 'attempt' : undefined,
+    full ? 'attempt' : undefined,
     `${key}:${useDataVersion()}`,
   )
   const [enabledTypes, setEnabledTypes] = useState<Set<PlayQuestion['type']>>(
@@ -372,24 +369,21 @@ export function QuizPage() {
   const answerLocked = useRef(Boolean(initial?.result))
   // Secret questions have their own unlock flow and must never resume from an archive check.
   useLayoutEffect(() => {
-    if (!resource.full) return
+    if (!full) return
     remember(
       current && current.content !== 'secret' && !enabledContent.has('secret')
         ? { enabledTypes, enabledContent, current, input, result, score }
         : null,
     )
-  }, [resource.full, remember, enabledTypes, enabledContent, current, input, result, score])
+  }, [full, remember, enabledTypes, enabledContent, current, input, result, score])
   const questions = useMemo(
     () =>
       resource.data
-        ? buildQuestions(
-            resource.data.records.concat(supplementalResource.data || []),
-            resource.data.people,
-            resource.data.quotes,
-            resource.full,
-          ).concat(secretResource.data || secret)
+        ? buildQuestions(resource.data.records, resource.data.people, [], full).concat(
+            secretResource.data || secret,
+          )
         : [],
-    [resource.data, resource.full, secret, secretResource.data, supplementalResource.data],
+    [resource.data, full, secret, secretResource.data],
   )
   const questionPool = useMemo(
     () => filteredQuestions(questions, enabledTypes, enabledContent),
@@ -571,11 +565,7 @@ export function QuizPage() {
       ]),
     )
   }
-  const failed = resource.error || supplementalResource.error
-  const retry = () => {
-    if (resource.error) resource.retry()
-    if (supplementalResource.error) supplementalResource.retry()
-  }
+  const { error: failed, retry, refreshing: retrying } = resource
   const available = Boolean(
     resource.data && (questions.length || current || secretError || secretPreparation),
   )
@@ -675,8 +665,8 @@ export function QuizPage() {
     >
       {!available ? (
         failed ? (
-          <ErrorState title="题库加载失败" onRetry={retry} retrying={resource.retrying} />
-        ) : !resource.data || supplementalResource.loading ? (
+          <ErrorState title="题库加载失败" onRetry={retry} retrying={retrying} />
+        ) : !resource.data ? (
           <PageSkeleton rows={3} />
         ) : (
           <EmptyState title="暂无可用题目" />
@@ -691,10 +681,10 @@ export function QuizPage() {
                   size="sm"
                   variant="outline"
                   onClick={retry}
-                  disabled={resource.retrying}
-                  aria-busy={resource.retrying || undefined}
+                  disabled={retrying}
+                  aria-busy={retrying || undefined}
                 >
-                  {resource.retrying ? '重试中' : '重试'}
+                  {retrying ? '重试中' : '重试'}
                 </Button>
               </AlertAction>
             </Alert>

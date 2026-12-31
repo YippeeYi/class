@@ -18,6 +18,10 @@ export function visibleRecords(records: readonly RecordItem[], includeHidden = f
   return records.filter((record) => includeHidden || !record.hidden)
 }
 
+export function gameRecords(records: readonly RecordItem[], full = false) {
+  return visibleRecords(records, full).filter((row) => row.content?.trim())
+}
+
 export function recordPageKey(page: string) {
   return /^\d+$/.test(page) ? String(Number(page)) : page
 }

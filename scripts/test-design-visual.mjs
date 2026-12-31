@@ -188,6 +188,26 @@ try {
       next: 'records?chapter=continuation',
     })) {
       await go(path)
+      if (name === 'quiz') {
+        // Compare the same synthetic question even when the eligible pool changes.
+        const card = p.locator('.quiz-question-card')
+        await card.waitFor()
+        const target = card.filter({ hasText: '三月的课间' }).filter({ hasText: '姓名拼音首字母' })
+        const next = p.getByRole('button', { name: '换一题' })
+        await next.evaluate(button => {
+          // Reset only the draw, independent of randomness consumed building distractors.
+          const random = Math.random
+          let seed = 27098
+          try {
+            Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+            button.click()
+          } finally {
+            Math.random = random
+          }
+        })
+        await target.waitFor()
+        await target.locator('input, textarea').first().focus()
+      }
       await snap(name + width, ['map', 'qb'].includes(name) ? 'main img' : 'main')
     }
   }

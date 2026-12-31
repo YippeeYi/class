@@ -13,7 +13,7 @@ import {
   useQuestionEnter,
   useQuestionPosition,
 } from '@/features/quiz/workspace'
-import { recordStableKey } from '@/lib/record-identity'
+import { gameSourceKey } from '@/lib/record-identity'
 import type { RecordItem } from '@/types/domain'
 import { Endpoints } from './endpoints'
 import {
@@ -32,7 +32,7 @@ function sameTrail(a: Step[], b: Step[]) {
     a.length === b.length &&
     a.every((step, i) => {
       const other = b[i]
-      return other?.to === step.to && recordStableKey(other.record) === recordStableKey(step.record)
+      return other?.to === step.to && gameSourceKey(other.record) === gameSourceKey(step.record)
     })
   )
 }
@@ -207,7 +207,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   <h3 className="text-control font-semibold">选择共同记录</h3>
                   {choices.records.map((row) => (
                     <QuestionOption
-                      key={recordStableKey(row)}
+                      key={gameSourceKey(row)}
                       className="grid grid-cols-1 justify-items-stretch gap-1 @min-[34rem]/question:grid-cols-[7rem_minmax(0,1fr)]"
                       aria-pressed={record === row}
                       onClick={() => {

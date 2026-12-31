@@ -13,7 +13,7 @@ import {
   useQuestionEnter,
   useQuestionPosition,
 } from '@/features/quiz/workspace'
-import { recordStableKey } from '@/lib/record-identity'
+import { gameSourceKey } from '@/lib/record-identity'
 import type { Person } from '@/types/domain'
 import {
   type Fact,
@@ -244,7 +244,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                     ...asked.flatMap((f) => f.evidence.get(target) ?? []),
                     pool.seen.get(target),
                   ]),
-                ].map((row) => row && <Evidence key={recordStableKey(row)} record={row} />)}
+                ].map((row) => row && <Evidence key={gameSourceKey(row)} record={row} />)}
               </>
             ) : null}
           </div>

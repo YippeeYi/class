@@ -1,6 +1,6 @@
 import { connectionPreview, extractParticipantIds, previewText } from '../../lib/markup.ts'
-import { recordStableKey } from '../../lib/record-identity.ts'
-import { visibleRecords } from '../../lib/record-stream.ts'
+import { gameSourceKey } from '../../lib/record-identity.ts'
+import { gameRecords } from '../../lib/record-stream.ts'
 import type { Person, RecordItem } from '../../types/domain.ts'
 
 export type Step = { from: string; to: string; record: RecordItem }
@@ -18,8 +18,8 @@ export function buildGraph(records: RecordItem[], people: Person[], full: boolea
   const appearances = new Map<string, RecordItem[]>()
   const edges = new Map<string, Map<string, RecordItem[]>>()
   const keys = new Set<string>()
-  for (const record of visibleRecords(records, full)) {
-    const key = recordStableKey(record)
+  for (const record of gameRecords(records, full)) {
+    const key = gameSourceKey(record)
     if (keys.has(key)) continue
     keys.add(key)
     const group = new Set<string>()
@@ -57,7 +57,7 @@ export function explore(
   for (const from of queue) {
     for (const [to, evidence] of graph.edges.get(from) ?? []) {
       if (blocked.has(to) || distances.has(to)) continue
-      const record = used?.size ? evidence.find((r) => !used.has(recordStableKey(r))) : evidence[0]
+      const record = used?.size ? evidence.find((r) => !used.has(gameSourceKey(r))) : evidence[0]
       if (!record) continue
       distances.set(to, (distances.get(from) ?? 0) + 1)
       parents.set(to, { from, to, record })
@@ -81,7 +81,7 @@ export function remainingPath(graph: Graph, start: string, goal: string, path: S
       graph,
       current,
       new Set(path.map((step) => step.from)),
-      new Set(path.map((s) => recordStableKey(s.record))),
+      new Set(path.map((s) => gameSourceKey(s.record))),
     ).parents,
     goal,
   )
@@ -117,15 +117,15 @@ export function branches(graph: Graph, start: string, goal: string, path: Step[]
   const blocked = new Set([start, ...path.map((s) => s.to)])
   const routes = new Map<string, Step[][]>()
   if (blocked.has(goal)) return routes
-  const used = new Set(path.map((s) => recordStableKey(s.record)))
+  const used = new Set(path.map((s) => gameSourceKey(s.record)))
   const base = explore(graph, goal, blocked, used)
   const alternatives = new Map<string, typeof base>()
   for (const [to, records] of graph.edges.get(current) ?? []) {
     if (!base.distances.has(to)) continue
     const suffix = pathTo(base.parents, to)
-    const occupied = new Set(suffix.map((s) => recordStableKey(s.record)))
+    const occupied = new Set(suffix.map((s) => gameSourceKey(s.record)))
     for (const record of records) {
-      const key = recordStableKey(record)
+      const key = gameSourceKey(record)
       if (used.has(key)) continue
       let back = suffix
       if (occupied.has(key)) {
@@ -206,11 +206,11 @@ export function legalMove(
   person: string,
   row: RecordItem,
 ) {
-  const key = recordStableKey(row)
+  const key = gameSourceKey(row)
   return (
     branches(graph, start, goal, path)
       .get(person)
-      ?.some(([step]) => step && recordStableKey(step.record) === key) ?? false
+      ?.some(([step]) => step && gameSourceKey(step.record) === key) ?? false
   )
 }
 
@@ -273,11 +273,11 @@ export function connectionChoices(
 }
 
 export function sharesRecord(graph: Graph, from: string, to: string, record: RecordItem) {
-  const key = recordStableKey(record)
+  const key = gameSourceKey(record)
   return (
     graph.edges
       .get(from)
       ?.get(to)
-      ?.some((row) => recordStableKey(row) === key) ?? false
+      ?.some((row) => gameSourceKey(row) === key) ?? false
   )
 }

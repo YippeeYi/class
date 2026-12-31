@@ -61,8 +61,8 @@ import {
 } from '@/features/quiz/workspace'
 import { useAsyncData } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
-import { recordHref } from '@/lib/record-identity'
-import { loadRecords } from '@/services/data'
+import { gameSourceKey, recordReadingHref } from '@/lib/record-identity'
+import { loadRecords, loadSupplementalRecords } from '@/services/data'
 
 function revealNumber(node: HTMLElement | null) {
   node?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -70,8 +70,12 @@ function revealNumber(node: HTMLElement | null) {
 
 // Older papers freeze the key but have no separate explanation field.
 function SourceComparison({ source }: { source: string }) {
-  const { data } = useAsyncData(() => loadRecords())
-  const row = data?.find((r) => r.archiveId === source && !r.hidden && r.chapter === 'main')
+  const supplemental = /^(message|supplement):/.test(source)
+  const { data } = useAsyncData(
+    () => (supplemental ? loadSupplementalRecords() : loadRecords()),
+    [supplemental],
+  )
+  const row = data?.find((r) => !r.hidden && gameSourceKey(r) === source)
   if (!row) return null
   return (
     <div className="grid gap-1">
@@ -325,7 +329,14 @@ function ExamSheet({
               {question.type !== 'links' && (
                 <div className="flex flex-wrap gap-3">
                   {key.sources.map((id, i) => (
-                    <Link key={id} className={textLinkClassName} to={recordHref({ archiveId: id })}>
+                    <Link
+                      key={id}
+                      className={textLinkClassName}
+                      to={recordReadingHref({
+                        archiveId: id.split(':').at(-1),
+                        chapter: id.startsWith('continuation:') ? 'continuation' : 'main',
+                      })}
+                    >
                       原文 {i + 1}
                     </Link>
                   ))}

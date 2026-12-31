@@ -453,15 +453,27 @@ export function loadRecordPagePositions(includeHidden = false) {
   })
 }
 
-export async function loadRecordStreamData(includeHidden = false) {
-  const [records, supplements, positions, hidden, hiddenSupplements] = await Promise.all([
-    loadRecords({ complete: includeHidden }),
+async function loadRecordSet(full: boolean) {
+  const [records, extras, hidden, hiddenExtras] = await Promise.all([
+    loadRecords({ complete: full }),
     loadSupplementalRecords(),
-    loadRecordPagePositions(includeHidden),
-    includeHidden ? loadRecords({ hidden: true, complete: true }) : Promise.resolve([]),
-    includeHidden ? loadSupplementalRecords({ hidden: true }) : Promise.resolve([]),
+    full ? loadRecords({ hidden: true, complete: true }) : [],
+    full ? loadSupplementalRecords({ hidden: true }) : [],
   ])
-  return { records: [...records, ...supplements, ...hidden, ...hiddenSupplements], positions }
+  return [...records, ...extras, ...hidden, ...hiddenExtras]
+}
+
+export async function loadGameData(full: boolean) {
+  const [records, people] = await Promise.all([loadRecordSet(full), loadPeople()])
+  return { records, people }
+}
+
+export async function loadRecordStreamData(includeHidden = false) {
+  const [records, positions] = await Promise.all([
+    loadRecordSet(includeHidden),
+    loadRecordPagePositions(includeHidden),
+  ])
+  return { records, positions }
 }
 
 function normalizeTextItems(value: unknown) {
