@@ -428,7 +428,19 @@ const sourceIndex = new WeakMap<
   { sources: string[]; groups: Map<string, PlayQuestion[]> }
 >()
 
-export function pickQuestion(questions: PlayQuestion[], random = Math.random) {
+export type RecentQuestion = Pick<PlayQuestion, 'id' | 'sourceId'>
+
+function unseen<T>(items: T[], recent: string[], key: (item: T) => string) {
+  if (items.length < 2 || !recent.length) return items
+  const blocked = new Set(recent.slice(1 - items.length))
+  return items.filter((item) => !blocked.has(key(item)))
+}
+
+export function pickQuestion(
+  questions: PlayQuestion[],
+  random = Math.random,
+  recent: RecentQuestion[] = [],
+) {
   let index = sourceIndex.get(questions)
   if (!index) {
     const groups = new Map<string, PlayQuestion[]>()
@@ -441,11 +453,23 @@ export function pickQuestion(questions: PlayQuestion[], random = Math.random) {
     index = { sources, groups }
     sourceIndex.set(questions, index)
   }
-  const source = pickRandom(index.sources, random)
+  const source = pickRandom(
+    unseen(
+      index.sources,
+      recent.slice(-4).map((q) => q.sourceId),
+      (s) => s,
+    ),
+    random,
+  )
   const sourceQuestions = source ? (index.groups.get(source) ?? []) : []
-  const contents = unique(sourceQuestions.map((question) => question.content))
+  const fresh = unseen(
+    sourceQuestions,
+    recent.filter((q) => q.sourceId === source).map((q) => q.id),
+    (q) => q.id,
+  )
+  const contents = unique(fresh.map((question) => question.content))
   const content = pickRandom(contents, random)
-  const contentQuestions = sourceQuestions.filter((question) => question.content === content)
+  const contentQuestions = fresh.filter((question) => question.content === content)
   const question = pickRandom(contentQuestions, random)
   return question ? randomizeQuestion(question, random) : null
 }

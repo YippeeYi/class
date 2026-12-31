@@ -1,5 +1,7 @@
 # 游戏与考试开发检查点
 
+> 本文保留当时的开发检查点。当前题源、出题限制、会话恢复与迁移顺序见[考试维护与验收](exams.md)。
+
 基线为 `70008ef`，独立审查分支 `codex/archive-exam`。检查 `git status -sb`、`git log --oneline 70008ef..HEAD` 和本文，先保留未提交修改。仅用合成档案及隔离库，不操作生产。每阶段的文件与提交用 `git log --stat 70008ef..HEAD` 核查。
 
 1. 已验证并保存于 `db515e3` 检查点。连线限定按压效果，答案保留全局最短路径和不重复的后续解。猜人从可见的人物标记生成脱敏摘录，按证据排除歧义。修改 connection-game、guess、guess-game、tailwind 和两份游戏测试。单测、类型、Lint、构建、Chromium 和 WebKit 的 320、768、1280 游戏交互全部通过。

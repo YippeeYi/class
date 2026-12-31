@@ -26,7 +26,7 @@ assert.match(engine, /new Map\(questions\.map/, 'duplicate baseline sources must
 assert.doesNotMatch(engine, /blankAnswer/, 'question state must not duplicate the selected display label')
 assert.match(quiz, /normalizeText\(value\) === normalizeText\(current.answer\)/, 'answer normalization is missing')
 assert.match(quiz, /buffer !== 'lamian'/, 'admin-only hidden quiz sequence was not preserved')
-assert.match(quiz, /!adminResource\.data/, 'hidden quiz data must be admin-gated')
+assert.match(quiz, /!admin\b/, 'hidden quiz data must be admin-gated')
 assert.match(quiz, /loadQuizQuestions\(true\)/, 'secret questions must load only after unlock')
 assert.match(quiz, /loadGameData\(full\)/)
 assert.match(await readFrontend('src/services/data.ts'), /function loadRecordSet[\s\S]*loadSupplementalRecords\(\)[\s\S]*full \? loadSupplementalRecords\(\{ hidden: true/, 'scope must cover page entities')
@@ -58,7 +58,7 @@ assert.match(quiz, /aspectRatio:/, 'secret image loading must use a stable frame
 assert.match(quiz, /pendingQuestionTop/, 'question changes must preserve the prompt viewport position')
 assert.match(
   quiz,
-  /setCurrent\(pickQuestion\(candidates\)\)[\s\S]*setInput\(''\)[\s\S]*setResult\(null\)[\s\S]*setSecretProgress\(\[\]\)/,
+  /pickQuestion\(candidates, Math.random, recent\)[\s\S]*setCurrent\(picked\)[\s\S]*setInput\(''\)[\s\S]*setResult\(null\)[\s\S]*setSecretProgress\(\[\]\)/,
   'moving to the next question must clear revealed answers, input, and secret progress together',
 )
 assert.match(quiz, /Intl\.Segmenter/, 'hidden answers must be split by grapheme clusters')

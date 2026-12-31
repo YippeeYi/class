@@ -1,3 +1,4 @@
+import { compareSidebars } from './layout/game-views.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { classmates,events } from './sample/deduction.mjs'
@@ -74,9 +75,59 @@ try {
       if(page.url().includes('/games/guess'))assert.equal(await button('重新开始').count(),0)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' page overflow')
       assert.deepEqual(await main.locator('button,h1:not(.sr-only),h2,[data-slot="card"]').evaluateAll(els=>els.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>el.innerText.slice(0,22))),[],name+' control overflow')
-      if(shots)await page.screenshot({path:path.join(shots,name+width+'.png'),animations:'disabled'})
+      if(shots)await page.screenshot({path:path.join(shots,name+(name.includes('-sidebar-')?'':width)+'.png'),animations:'disabled'})
       if(!full)assert.doesNotMatch(await main.innerText(),/受限事件|小藏/)
     }
+    const depth=async (element,px)=>{
+      if(width!==1280)return
+      const shadow=await element.evaluate(async el=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+        await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))
+        return getComputedStyle(el).boxShadow
+      })
+      if(px)assert(shadow.includes(px+'px '+px+'px 0px'),shadow)
+      else assert(!/[1-4]px [1-4]px 0px/.test(shadow),shadow)
+    }
+    const desktopViews=name=>width===1280 && compareSidebars(page,capture,name)
+    const card=main.locator('.quiz-question-card')
+    const snapshot=()=>card.evaluate(el=>({
+      text:el.textContent,
+      state:el.dataset.answerResult,
+      scroll:el.querySelector('[data-slot=scroll-area-viewport]').scrollTop,
+      options:[...el.querySelectorAll('button')].map(b=>[b.disabled,b.getAttribute('aria-pressed')]),
+      input:el.querySelector('textarea')?.value,
+    }))
+    const resume=async(slug,history=false)=>{
+      const size=page.viewportSize()
+      await page.setViewportSize({width,height:445})
+      await card.locator('[data-slot=scroll-area-viewport]').evaluate(el=>{el.scrollTop=85})
+      const before=await snapshot()
+      assert(before.scroll>0,slug+' must exercise a scrolled viewport')
+      if(width>=1280 && !history)await click(page.locator('.app-sidebar-navigation a[href$="/games"]'))
+      else await back()
+      await main.locator('a[href$="/'+slug+'"]').waitFor()
+      if(history)await page.goBack()
+      else await game(slug)
+      await card.waitFor()
+      assert.deepEqual(await snapshot(),before,slug+' restored round')
+      if(history){
+        await page.goForward()
+        await main.locator('a[href$="/'+slug+'"]').waitFor()
+        await page.goBack()
+        assert.deepEqual(await snapshot(),before,slug+' forward/back')
+      }
+      await page.setViewportSize(size)
+      await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))))
+    }
+    const visit=async(link,selector)=>{
+      const before=await snapshot()
+      await click(link)
+      await page.locator(selector).first().waitFor()
+      await page.goBack()
+      await card.waitFor()
+      assert.deepEqual(await snapshot(),before,'reading round trip')
+    }
+    const originalLink=main.getByRole('link',{name:'读原文'}).first()
     const pick=async index=>{
       await click(candidates.nth(index))
       await click(button('提交猜测'))
@@ -131,12 +182,25 @@ try {
         assert.equal(await grid.evaluate(g=>getComputedStyle(g).gridTemplateColumns.split(' ').length),3)
         await capture(state)
       }
+      await depth(cards.first(),2)
+      await desktopViews('hub')
       const color=card=>card.evaluate(el=>getComputedStyle(el).backgroundColor)
       const paper=await color(cards.first())
       for(let i=0;i<4;i++){
         await cards.nth(i).hover()
         await page.waitForFunction(({i,paper})=>getComputedStyle(document.querySelectorAll('#page-content a > [data-slot="card"]')[i]).backgroundColor!==paper,{i,paper})
+        await depth(cards.nth(i),2)
         await capture('hover'+i)
+        if(i===3){
+          const rect=await cards.nth(i).boundingBox()
+          await page.mouse.down()
+          await depth(cards.nth(i),1)
+          assert.deepEqual(await cards.nth(i).boundingBox(),rect)
+          await capture('entry-pressed')
+          await page.mouse.move(0,0)
+          await page.mouse.up()
+          await page.keyboard.press('Escape')
+        }
       }
       await page.mouse.move(0,0)
       const links=main.locator('a')
@@ -145,9 +209,33 @@ try {
       const tab=engine===webkit && process.platform==='darwin'?'Alt+Tab':'Tab'
       await page.keyboard.press(tab)
       assert.ok(await links.nth(1).evaluate(el=>el.matches(':focus-visible')))
+      await capture('entry-focus')
       await page.keyboard.press('Enter')
     }else await game('quiz')
     await page.locator('.quiz-question-prompt').waitFor()
+    await back()
+    await game('quiz')
+    await main.locator('.quiz-option').first().waitFor()
+    await resume('quiz')
+    await desktopViews('choice')
+    await click(main.locator('.quiz-option').first())
+    await capture('graded')
+    await depth(main.locator('.quiz-option').first(),0)
+    await visit(originalLink,'[id^=record-]')
+    await resume('quiz',true)
+    if(width===1280){
+      await click(button('选择题'))
+      await click(button('判断题'))
+      const input=page.locator('#quiz-answer')
+      await input.fill('合成输入 a　B '.repeat(60))
+      await resume('quiz')
+      assert.equal(await button('选择题').getAttribute('aria-pressed'),'false')
+      await depth(button('提交'),2)
+      await capture('long-fill')
+      await click(button('提交'))
+      await visit(originalLink,'[id^=record-]')
+      await capture('submitted')
+    }
     await back()
     // The eight-person ring offers both a three-step and a five-step path to 小乙.
     await page.evaluate(()=>{Math.random=()=>0.5})
@@ -178,6 +266,10 @@ try {
     }))
     const details=button('路径详情')
     assert.equal(await details.count(),0)
+    await desktopViews('links')
+    await depth(card,0)
+    await depth(event(5),1)
+    await depth(confirm,0)
     await capture('links')
     const measure=()=>event(5).locator('.quiz-safe-markup').evaluate(el=>{
       const option=el.closest('button')
@@ -202,10 +294,14 @@ try {
       assert.deepEqual(initial.slice(0,3),['1','none','none'])
       const stable=async()=>assert.deepEqual(await geometry(),initial)
       await option.hover()
+      await depth(option,1)
+      if(width===1280)await capture('option-hover')
       await stable()
       await page.mouse.down()
       await stable()
       await page.waitForTimeout(300)
+      await depth(option,0)
+      if(width===1280)await capture('option-pressed')
       await stable()
       await page.mouse.up()
       await stable()
@@ -243,9 +339,12 @@ try {
     if(mobile)await confirm.tap()
     else {
       await confirm.hover()
+      await depth(confirm,2)
       await page.mouse.down()
       await confirm.evaluate(async el=>Promise.all(el.getAnimations().map(anim=>anim.finished)))
       await checkFooter()
+      await depth(confirm,1)
+      if(width===1280)await capture('primary-pressed')
       await page.mouse.up()
     }
     const incorrect=main.getByText('该记录未同时包含两人')
@@ -255,6 +354,7 @@ try {
     assert.equal(await main.locator('button[aria-pressed=true]').count(),2)
     assert.ok(await button('上一步').isDisabled())
     await capture('wrong')
+    await resume('links',true)
     await click(event(4))
     await incorrect.waitFor({state:'detached'})
     await checkFooter()
@@ -288,6 +388,7 @@ try {
     await click(event(3))
     await click(button('小丙'))
     await capture('compact')
+    await resume('links')
     assert.equal(await main.locator('a, [data-slot=collapsible-content]').count(),0)
     assert.equal(await main.getByText(/参考最短路径/).count(),0)
     assert.equal(await main.locator('button[aria-pressed=true]').count(),2)
@@ -304,6 +405,7 @@ try {
     assert.equal(await main.locator('a').count(),0)
     assert.equal(await main.locator('section .quiz-safe-markup').count(),3)
     await checkFooter(true)
+    await page.evaluate(()=>{Math.random=()=>0.54})
     await click(button('下一题'))
     await click(button('换一题'))
     await step(4,'小丁')
@@ -325,6 +427,7 @@ try {
     assert.doesNotMatch(await main.innerText(),/抵达终点！/)
     await capture('answer')
     await checkFooter(true)
+    await resume('links')
     await click(button('下一题'))
     await click(button('换一题'))
     await step(4,'小丁')
@@ -358,6 +461,7 @@ try {
     const history=main.getByRole('list',{name:'提问历史'}).locator('li')
     await candidates.first().waitFor()
     await capture('candidates')
+    await desktopViews('guess')
     const total=await candidates.count()
     assert(total>=8&&total<=10)
     const mark=marks.first()
@@ -432,10 +536,13 @@ try {
     assert.equal(await main.locator('fieldset[aria-label=问题] button:enabled').count(),0)
     assert.doesNotMatch(await main.innerText(),/读原文|未猜中|揭晓|□□|小藏/)
     await capture('guess')
+    await click(candidates.nth(2))
+    await resume('guess',true)
     await pick(total-2)
     await main.getByText(/猜测机会已用完/).waitFor()
     await steady()
     await capture('loss')
+    await resume('guess')
     await click(button('下一题'))
     await click(questions.first())
     await click(mark)
@@ -448,12 +555,20 @@ try {
     assert.equal(await button('重新开始').count(),0)
     assert.ok(await main.locator('a[href*="person?id="]').count())
     assert.equal(hiddenReads,0)
-    await click(main.getByRole('link',{name:'读原文'}).first())
-    await page.locator('[id^=record-]').first().waitFor()
+    await visit(originalLink,'[id^=record-]')
+    await visit(main.locator('a[href*="person?id="]').first(),'#page-content h1')
+    await back()
+    await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'classRecord:businessVersion',newValue:'7'})))
+    await game('guess')
+    await main.getByText(/提问 0\/4/).waitFor()
     deduction=false
     full=true
     await page.goto(origin+'games/links/?full')
     await main.getByRole('button',{name:/受限事件/}).waitFor()
+    await click(main.getByRole('button',{name:/受限事件/}))
+    fullVersion='3'
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+    await main.locator('button[aria-pressed=true]').waitFor({state:'detached'})
     await click(main.getByRole('button',{name:/受限事件/}))
     await page.evaluate(()=>{Math.random=()=>0})
     full=false
@@ -488,4 +603,4 @@ try {
     console.log(engine.name(),width,'navigation, paths, four questions, two guesses, scope change, revocation passed')
   } finally {await ctx.close()}
  }
-} finally {await browser.close();site.httpServer.close()}
+} finally {await browser.close();await site.close()}

@@ -1,5 +1,5 @@
-import { ScanFace, X } from 'lucide-react'
-import { useState } from 'react'
+import { RotateCcw, ScanFace, X } from 'lucide-react'
+import { useLayoutEffect, useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
@@ -23,18 +23,33 @@ import {
   type Pool,
   questionLimit,
 } from './guess'
+import { useGameSeed } from './session'
 import { CompactFeedback, Evidence, Feedback, PersonLink, steadyAction } from './shared'
 
 export function GuessGame({ pool }: { pool: Pool }) {
-  const [round, setRound] = useState(() => guessRound(pool))
-  const [marked, mark] = useState<Person[]>([])
-  const [asked, ask] = useState<Fact[]>([])
-  const [guesses, guess] = useState<Person[]>([])
-  const [id, select] = useState('')
-  const [ended, end] = useState(false)
-  const [notice, setNotice] = useState('')
+  const { initial, remember, scroll } = useGameSeed<{
+    round: ReturnType<typeof guessRound>
+    marked: Person[]
+    asked: Fact[]
+    guesses: Person[]
+    id: string
+    expanded: string[]
+    ended: boolean
+    notice: string
+  }>('guess')
+  const [round, setRound] = useState(() => (initial ? initial.round : guessRound(pool)))
+  const [marked, mark] = useState<Person[]>(initial?.marked ?? [])
+  const [asked, ask] = useState<Fact[]>(initial?.asked ?? [])
+  const [guesses, guess] = useState<Person[]>(initial?.guesses ?? [])
+  const [id, select] = useState(initial?.id ?? '')
+  const [expanded, expand] = useState<string[]>(initial?.expanded ?? [])
+  const [ended, end] = useState(initial?.ended ?? false)
+  const [notice, setNotice] = useState(initial?.notice ?? '')
   const [revision, reset] = useState(0)
-  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition()
+  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition(scroll)
+  useLayoutEffect(() => {
+    remember({ round, marked, asked, guesses, id, ended, notice, expanded })
+  }, [remember, round, marked, asked, guesses, id, ended, notice, expanded])
   const restart = () => {
     captureQuestionPosition()
     reset((v) => v + 1)
@@ -43,6 +58,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
     guess([])
     select('')
     end(false)
+    expand([])
     setNotice('')
   }
   const next = () => {
@@ -54,6 +70,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
     setRound(fresh)
     restart()
   }
+  const scope = pool.full ? '完整档案' : '普通档案'
   const won = !!round && guesses.includes(round.target)
   const over = won || ended || guesses.length === guessLimit
   useQuestionEnter(over, next)
@@ -71,7 +88,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
             继续寻找可解题目
           </Button>
         ) : (
-          <EmptyState title="暂时无法出题" description="普通档案中可区分的同学或线索不足。" />
+          <EmptyState title="暂时无法出题" description={`${scope}中可区分的同学或线索不足。`} />
         )}
       </QuestionPage>
     )
@@ -87,7 +104,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
           anchor={questionAnchorRef}
           icon={ScanFace}
           label="猜人"
-          source="普通档案"
+          source={scope}
           result={result}
           score={
             <span>
@@ -106,12 +123,13 @@ export function GuessGame({ pool }: { pool: Pool }) {
                     {won ? '猜中了！' : ended ? '本局结束。' : '猜测机会已用完。'}
                     <PersonLink person={target} />
                   </Feedback>
-                ) : guesses.length > 0 && !id ? (
+                ) : guesses.length > 0 ? (
                   <Feedback correct={false}>猜错了 · 剩余{guessLimit - guesses.length}次</Feedback>
                 ) : null}
               </CompactFeedback>
               <Button
-                className={steadyAction + ' w-20'}
+                data-paper={over ? 'primary' : undefined}
+                className={`${steadyAction} w-20`}
                 variant={over ? 'default' : 'ghost'}
                 onClick={over ? next : () => end(true)}
               >
@@ -153,7 +171,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                             mark(excluded ? marked.filter((x) => x !== p) : [...marked, p])
                           }}
                         >
-                          <X />
+                          {excluded ? <RotateCcw /> : <X />}
                         </Button>
                       </div>
                     )
@@ -161,6 +179,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 </fieldset>
                 <div className="flex justify-end border-b pb-4">
                   <Button
+                    data-paper="primary"
                     className="min-h-11"
                     disabled={!choice}
                     onClick={() => {
@@ -175,7 +194,7 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 </div>
                 {!available.length && (
                   <p role="status" className="text-control text-muted-foreground">
-                    请使用姓名右侧的叉号恢复选择。
+                    请使用姓名右侧的恢复按钮恢复选择。
                   </p>
                 )}
               </>
@@ -244,7 +263,20 @@ export function GuessGame({ pool }: { pool: Pool }) {
                     ...asked.flatMap((f) => f.evidence.get(target) ?? []),
                     pool.seen.get(target),
                   ]),
-                ].map((row) => row && <Evidence key={gameSourceKey(row)} record={row} />)}
+                ].map((row) => {
+                  if (!row) return null
+                  const key = gameSourceKey(row)
+                  return (
+                    <Evidence
+                      key={key}
+                      record={row}
+                      expanded={expanded.includes(key)}
+                      onExpand={(open) =>
+                        expand(open ? [...expanded, key] : expanded.filter((id) => id !== key))
+                      }
+                    />
+                  )
+                })}
               </>
             ) : null}
           </div>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { buildGraph, connectionChoices, connectionRound, explore, branches as exits, legalMove, moves, remainingPath, sharesRecord } from '../frontend/src/features/games/graph.ts'
-import { archiveFacts, guessRound, plan } from '../frontend/src/features/games/guess.ts'
-import {buildQuestions} from '../frontend/src/features/quiz/quiz-engine.ts'
+import { archiveFacts, guessRound, partitions, plan } from '../frontend/src/features/games/guess.ts'
+import {buildQuestions,pickQuestion} from '../frontend/src/features/quiz/quiz-engine.ts'
 import {classmates,events} from './sample/deduction.mjs'
 import { sampleArchive, people as samplePeople } from './sample/archive.mjs'
 
@@ -32,6 +32,17 @@ for(const full of [false,true]){
   if(r.recordType==='message')assert(!qs.some(q=>q.content==='date'))
  }
 }
+const variants=Array.from({length:15},(_,i)=>({id:String(i),sourceId:String(i%5),type:'fill',content:'person'}))
+const recent=[]
+for(let i=0;i<30;i++){
+  const next=pickQuestion(variants,()=>0,recent.slice(-12))
+  assert(!recent.slice(-4).some(q=>q.sourceId===next.sourceId))
+  assert(!recent.slice(-12).some(q=>q.id===next.id))
+  recent.push(next)
+}
+assert.equal(new Set(recent.map(q=>q.id)).size,15)
+assert.equal(pickQuestion([variants[0]],()=>0,variants).id,'0')
+assert.equal(pickQuestion([variants[0],variants[5]],()=>0,[variants[0]]).id,'5')
 const ab = row('ab',['a','uuid-a','uuid-b','unknown'])
 const records = [
   ab,row('ab2',['b','a']),row('bc',['b','c']),row('cd',['c','d'],'2024-02-20'),
@@ -60,6 +71,24 @@ for(let i=0;i<50;i++){
   assert.equal(explore(ring,start).distances.get(goal),path.length)
   path.forEach(({to,record},j)=>assert.ok(moves(ring,start,goal,path.slice(0,j)).get(record).includes(to)))
 }
+
+// Ten equally spaced people. Duplicate records change path counts, never pair odds.
+const ten=Array.from('0123456789',id=>({id,name:'同学'+id,role:'student'}))
+const cycle=buildGraph([...ten.map(({id},i)=>row(id,[id,ten[(i+1)%10].id])),
+  ...Array.from({length:10},(_,i)=>row('duplicate'+i,['0','1']))],ten,false)
+let sampleSeed=709
+const randomRoute=()=> (sampleSeed=sampleSeed*16807%2147483647)/2147483647
+const frequencies={}, endpoints=new Map()
+for(let i=0;i<20000;i++){
+  const route=connectionRound(cycle,randomRoute)
+  const key=[route[0].from,route.at(-1).to].sort().join()
+  endpoints.set(key,(endpoints.get(key)??0)+1)
+  frequencies[route.length]=(frequencies[route.length]??0)+1
+}
+assert.equal(endpoints.size,35)
+for(const [distance,weight] of Object.entries({2:100,3:160,4:180,5:50}))
+  assert(Math.abs(frequencies[distance]/20000-weight/490)<0.012)
+console.log('Free links, 20,000 seeded draws across 35 endpoint groups',frequencies)
 
 const single = buildGraph([ab,records[2]],people,false)
 assert.equal(connectionRound(single).length,0)
@@ -164,12 +193,20 @@ assert.equal(guessRound(archiveFacts(records,people)),null)
 assert.equal(guessRound(archiveFacts(events.slice(0,2),classmates)),null)
 const paired=archiveFacts([ab,records[1]],people).facts.find(f=>f.id==='peer:b')
 assert.equal(paired.evidence.get(people[0]).length,2)
+assert.equal(paired.referenceId,'b')
+const factEvidence=group=>new Map(group.map(p=>[p,[ab]]))
+const self={id:'self',text:'本人',evidence:factEvidence(people.slice(0,3))}
+assert.deepEqual(partitions(people,[
+  {...self,id:'peer:b',referenceId:'b'},
+  {...self,id:'writer:a',referenceId:'a',evidence:factEvidence(people.slice(3))},self,
+]),[self])
 const clean=archiveFacts(events,classmates)
 for(let i=0;i<32;i++){
   const round=guessRound(clean)
   assert(round)
   const {people:board,menu,target}=round
   assert(board.length>=8&&board.length<=10&&board.includes(target))
+  assert(menu.every(f=>!board.some(p=>p.id===f.referenceId)))
   assert(menu.length>=5)
   assert(new Set(menu.map(f=>f.category)).size>=4)
   assert(menu.filter(f=>f.category==='contact').length*3<=menu.length)

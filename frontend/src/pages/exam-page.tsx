@@ -2,12 +2,12 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarDays,
-  Check,
+  ChevronDown,
   ClipboardPenLine,
   Trash2,
   Users,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -43,13 +44,14 @@ import {
 } from '@/features/exam/model'
 import {
   clearPaper,
+  dailyStatus,
   type Entry,
   openProgress,
   type ProgressStore,
   prefix,
   savedPapers,
 } from '@/features/exam/progress'
-import { ExamQuestion } from '@/features/exam/question'
+import { ExamQuestion, RouteReview } from '@/features/exam/question'
 import { Invitation, Score } from '@/features/exam/score'
 import {
   QuestionCard,
@@ -184,25 +186,50 @@ function ExamSheet({
     )
   if (!question) return null
   const key = (result?.key ?? paper.review)?.[index]
-  const feedback = result ? (result.marks[index] === question.points ? 'correct' : 'wrong') : null
+  const mark = result?.marks[index]
+  const feedback = result
+    ? mark === question.points
+      ? 'correct'
+      : mark
+        ? 'partial'
+        : 'wrong'
+    : null
   return (
     <QuestionWorkspace>
       <ContentFrame region="tools" className="quiz-numbers">
         <nav aria-label="题号" className="flex gap-2 overflow-x-auto p-2">
           {questions.map((q, i) => {
-            const done = result ? result.marks[i] === q.points : complete(q, answers[i])
+            const value = answers[i]
+            const done = complete(q, value)
+            const progress = done
+              ? '已答'
+              : Array.isArray(value) && value.some(Boolean)
+                ? '部分作答'
+                : '未答'
+            const label = result ? `${result.marks[i]} 分` : paper.review ? '参考答案' : progress
             return (
               <Button
                 key={q.number}
                 ref={i === index ? revealNumber : undefined}
                 className="relative size-10 shrink-0 tabular-nums"
-                variant={i === index ? 'default' : done ? 'secondary' : 'outline'}
-                aria-label={`第 ${i + 1} 题，${result ? `${result.marks[i]} 分` : done ? '已答' : '未答'}`}
+                variant={
+                  i === index
+                    ? 'default'
+                    : (result ? result.marks[i] === q.points : done)
+                      ? 'secondary'
+                      : 'outline'
+                }
+                aria-label={`第 ${i + 1} 题，${label}`}
                 aria-current={i === index ? 'step' : undefined}
                 onClick={() => jump(i)}
               >
                 {i + 1}
-                {done && !result && <Check className="absolute right-0 bottom-0 size-3" />}
+                {!readonly && progress !== '未答' && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-1 left-2 h-0.5 bg-current ${done ? 'w-6' : 'w-3'}`}
+                  />
+                )}
               </Button>
             )
           })}
@@ -215,7 +242,11 @@ function ExamSheet({
         label={`第 ${index + 1} 题 · ${titles[question.type]}`}
         type={question.type}
         source={paper.date || `好友挑战 · ${paper.id.slice(0, 8)}`}
-        score={result ? `${result.marks[index]} / ${question.points} 分` : `${question.points} 分`}
+        score={
+          result
+            ? `${feedback === 'partial' ? '部分得分 · ' : ''}${result.marks[index]} / ${question.points} 分`
+            : `${question.points} 分`
+        }
         result={feedback}
         footer={
           <QuestionFooter>
@@ -240,6 +271,7 @@ function ExamSheet({
               </Button>
               {!readonly && (
                 <Button
+                  data-paper="primary"
                   className="ml-auto min-h-10 px-2"
                   onClick={() => {
                     setError('')
@@ -268,80 +300,40 @@ function ExamSheet({
             <p className="text-primary">往期练习，不计入排行榜。</p>
           )}
 
-          <ExamQuestion
-            key={index}
-            q={question}
-            value={(result?.answers ?? answers)[index] ?? null}
-            answer={key?.answer}
-            onChange={readonly ? undefined : edit}
-          />
-          {key && (
+          {key && question.type === 'links' ? (
+            <RouteReview q={question} answer={key.answer} index={index} result={result} />
+          ) : (
+            <ExamQuestion
+              key={index}
+              q={question}
+              value={(result?.answers ?? answers)[index] ?? null}
+              answer={key?.answer}
+              onChange={readonly ? undefined : edit}
+            />
+          )}
+          {key && question.type !== 'links' && (
             <div className="grid gap-2 border-t pt-4">
               {result && <p>你的答案　{describe(question, result.answers[index] ?? null)}</p>}
               <p className="font-semibold text-primary">
                 参考答案　{describe(question, key.answer)}
               </p>
-              {key.sources[0] && question.type !== 'links' && question.type !== 'pair' && (
+              {key.sources[0] && question.type !== 'pair' && (
                 <SourceComparison source={key.sources[0]} />
               )}
-              {question.type === 'links' && question.maxSteps && Array.isArray(key.answer) && (
-                <p className="text-control">
-                  最短路径 {(key.answer.length + 1) / 2} 步
-                  {result && (
-                    <>
-                      {' '}
-                      · 作答{' '}
-                      {Array.isArray(result.answers[index])
-                        ? (result.answers[index].length + 1) / 2
-                        : 0}{' '}
-                      步 ·{' '}
-                      {result.marks[index] === 10
-                        ? '已走最短路径'
-                        : result.marks[index]
-                          ? '多走 ' +
-                            (Array.isArray(result.answers[index])
-                              ? (result.answers[index].length - key.answer.length) / 2
-                              : 0) +
-                            ' 步，扣 ' +
-                            (10 - Number(result.marks[index])) +
-                            ' 分'
-                          : '路径不完整或无效'}
-                    </>
-                  )}
-                </p>
-              )}
-              {question.type === 'links' &&
-                Array.isArray(key.answer) &&
-                key.answer.map((v, i) =>
-                  i % 2 ? null : (
-                    <p className="text-control" key={JSON.stringify([i, v])}>
-                      第 {i / 2 + 1} 步 · 第 {Number(v) + 1} 则　{question.records[Number(v)]?.date}
-                    </p>
-                  ),
-                )}
-              {question.type === 'pair' &&
-                question.clues.map((clues, i) => (
-                  <p key={clues.join()} className="text-control">
-                    {question.people.find((p) => p.id === key.answer?.[i])?.name} ·{' '}
-                    {clues.join('，')}
-                  </p>
+              <div className="flex flex-wrap gap-3">
+                {key.sources.map((id, i) => (
+                  <Link
+                    key={id}
+                    className={textLinkClassName}
+                    to={recordReadingHref({
+                      archiveId: id.split(':').at(-1),
+                      chapter: id.startsWith('continuation:') ? 'continuation' : 'main',
+                    })}
+                  >
+                    原文 {i + 1}
+                  </Link>
                 ))}
-              {question.type !== 'links' && (
-                <div className="flex flex-wrap gap-3">
-                  {key.sources.map((id, i) => (
-                    <Link
-                      key={id}
-                      className={textLinkClassName}
-                      to={recordReadingHref({
-                        archiveId: id.split(':').at(-1),
-                        chapter: id.startsWith('continuation:') ? 'continuation' : 'main',
-                      })}
-                    >
-                      原文 {i + 1}
-                    </Link>
-                  ))}
-                </div>
-              )}
+              </div>
             </div>
           )}
         </div>
@@ -403,7 +395,12 @@ function ExamSheet({
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={sending}>继续作答</AlertDialogCancel>
-            <AlertDialogAction disabled={sending || invalid} aria-busy={sending} onClick={submit}>
+            <AlertDialogAction
+              data-paper="primary"
+              disabled={sending || invalid}
+              aria-busy={sending}
+              onClick={submit}
+            >
               {sending && <Spinner />}
               {sending ? '正在交卷' : '确认交卷'}
             </AlertDialogAction>
@@ -467,6 +464,38 @@ function Ranking({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
       </DialogContent>
     </Dialog>
   )
+}
+
+function PaperList({
+  rows,
+  daily,
+  children,
+}: {
+  rows: Entry[]
+  daily: boolean
+  children: (paper: Entry) => ReactNode
+}) {
+  const list = (papers: Entry[]) => (
+    <ul className="mt-2 divide-y border-y">{papers.map(children)}</ul>
+  )
+  if (!daily || rows.length <= 12) return list(rows)
+  const months = new Map<string, Entry[]>()
+  for (const p of rows) {
+    const month = p.date?.slice(0, 7) ?? ''
+    if (!months.has(month)) months.set(month, [])
+    months.get(month)?.push(p)
+  }
+  return [...months].map(([month, papers], i) => (
+    <Collapsible key={month} defaultOpen={i === 0 || papers.some((p) => p.draft)}>
+      <CollapsibleTrigger
+        render={<Button variant="ghost" className="group min-h-10 w-full justify-start px-0" />}
+      >
+        <ChevronDown className="group-aria-expanded:rotate-180" />
+        {month.replace('-', ' 年 ')} 月 · {papers.length} 份
+      </CollapsibleTrigger>
+      <CollapsibleContent>{list(papers)}</CollapsibleContent>
+    </Collapsible>
+  ))
 }
 
 const tabs = [
@@ -714,13 +743,7 @@ function Exam({ id }: { id: string | null }) {
                           {catalog.today}
                         </span>
                         <span className="text-data text-primary">
-                          {today && !today.available
-                            ? '暂不可用'
-                            : today?.submitted
-                              ? '已交卷，待公布'
-                              : today?.draft
-                                ? '作答中'
-                                : '未作答'}
+                          {dailyStatus(today, today?.draft)}
                         </span>
                       </SectionHeading>
                       <p className="text-meta text-muted-foreground">
@@ -729,6 +752,7 @@ function Exam({ id }: { id: string | null }) {
                     </div>
                     {(!today || (today.available && !today.submitted)) && (
                       <Button
+                        data-paper="primary"
                         className="min-h-11 px-5"
                         disabled={busy}
                         aria-busy={loading === 'today'}
@@ -742,12 +766,13 @@ function Exam({ id }: { id: string | null }) {
                 ) : (
                   <>
                     <Button
+                      data-paper="primary"
                       className="h-auto gap-4 px-5 py-3"
                       disabled={busy}
                       aria-busy={loading === 'challenge'}
                       onClick={() => act('challenge')}
                     >
-                      <span className="text-section-title font-black -skew-x-10">发起挑战</span>
+                      <span className="text-section-title font-black">发起挑战</span>
                       {loading === 'challenge' ? <Spinner /> : <ArrowRight className="size-6" />}
                     </Button>
                     <p className="text-control text-muted-foreground">
@@ -765,8 +790,8 @@ function Exam({ id }: { id: string | null }) {
                       {daily ? '暂无往期试卷。' : '暂无挑战。'}
                     </p>
                   ) : (
-                    <ul className="mt-2 divide-y border-y">
-                      {rows.map((p) => (
+                    <PaperList rows={rows} daily={daily}>
+                      {(p) => (
                         <li
                           key={p.id}
                           className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 py-4 tabular-nums @min-[49rem]:grid-cols-[9rem_1fr_18rem]"
@@ -852,8 +877,8 @@ function Exam({ id }: { id: string | null }) {
                             </div>
                           )}
                         </li>
-                      ))}
-                    </ul>
+                      )}
+                    </PaperList>
                   )}
                 </section>
               ))}
@@ -925,6 +950,7 @@ function Exam({ id }: { id: string | null }) {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
             <AlertDialogAction
+              data-paper={confirm?.date ? 'primary' : undefined}
               variant={confirm?.date ? 'default' : 'destructive'}
               disabled={busy}
               onClick={() => act(confirm?.date ? 'reveal' : 'forget', confirm)}

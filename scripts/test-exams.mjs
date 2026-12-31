@@ -91,6 +91,10 @@ function testNetworks(){
   assert(!trap.list.some(i=>[i.question.start,i.question.end].some(id=>id==='0'||id==='5')))
 }
 
+// Advance the isolated clock. Backdating a launch-day paper retires it.
+export const nextExamDay = `create or replace function class_archive_internal.exam_now() returns timestamptz
+  language sql volatile set search_path=pg_catalog,pg_temp as $$select clock_timestamp()+interval '1 day'$$`
+
 export async function examFixture(){
   const fixture=await annotationFixture()
   const {db,scalar,rpc}=fixture
@@ -152,14 +156,14 @@ export async function examFixture(){
   }
   assert.equal(await install(bank),bank.version)
   const call=(token,action,paper_id=null,payload={})=>rpc(token,'class_exam',{action,paper_id,payload})
-  const closeDay=()=>db.exec("update class_archive_internal.exam_papers set exam_day=exam_day-1 where exam_day is not null")
+  const closeDay=()=>db.exec(nextExamDay)
   await db.exec("insert into invite_codes(code_hash,access_level) values (hash_invite_secret('FIXTURE-MAIN'),'normal')")
   const main=(await scalar("verify_invite_code('FIXTURE-MAIN')")).accessToken
   return {...fixture,main,call,closeDay,bank,source,install}
 }
 
 async function testAllocation(){
-  const {bank,source,install,db,scalar,call,normal,rpc}=await examFixture()
+  const {bank,source,install,db,scalar,call,normal,admin,rpc}=await examFixture()
   try{
     const groups=[...new Set(bank.items.filter(i=>i.question.type==='choice').map(i=>i.group))]
       .filter(g=>['judge','fill'].every(kind=>bank.items.some(i=>i.group===g&&i.question.type===kind)))
@@ -175,6 +179,27 @@ async function testAllocation(){
     const seeds=Array.from({length:96},(_,i)=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0'))
     const samples=version=>scalar(`(select jsonb_agg(to_jsonb(class_archive_internal.exam_assignment($1,$2,seed::uuid)) order by seed)
       from unnest($3::text[]) t(seed))`,[version,JSON.stringify(bank.rules),seeds])
+    const draws=await scalar(`(select jsonb_agg(jsonb_build_object('items',draw,'original',(
+      select jsonb_agg(grp order by priority) from (
+        select distinct grp,md5(seed||':group:links:'||grp) priority
+        from class_archive_internal.exam_pool where version=$1 and kind='links' order by priority limit 4
+      ) shortlist)) order by seed)
+      from unnest($3::text[]) t(seed),lateral (select class_archive_internal.exam_draw($1,$2,seed::uuid) draw) d)`,
+      [bank.version,JSON.stringify(bank.rules),seeds])
+    const distance=new Map(bank.items.filter(i=>i.paths).map(i=>[i.group,i.distance]))
+    let prior=0, varied=0
+    for(const {items,original} of draws){
+      assert.equal(items.length,16)
+      assert.equal(new Set(items.map(i=>i.group)).size,16)
+      assert.equal(items.reduce((n,i)=>n+i.question.points,0),100)
+      const pair=items.filter(i=>i.paths)
+      const alternative=original.find(g=>distance.get(g)!==distance.get(original[0]))
+      assert.deepEqual(pair.map(i=>i.group),[original[0],alternative??original[1]])
+      if(distance.get(original[0])!==distance.get(original[1]))prior++
+      if(pair[0].distance!==pair[1].distance)varied++
+    }
+    console.log('96 complete papers, different route lengths before and after',prior,varied)
+    assert(varied>prior && varied<seeds.length)
     await install(valid)
     const first=await samples(valid.version)
     for(const allocation of first){
@@ -211,6 +236,10 @@ async function testAllocation(){
     assert.deepEqual(await cmp('其他称呼'),[0])
     const result=await call(normal,'submit',paper.id,{answers})
     assert.equal(result.result.score,100)
+    answers[12][2]=''
+    answers[13][0]='999'
+    const review=await call(admin,'submit',paper.id,{answers})
+    assert.deepEqual(review.result.invalidSteps,{'13':2,'14':1})
     console.log('Allocation passed: forced A1/A2, impossible quotas, deterministic draw and identical groups over 96 seeds, extended fill.')
   }finally{await db.close()}
 }
@@ -416,7 +445,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   assert.deepEqual(other,paper)
   assert.equal(paper.questions.length,16)
   assert.equal(paper.questions.reduce((n,q)=>n+q.points,0),100)
-  assert.doesNotMatch(JSON.stringify(paper),/"(solution|answer|key|marks|score|seed|members|board|sources)"|第39场|遮蔽样例/)
+  assert.doesNotMatch(JSON.stringify(paper),/"(solution|answer|key|marks|score|seed|members|board|sources|invalidSteps)"|第39场|遮蔽样例/)
   const id=paper.id
   assert.deepEqual(await library(normal),[])
   const catalog=async token=>(await call(token,'catalog')).papers

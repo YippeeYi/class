@@ -8,6 +8,7 @@ export type Fact = {
   id: string
   category: Category
   text: string
+  referenceId?: string
   evidence: Map<Person, RecordItem[]>
 }
 export const questionLimit = 4
@@ -15,7 +16,24 @@ export const guessLimit = 2
 
 // Literal matches in visible text only. These describe the record, not attendance.
 const topics = {
-  place: ['教室', '食堂', '黑板'],
+  place: ['教室', '食堂', '黑板', '操场', '图书馆', '宿舍', '实验室'],
+  campus: [
+    '军训',
+    '校运会',
+    '开学典礼',
+    '毕业典礼',
+    '春游',
+    '秋游',
+    '研学',
+    '艺术节',
+    '科技节',
+    '升旗',
+    '合唱',
+    '接力',
+  ],
+  publication: ['板报', '校刊', '手抄报', '纪念册', '毕业照', '班服'],
+  phrases: ['口号', '外号', '接龙', '顺口溜', '绕口令', '冷笑话', '流行语'],
+  duties: ['值日', '大扫除', '广播操', '眼保健操', '晨读', '晚自习'],
   event: ['运动会', '篮球', '足球', '排球', '乒乓球', '晚会', '班会'],
   study: ['体育课', '考试', '作业'],
   routine: ['课间', '放学', '午休', '上课'],
@@ -39,10 +57,17 @@ export function archiveFacts(records: RecordItem[], people: Person[], full = fal
   const names = new Map<string, number>()
   for (const p of people) names.set(p.name, (names.get(p.name) ?? 0) + 1)
   const uniqueName = (p: Person) => names.get(p.name) === 1
-  const add = (category: Category, id: string, text: string, p: Person, row?: RecordItem) => {
+  const add = (
+    category: Category,
+    id: string,
+    text: string,
+    p: Person,
+    row?: RecordItem,
+    referenceId?: string,
+  ) => {
     let fact = facts.get(id)
     if (!fact) {
-      fact = { id, category, text, evidence: new Map() }
+      fact = { id, category, text, referenceId, evidence: new Map() }
       facts.set(id, fact)
     }
     const rows = fact.evidence.get(p) ?? []
@@ -65,8 +90,8 @@ export function archiveFacts(records: RecordItem[], people: Person[], full = fal
     for (const p of members) {
       if (p.role !== 'student') continue
       seen.set(p, row)
-      const mark = (category: Category, id: string, label: string) =>
-        add(category, id, label, p, row)
+      const mark = (category: Category, id: string, label: string, referenceId?: string) =>
+        add(category, id, label, p, row, referenceId)
       if (
         refs.personMarkers.some(
           (m) => lookup.get(m.id) === p && visiblePersonAliases(p).includes(m.label),
@@ -77,6 +102,8 @@ export function archiveFacts(records: RecordItem[], people: Person[], full = fal
       if (refs.quoteIds.length) mark('form', 'quote', '出现在收录名言的记录中')
       if (refs.materialIds.length) mark('form', 'material', '出现在引用资料的记录中')
       if (refs.illustrationPaths.length) mark('form', 'image', '出现在附插图的记录中')
+      if (row.chapter === 'continuation') mark('form', 'continuation', '出现在续篇记录中')
+      if (authors.size > 1) mark('structure', 'coauthored', '出现在有多位署名人的记录中')
       if (row.recordType === 'message') mark('form', 'message', '出现在箴言中')
       if (row.recordType === 'supplement') mark('form', 'supplement', '出现在页补充中')
       if (row.recordKind === 'date_entry') mark('structure', 'dated', '出现在日期条目中')
@@ -86,12 +113,12 @@ export function archiveFacts(records: RecordItem[], people: Person[], full = fal
       for (const { kind, word } of mentioned)
         mark('topic', `topic:${kind}:${word}`, `出现在提到“${word}”的记录中`)
       for (const a of authors)
-        if (uniqueName(a)) mark('contact', `writer:${a.id}`, `出现在${a.name}署名的记录中`)
+        if (uniqueName(a)) mark('contact', `writer:${a.id}`, `出现在${a.name}署名的记录中`, a.id)
       for (const peer of members) {
         if (peer === p) continue
         if (peer.role === 'teacher') mark('contact', 'teacher', '与老师在同一则记录中出现')
         if (peer.role === 'student' && uniqueName(peer))
-          mark('contact', `peer:${peer.id}`, `与${peer.name}共同出现过`)
+          mark('contact', `peer:${peer.id}`, `与${peer.name}共同出现过`, peer.id)
       }
     }
   }
@@ -100,15 +127,17 @@ export function archiveFacts(records: RecordItem[], people: Person[], full = fal
     if (visiblePersonAliases(p).length) add('profile', 'alias', '人物档案列有别名', p)
     if (Array.from(p.name.trim()).length === 3) add('profile', 'length', '档案姓名为三个字', p)
   }
-  return { students, seen, facts: [...facts.values()] }
+  return { full, students, seen, facts: [...facts.values()] }
 }
 export type Pool = ReturnType<typeof archiveFacts>
 
 // Two questions partitioning the board identically (including complements)
 // provide the same information. Reject single-person giveaways as well.
 export function partitions(people: Person[], facts: Fact[]) {
+  const ids = new Set(people.map((p) => p.id))
   const unique = new Map<number, Fact>()
   for (const f of facts) {
+    if (f.referenceId && ids.has(f.referenceId)) continue
     const yes = people.filter((p) => f.evidence.has(p))
     if (yes.length < 2 || people.length - yes.length < 2) continue
     const mask = people.reduce((n, p) => 2 * n + Number(f.evidence.has(p)), 0)
@@ -273,7 +302,9 @@ export function guessRound({ students, facts }: Pool, previous?: Person, random 
     }
   }
   const cached = known.get(facts)
-  return cached?.people.every((p) => students.includes(p))
+  return cached?.people.every((p) => students.includes(p)) &&
+    partitions(cached.people, cached.menu).length === cached.menu.length &&
+    plan(cached.people, cached.menu)
     ? choose(cached.people, cached.menu)
     : null
 }

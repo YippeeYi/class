@@ -34,6 +34,16 @@ export async function prefix(token: string) {
 
 export type Entry = LibraryPaper & { answered: number; draft: boolean }
 
+export function dailyStatus(today?: LibraryPaper, draft = false) {
+  return today && !today.available
+    ? '暂不可用'
+    : today?.submitted
+      ? '已交卷，待公布'
+      : draft
+        ? '作答中'
+        : '未作答'
+}
+
 export async function clearPaper(token: string, id: string, notify = false) {
   try {
     const scope = await prefix(token)

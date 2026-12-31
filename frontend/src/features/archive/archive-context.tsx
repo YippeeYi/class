@@ -33,6 +33,7 @@ type ArchiveData = { records: RecordItem[]; people: Person[]; quotes: Quote[] }
 type GuideSeed = { data: ArchiveData; version: string }
 type ReadingPositions = Map<string, { key: string; state: unknown; scrollY: number }[]>
 type ArchiveContextValue = {
+  games: ReadingSnapshot
   annotations: ReturnType<typeof useAnnotationIndex>
   positions: ReadingPositions
   recordOrder: 'ascending' | 'descending'
@@ -246,6 +247,10 @@ function ScopedArchive({
   changeScope: (value: boolean, seed?: GuideSeed) => void
 }) {
   const version = useDataVersion()
+  // The archive tree already remounts on grant changes. Drop even off-route
+  // games when the business version changes or a scope check starts.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each scope/version owns one in-memory projection.
+  const games = useMemo<ReadingSnapshot>(() => new Map(), [version, fullRequested])
   const annotations = useAnnotationIndex(full, version)
   const [requested, setRequested] = useState(false)
   const [revision, setRevision] = useState(0)
@@ -307,6 +312,7 @@ function ScopedArchive({
   const value = useMemo(
     () => ({
       positions,
+      games,
       annotations,
       data: displayed,
       loading: !displayed,
@@ -323,6 +329,7 @@ function ScopedArchive({
     }),
     [
       positions,
+      games,
       annotations,
       displayed,
       version,

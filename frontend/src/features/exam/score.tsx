@@ -82,6 +82,7 @@ type Slip = {
   heading: string
   reference: string
   score: number
+  total: number
   nickname: string | null
   rows: ReturnType<typeof sections>
   comparison: string
@@ -95,10 +96,12 @@ function draw(canvas: HTMLCanvasElement, slip: Slip) {
   const c = canvas.getContext('2d')
   if (!c) throw Error()
   c.scale(2, 2)
-  const ink = '#161310',
-    paper = '#fff0d3',
-    red = '#dd351b',
-    blue = '#1727be'
+  const theme = getComputedStyle(document.documentElement)
+  const ink = theme.getPropertyValue('--foreground'),
+    paper = theme.getPropertyValue('--background'),
+    red = theme.getPropertyValue('--poster-red'),
+    blue = theme.getPropertyValue('--primary')
+  const family = theme.getPropertyValue('--font-sans')
   const block = (color: string, x: number, y: number, w: number, h: number) => {
     c.fillStyle = color
     c.fillRect(x, y, w, h)
@@ -113,8 +116,7 @@ function draw(canvas: HTMLCanvasElement, slip: Slip) {
     align: CanvasTextAlign = 'left',
   ) => {
     c.fillStyle = color
-    const font = (n: number) =>
-      `900 ${n}px "Geist Variable","PingFang SC","Microsoft YaHei",sans-serif`
+    const font = (n: number) => `900 ${n}px ${family}`
     c.font = font(size)
     const measured = c.measureText(value).width
     if (measured > width) c.font = font(Math.floor((size * width) / measured))
@@ -145,7 +147,7 @@ function draw(canvas: HTMLCanvasElement, slip: Slip) {
   c.translate(42, 245)
   c.rotate(-0.075)
   text(String(slip.score), 274, 317, 368, red, 556, 'center')
-  text('/100', 714, 315, 68, ink, 150, 'right')
+  text(`/${slip.total}`, 714, 315, 68, ink, 150, 'right')
   block(ink, -10, 344, 740, 12)
   c.restore()
   if (slip.nickname) text(slip.nickname, 42, 661, 29, ink, 425)
@@ -282,6 +284,7 @@ function scoreSlip(paper: Paper, result: Result) {
     heading: result.practice ? '往期练习' : paper.date ? '每日试卷' : '好友挑战',
     reference: paper.date || paper.id.slice(0, 8),
     score: result.score,
+    total: rows.reduce((sum, row) => sum + row.total, 0),
     nickname: result.nickname,
     rows,
   }
@@ -300,7 +303,7 @@ export function Score({
   return (
     <section aria-label="成绩概览" className="@container grid gap-6 py-3 tabular-nums">
       <div className="flex flex-wrap items-center gap-3 border-b-2 border-foreground pb-4">
-        <h2 className="bg-primary px-4 py-1 text-section-title font-black text-primary-foreground -skew-x-10">
+        <h2 className="bg-primary px-4 py-1 text-section-title font-black text-primary-foreground">
           {slip.heading}
         </h2>
         <strong className="text-data">{slip.reference}</strong>
@@ -311,7 +314,7 @@ export function Score({
             <span className="text-[clamp(5rem,23cqi,12rem)] leading-none text-(--poster-red)">
               {slip.score}
             </span>
-            <span className="text-section-title"> / 100</span>
+            <span className="text-section-title"> / {slip.total}</span>
           </div>
           {(slip.nickname || slip.comparison) && (
             <p className="mt-3 flex flex-wrap gap-3 font-semibold wrap-anywhere">

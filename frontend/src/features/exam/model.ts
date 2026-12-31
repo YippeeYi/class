@@ -39,6 +39,7 @@ export type Answer = string | string[] | null
 export type Result = {
   score: number
   marks: number[]
+  invalidSteps?: Record<number, number | null> | null
   answers: Answer[]
   key: { answer: Answer; sources: string[] }[]
   practice: boolean
@@ -88,21 +89,12 @@ export function complete(q: Question, a: Answer | undefined) {
   return typeof a === 'string' && a.trim() !== ''
 }
 
-export function describe(q: Question, a: Answer) {
+export function describe(q: Exclude<Question, Links>, a: Answer) {
   if (!a) return '未答'
   if (q.type === 'pair')
     return slots
       .map((s, i) => `${s} · ${q.people.find((p) => p.id === a[i])?.name || '未填'}`)
       .join('　')
-  if (q.type === 'links') {
-    if (!Array.isArray(a)) return '未答'
-    const name = (id: string) => q.people.find((p) => p.id === id)?.name
-    return [
-      name(q.start),
-      ...a.map((v, i) => (!v ? '未填' : i % 2 ? name(v) : `第 ${Number(v) + 1} 则`)),
-      name(q.end),
-    ].join(' → ')
-  }
   if (q.type === 'guess') return q.people.find((p) => p.id === a)?.name || '未答'
   return q.type === 'fill' ? String(a) : q.options[Number(a)] || '未答'
 }

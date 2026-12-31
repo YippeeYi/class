@@ -126,6 +126,7 @@
   --paper: var(--card);
   --rule: color-mix(in oklab, var(--foreground) 61%, var(--border));
   --elevation-subtle: 0 1px 0 rgb(22 19 16 / 12%);
+  --elevation-option: 1px 1px 0 rgb(22 19 16 / 12%);
   --elevation-raised: 2px 2px 0 rgb(22 19 16 / 15%);
   --elevation-overlay: 4px 4px 0 rgb(22 19 16 / 19%);
   --interaction-duration-fast: 120ms;
@@ -366,7 +367,8 @@ body
     [aria-disabled="true"],
     [data-disabled],
     [aria-busy="true"],
-    [data-question-option]
+    [data-question-option],
+    [data-paper]
   ):active {
   translate: 0 var(--app-press-shift);
   scale: var(--app-press-scale-x) var(--app-press-scale-y);
@@ -845,7 +847,7 @@ body
   background-color: var(--interaction-surface-pressed);
 }
 
-.app-interactive-surface:not(.is-disabled, [aria-disabled="true"]):active {
+.app-interactive-surface:not(.is-disabled, [aria-disabled="true"], [data-paper]):active {
   translate: 0 var(--app-surface-press-shift);
   scale: var(--app-surface-press-scale);
   transition-duration: var(--interaction-duration-press-in);
@@ -1617,7 +1619,7 @@ body .app-interactive-media:not(:disabled):active {
 
 /* Keep answer feedback distinct from the base Button variant. */
 .quiz-question-card .quiz-option {
-  border-color: color-mix(in oklch, var(--quiz-type-accent) 26%, var(--border));
+  border-color: color-mix(in oklab, var(--quiz-type-accent) 26%, var(--border));
   background: var(--quiz-option-surface);
   color: var(--quiz-option-foreground);
   font-weight: 600;
@@ -1630,18 +1632,18 @@ body .app-interactive-media:not(:disabled):active {
 }
 @media (hover: hover) and (pointer: fine) {
   .quiz-question-card .quiz-option:not(:disabled):hover {
-    border-color: color-mix(in oklch, var(--quiz-type-accent) 46%, var(--border));
+    border-color: color-mix(in oklab, var(--quiz-type-accent) 46%, var(--border));
     background: var(--quiz-option-hover-surface);
     color: var(--quiz-option-foreground);
   }
 }
 .quiz-question-card .quiz-option:not(:disabled):active {
-  border-color: color-mix(in oklch, var(--quiz-type-accent) 58%, var(--border));
+  border-color: color-mix(in oklab, var(--quiz-type-accent) 58%, var(--border));
   background: var(--quiz-option-pressed-surface);
   color: var(--quiz-option-foreground);
 }
 .quiz-question-card .quiz-option[aria-pressed="true"]:not(.is-correct, .is-wrong) {
-  border-color: color-mix(in oklch, var(--quiz-type-accent) 62%, var(--border));
+  border-color: color-mix(in oklab, var(--quiz-type-accent) 62%, var(--border));
   background: var(--quiz-option-selected-surface);
   color: var(--quiz-option-foreground);
 }

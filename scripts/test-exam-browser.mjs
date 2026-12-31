@@ -1,3 +1,4 @@
+import { compareSidebars } from './layout/game-views.mjs'
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
@@ -47,7 +48,7 @@ async function device(token,width,path=home,examHandler,touch=false){
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow')
     assert(await page.locator('.quiz-footer button').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().bottom<=innerHeight)),name+' clipped footer')
     assert.deepEqual(await page.locator('#page-content button, #page-content [data-slot="card"]').evaluateAll(rows=>rows.filter(n=>n.clientWidth && n.scrollWidth>n.clientWidth+2).map(n=>n.innerText.slice(0,30))),[],name+' control overflow')
-    if(process.env.EXAM_SHOTS)await page.screenshot({path:process.env.EXAM_SHOTS+'/'+name+width+'.png',animations:'disabled',fullPage:true})
+    if(process.env.EXAM_SHOTS)await page.screenshot({path:process.env.EXAM_SHOTS+'/'+name+(name.includes('-sidebar-')?'':width)+'.png',animations:'disabled',fullPage:true})
   }
   if(examHandler)await page.route('**/rpc/class_exam',examHandler)
   await page.goto(path)
@@ -76,12 +77,14 @@ try{
     assert.equal(await choices.count(),4)
     await click(choices.first())
     await capture('choice')
+    if(d===desktop)await compareSidebars(page,capture,'choice')
     await jump(9)
     await click(choices.last())
     await jump(11)
     await page.getByLabel('填写答案').fill(('填空  练习\n').repeat(32))
     await jump(13)
     await page.getByText('3 步',{exact:true}).waitFor()
+    assert.equal(await d.button('第 13 题，未答').count(),1)
     await press('减少一步')
     assert(await d.button('减少一步').isDisabled())
     await page.getByText('2 步',{exact:true}).waitFor()
@@ -146,7 +149,9 @@ try{
     assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(2*(d.limit-3)).fill('')])
     await press('减少一步')
     assert.deepEqual(JSON.parse(await draft()).answers[12],[...filled,...Array(2*(d.limit-4)).fill('')])
+    assert.equal(await d.button('第 13 题，部分作答').count(),1)
     await capture('links')
+    if(d===desktop)await compareSidebars(page,capture,'links')
     await jump(15)
     if(d===desktop){
       const [a,b,c]=Array.from('ABC',s=>slot(s+'对应人物'))
@@ -178,7 +183,9 @@ try{
       assert.equal(await page.getByLabel('B对应人物').innerText(),initial)
       d.paired=[second,initial,await d.choose('C对应人物',2)]
     }
+    assert.equal(await d.button('第 15 题，已答').count(),1)
     await capture('pair')
+    if(d===desktop)await compareSidebars(page,capture,'pair')
     await press('交卷')
     await page.getByText(/还有 12 题/).waitFor()
     await press('继续作答')
@@ -188,6 +195,14 @@ try{
   const storage=d=>d.page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('classRecord:exam:')))
   const confirm=async d=>{await d.press('交卷');await d.press('确认交卷')}
   const daily=desktop.page.url()
+  const hub=async label=>{
+    await desktop.navigate(url+'games/')
+    await desktop.page.getByText('今日 · '+label,{exact:true}).waitFor()
+    await desktop.capture('hub-'+label)
+    await desktop.navigate(daily)
+  }
+  await hub('作答中')
+  await desktop.page.getByText('已恢复本机进度').waitFor()
   for(const d of [desktop,mobile]){
     const {page,press,jump}=d
     const saved=await storage(d)
@@ -211,7 +226,7 @@ try{
     }
     if(d===desktop)await press('清空C对应人物')
     else await d.choose('C对应人物',-1)
-    assert.equal(await page.getByRole('button',{name:'第 15 题，未答'}).count(),1)
+    assert.equal(await page.getByRole('button',{name:'第 15 题，部分作答'}).count(),1)
     await jump(11)
     assert.equal(await page.getByLabel('填写答案').inputValue(),('填空  练习\n').repeat(32))
     await jump(13)
@@ -316,6 +331,8 @@ try{
   assert((await storage(desktop)).every(([,value])=>JSON.parse(value).submitted && !/score|answers|marks|nickname|纸飞机/.test(value)))
   assert.doesNotMatch(await desktop.page.locator('#page-content').innerText(),/参考答案|纸飞机|原文|分数|\d+ 分|生成成绩单|逐题批改/)
   await desktop.capture('receipt')
+  await hub('已交卷，待公布')
+  await desktop.page.getByText('已交卷',{exact:true}).waitFor()
   await desktop.press('考试首页')
   await desktop.page.getByText(/已交卷，待公布/).waitFor()
   assert.equal(await desktop.button('查看答卷').count(),0)
@@ -343,6 +360,7 @@ try{
   const panelWidth=(await desktop.page.getByRole('dialog').boundingBox()).width
   assert(panelWidth>=440&&panelWidth<=480)
   await desktop.capture('ranked')
+  assert.match(await desktop.page.getByRole('dialog').evaluate(el=>getComputedStyle(el).boxShadow),/4px 4px 0px/)
   await desktop.page.keyboard.press('Escape')
   await desktop.page.getByRole('dialog').waitFor({state:'hidden'})
   await desktop.press('查看成绩')
@@ -453,6 +471,16 @@ try{
     id:'80000000-0000-4000-8000-'+String(i).padStart(12,'0'),
     updatedAt:'2026-01-31T12:30:00Z',available:true,submitted:false,total:16,
   }))
+  const archive=await device('DEMO',1440,home,r=>r.fulfill({json:{today:'2027-03-02',
+    papers:dates.map((d,i)=>({...d,date:d.date.replace('2026-01',i<12?'2027-02':'2027-01')}))}}))
+  const january=archive.button('2027 年 01 月 · 12 份')
+  await january.waitFor()
+  assert.equal(await january.getAttribute('aria-expanded'),'false')
+  assert.equal(await archive.button('排行榜').count(),12)
+  await archive.capture('months')
+  await january.click()
+  assert.equal(await archive.button('排行榜').count(),24)
+  await archive.page.close()
   let fail=true
   let unblock
   const slow=new Promise(resolve=>{unblock=resolve})
@@ -537,6 +565,22 @@ try{
   const variable={...routeQuestions[0],steps:undefined,maxSteps:6,minSteps:2,
     records:routeQuestions[0].records.map((r,i)=>({...r,body:'合成共同记录',preview:i?undefined:
       connectionPreview('[[person:secretID|[[red:甲]]]][[anno:secretNote|字]][[latex:x^2]][[hide:secretText]][[illu:secret.png]][[video:secret.mp4]]')}))}
+  const report=await device('DEMO',1440,home+'?paper='+routeId+'&review=1',r=>r.fulfill({json:{
+    id:routeId,date:null,submitted:true,questions:[variable,{...variable,number:2},{...variable,number:3}],
+    result:{score:8,marks:[8,0,0],answers:[['0','s1','1','s2','2'],['0','s1',''],['1','s1','0']],
+      key:Array.from({length:3},()=>({answer:['0','s1','1'],sources:[]})),invalidSteps:{2:2,3:1}},
+  }}))
+  await report.page.getByText(/部分得分 · 8/).waitFor()
+  await report.page.getByText(/多走 1 步，扣 2 分/).waitFor()
+  assert.equal(await report.page.locator('.quiz-question-card').getAttribute('data-answer-result'),'partial')
+  await report.capture('partial')
+  await report.jump(2)
+  await report.page.getByText('此步缺项').waitFor()
+  await report.jump(3)
+  await report.page.getByText('首个无效连接').waitFor()
+  assert.equal(await report.page.locator('.quiz-body a, .quiz-body [data-drop]').count(),0)
+  await report.capture('invalid')
+  await report.page.close()
   for(const limit of [2,5,8]){
     const dynamic={...variable,maxSteps:limit,distinctRecords:true}
     const dev=await device('DEMO',limit===5?375:1024,home+'?paper='+routeId,r=>r.fulfill({json:{id:routeId,date:null,submitted:false,questions:[dynamic]}}))

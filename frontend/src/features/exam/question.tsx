@@ -15,9 +15,11 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Endpoints } from '@/features/games/endpoints'
+import { comparisonLayout, Trail } from '@/features/games/shared'
 import { useFilteredText } from '@/features/preferences/content-preferences'
 import { QuestionOption } from '@/features/quiz/workspace'
-import { type Answer, type Question, slots } from './model'
+import { connectionPreview, previewSlice } from '@/lib/markup'
+import { type Answer, type Question, type Result, slots } from './model'
 
 function options(people: { id: string; name: string }[]) {
   return [...people.map((p) => ({ value: p.id, label: p.name })), { value: '', label: '清空选择' }]
@@ -219,6 +221,7 @@ function AssignmentQuestion({
       <div className="relative inline-flex" data-drop={i}>
         <QuestionOption
           {...drag}
+          data-paper="slot"
           aria-description={id ? (person ? name(id) : recordName(id)) : placeholder}
           onDragOver={(e) => {
             if (accepts) e.preventDefault()
@@ -229,7 +232,7 @@ function AssignmentQuestion({
           }}
           aria-label={title}
           data-ready={accepts || undefined}
-          className="w-32 min-h-11 justify-center px-1 pr-8 data-ready:ring-2 data-ready:ring-primary aria-pressed:cursor-grab"
+          className="w-32 min-h-11 justify-center px-1 pr-8 data-ready:border-primary aria-pressed:cursor-grab"
           onClick={() => {
             if (picked) place(i, picked)
             else if (id) drag.onClick()
@@ -274,12 +277,14 @@ function AssignmentQuestion({
     return (
       <div ref={root} className="grid min-w-0 gap-4 [--quiz-type-accent:var(--primary)]">
         {onChange && (
-          <p className="text-control">每位同学只能配对一次。改选已用的姓名会交换位置。</p>
+          <p className="text-control">
+            每人限用一次，改选时交换位置。答对 1、2、3 人分别得 3、6、10 分。
+          </p>
         )}
         {names}
         {slots.map((slot, i) => (
           <div key={slot} className="flex items-center gap-3 border-t pt-3">
-            <strong className="bg-primary px-2 text-section-title font-black text-primary-foreground -skew-x-10 self-start">
+            <strong className="bg-primary px-2 text-section-title font-black text-primary-foreground self-start">
               {slot}
             </strong>
             <div className="grid min-w-0 flex-1 gap-2">
@@ -299,7 +304,7 @@ function AssignmentQuestion({
         <Endpoints start={name(q.start)} goal={name(q.end)} />
       </SectionHeading>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-meta text-muted-foreground">
+        <p className="min-w-0 flex-1 basis-72 text-meta text-muted-foreground">
           {q.steps ? (
             <>共 {q.steps} 步。人物不可重复，所有连线有效得满分。</>
           ) : (
@@ -375,7 +380,7 @@ function AssignmentQuestion({
               {desktop ? (
                 <QuestionOption
                   {...source({ person: false, value: String(i) })}
-                  className="h-full w-full cursor-grab flex-col items-start gap-1 font-normal"
+                  className="h-full w-full cursor-grab flex-col items-start gap-1"
                 >
                   {content}
                 </QuestionOption>
@@ -407,6 +412,86 @@ function AssignmentQuestion({
         </div>
       )}
     </div>
+  )
+}
+
+export function RouteReview({
+  q,
+  answer,
+  result,
+  index,
+}: {
+  q: Extract<Question, { type: 'links' }>
+  answer: Answer
+  result?: Result
+  index: number
+}) {
+  const name = (id: string) => q.people.find((p) => p.id === id)?.name ?? '未填'
+  const mine = result?.answers[index]
+  const mark = result?.marks[index]
+  const length = (path: Answer | undefined) => (Array.isArray(path) ? (path.length + 1) / 2 : 0)
+  const invalid = result?.invalidSteps?.[index + 1]
+  const trail = (path: Answer | undefined, title: string, failed?: number | null) => {
+    if (!Array.isArray(path)) return <p>{title} · 未答</p>
+    return (
+      <Trail
+        title={title}
+        start={name(q.start)}
+        steps={Array.from({ length: length(path) }, (_, i) => {
+          const id = path[2 * i]
+          const person = path[2 * i + 1] ?? q.end
+          const row = id ? q.records[Number(id)] : undefined
+          return {
+            name: name(person),
+            evidence: (
+              <>
+                <span className="text-meta text-primary">
+                  第 {i + 1} 步 ·{' '}
+                  {row ? `第 ${Number(id) + 1} 则　${row.date || '日期待考'}` : '记录未填'}
+                </span>
+                {row && (
+                  <div className="font-book text-data">
+                    <QuizMarkupContent
+                      content={
+                        row.preview ? previewSlice(row.preview) : connectionPreview(row.body)
+                      }
+                    />
+                  </div>
+                )}
+                {failed === i + 1 && (
+                  <p className="font-semibold text-destructive">
+                    {!row || !person ? '此步缺项' : '首个无效连接'}
+                  </p>
+                )}
+              </>
+            ),
+          }
+        })}
+      />
+    )
+  }
+  return (
+    <>
+      <SectionHeading className="quiz-question-prompt">
+        <Endpoints start={name(q.start)} goal={name(q.end)} />
+      </SectionHeading>
+      {result && (
+        <p className="text-control">
+          作答 {length(mine)} 步 ·{' '}
+          {mark === q.points
+            ? q.maxSteps
+              ? '已走最短路径'
+              : '连接有效'
+            : mark
+              ? `合法路径，多走 ${length(mine) - length(answer)} 步，扣 ${q.points - mark} 分`
+              : '路径不完整或无效'}
+        </p>
+      )}
+      <div className={comparisonLayout}>
+        {result && trail(mine, '你的路径', invalid)}
+        {trail(answer, q.maxSteps ? '参考最短路径' : '参考路径')}
+      </div>
+    </>
   )
 }
 

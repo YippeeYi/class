@@ -4,7 +4,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { compileBank } from './exam-bank.mjs'
-import { examFixture,priorBank,checkV5,testGrades } from './test-exams.mjs'
+import { nextExamDay, examFixture,priorBank,checkV5,testGrades } from './test-exams.mjs'
 
 const dir=await mkdtemp('/tmp/class-exam-pg-')
 const env={PATH:process.env.PATH,HOME:dir,LC_ALL:'C',PGHOST:dir,PGPORT:'58379',PGUSER:'exam_test',PGDATABASE:'postgres'}
@@ -59,7 +59,10 @@ try{
   const validation='20261231012500_exam_validation'
   const fast=await sqlFile('supabase/migrations/'+validation+'.sql')
   const undoFast=await sqlFile('supabase/rollbacks/'+validation+'.down.sql')
-  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5+'\n-- '+scope+'.sql\n'+projection+'\n-- '+validation+'.sql\n'+fast)
+  const routeReview='20270101010000_exam_route_review'
+  const preference=await sqlFile('supabase/migrations/'+routeReview+'.sql')
+  const undoPreference=await sqlFile('supabase/rollbacks/'+routeReview+'.down.sql')
+  assert.equal(current,ddl+'\n-- '+v2+'.sql\n'+pairing+'\n-- '+library+'.sql\n'+indexSql+'\n-- '+review+'.sql\n'+upgrade+'\n-- '+discard+'.sql\n'+draftSql+'\n-- '+paths+'.sql\n'+v3+'\n-- '+launch+'.sql\n'+release+'\n-- '+routes+'.sql\n'+v5+'\n-- '+scope+'.sql\n'+projection+'\n-- '+validation+'.sql\n'+fast+'\n-- '+routeReview+'.sql\n'+preference)
   query(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema storage;
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -145,6 +148,14 @@ try{
   query('begin;'+fast+undoFast+'commit;')
   assert.equal(query(validators),previousValidators)
   query('begin;'+fast+'commit;')
+  const drawSql="select pg_get_functiondef('class_archive_internal.exam_assignment'::regproc)"
+  const beforeDraw=query(drawSql)
+  const beforeReview=query(rpc)
+  query('begin;'+preference+undoPreference+'commit;')
+  assert.equal(query(drawSql),beforeDraw)
+  assert.equal(query(rpc),beforeReview)
+  query('begin;'+preference+'commit;')
+  assert.equal(query("select has_function_privilege('anon','class_archive_internal.exam_invalid_step(jsonb,jsonb)','execute')"),'f')
   const certified=compileBank(JSON.parse(query('select manage_exam_bank(null)')))
   await checkV5(async(item,value,v=5)=>JSON.parse(query('select class_archive_internal.exam_marks_v'+v+'('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
   await testGrades(async (item,value)=>JSON.parse(query('select class_archive_internal.exam_marks_v3('+quote(JSON.stringify([item]))+','+quote(JSON.stringify([value]))+')'))[0])
@@ -157,7 +168,7 @@ try{
   assert.equal(query(checksum,'after_exam'),expected)
   assert.equal(query(signature,'after_exam'),initial)
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).submitted,true)
-  query('update class_archive_internal.exam_papers set exam_day=exam_day-1','after_exam')
+  query(nextExamDay,'after_exam')
   assert.equal(JSON.parse(query(callers[0]+"'read','"+id+"');commit;",'after_exam')).result.score,100)
   assert.equal(JSON.parse(query(list,'after_exam')).papers[0].score,100)
   // Each candidate action must serialize on the same session, even on different connections.

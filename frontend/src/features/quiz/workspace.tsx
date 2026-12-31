@@ -17,9 +17,24 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 import './quiz.css'
 
-type Result = 'correct' | 'wrong' | null
-export function useQuestionPosition() {
+type Result = 'correct' | 'partial' | 'wrong' | null
+export function useQuestionPosition(scroll?: { top: number }) {
   const questionAnchorRef = useRef<HTMLDivElement>(null)
+  const restored = useRef(false)
+  const anchorRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      questionAnchorRef.current = node
+      const viewport = node?.closest<HTMLElement>('[data-slot=scroll-area-viewport]')
+      if (!scroll || !viewport) return
+      if (!restored.current && scroll.top) viewport.scrollTop = scroll.top
+      restored.current = true
+      return () => {
+        scroll.top = viewport.scrollTop
+        questionAnchorRef.current = null
+      }
+    },
+    [scroll],
+  )
   const pendingQuestionTop = useRef<number | null>(null)
   const captureQuestionPosition = useCallback(() => {
     if (questionAnchorRef.current) {
@@ -36,7 +51,7 @@ export function useQuestionPosition() {
     if (Math.abs(offset) > 0.5) window.scrollBy({ top: offset, left: 0, behavior: 'auto' })
   })
 
-  return { questionAnchorRef, captureQuestionPosition }
+  return { questionAnchorRef: anchorRef, captureQuestionPosition }
 }
 
 export function useQuestionEnter(enabled: boolean, next: () => void, step = 0) {
@@ -190,6 +205,7 @@ export function QuestionOption({ className, ...props }: ComponentProps<typeof Bu
     <Button
       size="lg"
       data-question-option=""
+      data-paper="option"
       variant="outline"
       className={cn(
         'quiz-option h-auto min-h-13 min-w-0 justify-start px-3 py-2 text-left whitespace-normal disabled:opacity-100',

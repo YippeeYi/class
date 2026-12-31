@@ -1,7 +1,6 @@
 import { ArrowRight, CornerUpLeft, RotateCcw, Route } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
-import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
 import {
   ChangeQuestion,
@@ -25,7 +24,8 @@ import {
   type Step,
   sharesRecord,
 } from './graph'
-import { CompactFeedback, Excerpt, Feedback, steadyAction } from './shared'
+import { useGameSeed } from './session'
+import { CompactFeedback, comparisonLayout, Excerpt, Feedback, steadyAction, Trail } from './shared'
 
 function sameTrail(a: Step[], b: Step[]) {
   return (
@@ -37,45 +37,61 @@ function sameTrail(a: Step[], b: Step[]) {
   )
 }
 
-function Trail({ graph, path, title }: { graph: Graph; path: Step[]; title?: string }) {
-  const first = graph.names.get(path[0]?.from ?? '')
-  if (!first) return null
+function RecordLabel({ graph, row }: { graph: Graph; row: RecordItem }) {
   return (
-    <section className="min-w-0">
-      {title && (
-        <SectionHeading className="mb-3">
-          {title} · {path.length} 步
-        </SectionHeading>
-      )}
-      <strong>{first.name}</strong>
-      {path.map((step) => {
-        const next = graph.names.get(step.to)
-        return (
-          <div key={step.to}>
-            <div className="my-1 ml-2 border-l-2 border-primary/40 pl-4">
-              <span className="text-meta text-primary">{step.record.date || '日期待考'}</span>
-              <Excerpt record={step.record} />
-            </div>
-            {next && <strong>{next.name}</strong>}
-          </div>
-        )
-      })}
-    </section>
+    <span className="flex flex-wrap gap-x-2 text-meta text-primary">
+      <span className="font-semibold tabular-nums">#{graph.numbers.get(gameSourceKey(row))}</span>
+      {row.date || '日期待考'}
+    </span>
+  )
+}
+
+function GameTrail({ graph, path, title }: { graph: Graph; path: Step[]; title: string }) {
+  const name = (id: string) => graph.names.get(id)?.name ?? ''
+  return (
+    <Trail
+      title={title}
+      start={name(path[0]?.from ?? '')}
+      steps={path.map((step) => ({
+        name: name(step.to),
+        evidence: (
+          <>
+            <RecordLabel graph={graph} row={step.record} />
+            <Excerpt record={step.record} />
+          </>
+        ),
+      }))}
+    />
   )
 }
 
 export function ConnectionGame({ graph }: { graph: Graph }) {
-  const [reference, setReference] = useState(() => connectionRound(graph))
-  const [path, setPath] = useState<Step[]>([])
-  const [answer, setAnswer] = useState<Step[]>()
-  const [notice, setNotice] = useState('')
-  const [person, setPerson] = useState('')
-  const [record, setRecord] = useState<RecordItem>()
-  const [wrong, setWrong] = useState(false)
-  const [choices, setChoices] = useState(() =>
-    connectionChoices(graph, reference[0]?.from ?? '', reference.at(-1)?.to ?? '', []),
+  const { initial, remember, scroll } = useGameSeed<{
+    reference: Step[]
+    path: Step[]
+    answer?: Step[]
+    notice: string
+    person: string
+    record?: RecordItem
+    wrong: boolean
+    choices: ReturnType<typeof connectionChoices>
+  }>('links')
+  const [reference, setReference] = useState(() => initial?.reference ?? connectionRound(graph))
+  const [path, setPath] = useState<Step[]>(initial?.path ?? [])
+  const [answer, setAnswer] = useState(initial?.answer)
+  const [notice, setNotice] = useState(initial?.notice ?? '')
+  const [person, setPerson] = useState(initial?.person ?? '')
+  const [record, setRecord] = useState(initial?.record)
+  const [wrong, setWrong] = useState(initial?.wrong ?? false)
+  const [choices, setChoices] = useState(
+    () =>
+      initial?.choices ??
+      connectionChoices(graph, reference[0]?.from ?? '', reference.at(-1)?.to ?? '', []),
   )
-  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition()
+  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition(scroll)
+  useLayoutEffect(() => {
+    remember({ reference, path, answer, notice, person, record, wrong, choices })
+  }, [remember, reference, path, answer, notice, person, record, wrong, choices])
   const start = reference[0]?.from ?? ''
   const goal = reference.at(-1)?.to ?? ''
   const current = path.at(-1)?.to ?? start
@@ -152,6 +168,7 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 ) : null}
               </CompactFeedback>
               <Button
+                data-paper="primary"
                 className={steadyAction}
                 disabled={!over && (!person || !record)}
                 onClick={over ? next : confirm}
@@ -173,12 +190,11 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   className="flex min-w-0 items-center gap-2 aria-[current=step]:font-bold aria-[current=step]:text-primary"
                 >
                   {i > 0 && (
-                    <ArrowRight
-                      className="size-4 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
+                    <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
                   )}
-                  <span>{name(id)}</span>
+                  <span className={id === current ? 'bg-primary/10 px-2 py-1' : undefined}>
+                    {name(id)}
+                  </span>
                 </li>
               ))}
             </ol>
@@ -208,14 +224,14 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                   {choices.records.map((row) => (
                     <QuestionOption
                       key={gameSourceKey(row)}
-                      className="grid grid-cols-1 justify-items-stretch gap-1 @min-[34rem]/question:grid-cols-[7rem_minmax(0,1fr)]"
-                      aria-pressed={record === row}
+                      className="grid grid-cols-1 justify-items-stretch gap-1 @min-[34rem]/question:grid-cols-[10rem_minmax(0,1fr)]"
+                      aria-pressed={!!record && gameSourceKey(record) === gameSourceKey(row)}
                       onClick={() => {
                         setRecord(row)
                         setWrong(false)
                       }}
                     >
-                      <span className="block text-meta text-primary">{row.date || '日期待考'}</span>
+                      <RecordLabel graph={graph} row={row} />
                       <Excerpt record={row} />
                     </QuestionOption>
                   ))}
@@ -249,18 +265,22 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 </div>
               </>
             )}
-            {answer ? (
-              <>
-                <Trail graph={graph} path={reference} title="参考最短路径" />
-                {path.length > 0 && !sameTrail(reference, answer) && (
-                  <Trail graph={graph} path={answer} title="已走路径与后续答案" />
+            {over && (
+              <div className={comparisonLayout}>
+                {answer ? (
+                  <>
+                    <GameTrail graph={graph} path={reference} title="参考最短路径" />
+                    {path.length > 0 && !sameTrail(reference, answer) && (
+                      <GameTrail graph={graph} path={answer} title="已走路径与后续答案" />
+                    )}
+                  </>
+                ) : won ? (
+                  <GameTrail graph={graph} path={path} title="你的路径" />
+                ) : null}
+                {won && !sameTrail(reference, path) && (
+                  <GameTrail graph={graph} path={reference} title="参考最短路径" />
                 )}
-              </>
-            ) : won ? (
-              <Trail graph={graph} path={path} title="你的路径" />
-            ) : null}
-            {won && !sameTrail(reference, path) && (
-              <Trail graph={graph} path={reference} title="参考最短路径" />
+              </div>
             )}
           </div>
         </QuestionCard>

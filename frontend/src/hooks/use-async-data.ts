@@ -20,11 +20,20 @@ type ReadingKey =
   | 'materials'
   | 'credits'
   | 'attempt'
+  | 'links'
+  | 'guess'
+  | 'quizData'
+  | 'linksData'
+  | 'guessData'
 export type ReadingSnapshot = Map<ReadingKey, { version: string; data: unknown }>
 export const ReadingSnapshotContext = createContext<ReadingSnapshot | null>(null)
 
-export function useReadingSeed<T>(key: ReadingKey | undefined, version: string) {
-  const snapshot = use(ReadingSnapshotContext)
+export function useReadingSeed<T>(
+  key: ReadingKey | undefined,
+  version: string,
+  scope?: ReadingSnapshot,
+) {
+  const snapshot = scope ?? use(ReadingSnapshotContext)
   const entry = key ? snapshot?.get(key) : undefined
   const [initial] = useState(() => (entry?.version === version ? (entry.data as T) : null))
   const remember = useCallback(

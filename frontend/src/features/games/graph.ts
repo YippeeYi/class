@@ -17,11 +17,11 @@ export function buildGraph(records: RecordItem[], people: Person[], full: boolea
   }
   const appearances = new Map<string, RecordItem[]>()
   const edges = new Map<string, Map<string, RecordItem[]>>()
-  const keys = new Set<string>()
+  const numbers = new Map<string, number>()
   for (const record of gameRecords(records, full)) {
     const key = gameSourceKey(record)
-    if (keys.has(key)) continue
-    keys.add(key)
+    if (numbers.has(key)) continue
+    numbers.set(key, numbers.size + 1)
     const group = new Set<string>()
     for (const marker of extractParticipantIds(record.content)) {
       const id = ids.get(marker)
@@ -41,7 +41,7 @@ export function buildGraph(records: RecordItem[], people: Person[], full: boolea
       edges.set(id, adjacent)
     }
   }
-  return { names, edges, appearances }
+  return { names, edges, appearances, numbers }
 }
 
 // Every discovered vertex remembers one real edge from the preceding BFS layer.
@@ -161,26 +161,38 @@ function twoEnds(graph: Graph, a: string, b: string) {
   return ok
 }
 
+function draw<T extends { weight: number }>(items: T[], random: () => number) {
+  let ticket = random() * items.reduce((sum, item) => sum + item.weight, 0)
+  for (const item of items) {
+    ticket -= item.weight
+    if (ticket < 0) return item
+  }
+}
+
 export function connectionRound(graph: Graph, random = Math.random, previous?: Step[]) {
-  const starts = [...graph.edges.keys()]
-  const offset = Math.floor(random() * starts.length)
-  for (let i = 0; i < starts.length; i++) {
-    const start = starts[(i + offset) % starts.length]
-    if (!start) continue
+  const a = previous?.[0]?.from,
+    b = previous?.at(-1)?.to
+  // Each directed pair gets exactly one ticket weight, independent of path
+  // count. Test expensive branch certificates only for pairs actually drawn.
+  const starts = []
+  for (const [start, edges] of graph.edges) {
+    if (edges.size < 2) continue
     const { goals, parents } = endpointSearch(graph, start)
-    const available = (goal: string) =>
-      !(
-        previous &&
-        ((start === previous[0]?.from && goal === previous.at(-1)?.to) ||
-          (goal === previous[0]?.from && start === previous.at(-1)?.to))
+    const pairs = goals
+      .filter(
+        ([goal]) =>
+          (graph.edges.get(goal)?.size ?? 0) >= 2 &&
+          !((start === a && goal === b) || (start === b && goal === a)),
       )
-    const best = goals.filter(([goal]) => available(goal))
-    if (!best.length) continue
-    const firstIndex = Math.floor(random() * best.length)
-    for (let j = 0; j < best.length; j++) {
-      const goal = best[(j + firstIndex) % best.length]?.[0]
-      if (goal && twoEnds(graph, start, goal)) return pathTo(parents, goal)
-    }
+      .map(([goal, d]) => ({ goal, weight: d === 3 ? 16 : d === 4 ? 18 : 10 }))
+    starts.push({ start, parents, pairs, weight: pairs.reduce((sum, p) => sum + p.weight, 0) })
+  }
+  for (let source = draw(starts, random); source; source = draw(starts, random)) {
+    const pair = draw(source.pairs, random)
+    if (!pair) break
+    if (twoEnds(graph, source.start, pair.goal)) return pathTo(source.parents, pair.goal)
+    source.weight -= pair.weight
+    pair.weight = 0
   }
   return []
 }

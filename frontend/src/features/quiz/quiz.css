@@ -238,3 +238,50 @@
     min-width: 0;
   }
 }
+
+/* Only independent desktop actions carry depth. Slots stay on the board. */
+@media (width >= 48rem) and (pointer: fine) {
+  [data-paper="entry"] > [data-slot="card"] {
+    border: 1px solid var(--border);
+    box-shadow: var(--elevation-raised);
+  }
+  [data-paper="entry"]:active > [data-slot="card"] {
+    box-shadow: var(--elevation-option);
+  }
+  [data-paper="primary"]:enabled:hover {
+    border-color: var(--primary);
+    background-color: color-mix(in oklab, var(--primary) 92%, var(--card));
+  }
+  [data-paper="primary"]:enabled:not(:focus-visible) {
+    box-shadow: var(--elevation-raised);
+  }
+  [data-paper="primary"]:enabled:active {
+    background-color: color-mix(in oklab, var(--primary) 86%, var(--foreground));
+  }
+  [data-paper="primary"]:enabled:active:not(:focus-visible) {
+    box-shadow: var(--elevation-option);
+  }
+  [data-paper="option"]:enabled:not(:active, :focus-visible) {
+    box-shadow: var(--elevation-option);
+  }
+  .quiz-option[aria-pressed="true"]:enabled:active {
+    background-color: color-mix(in oklab, var(--quiz-type-accent) 22%, var(--card));
+  }
+  .quiz-option[data-paper="slot"][data-ready] {
+    border-color: var(--primary);
+    background-color: var(--quiz-option-hover-surface);
+  }
+  .quiz-option[data-paper="slot"]:not([draggable="true"]) {
+    border-style: dashed;
+    color: var(--muted-foreground);
+  }
+}
+.quiz-question-card[data-answer-result="partial"] > .quiz-question-header {
+  background: var(--muted);
+}
+@media (width >= 64rem) and (pointer: fine) {
+  .quiz-numbers + .quiz-question-card .quiz-body {
+    max-width: 59rem;
+    padding-block: 1.25rem;
+  }
+}

@@ -60,12 +60,19 @@ export default defineConfig({
             { name: 'icons', test: /lucide-react\/dist\/esm\/icons\// },
             {
               name: 'questions',
-              test: /src\/(features\/(games|exam|quiz)\/|pages\/(quiz|exam|play)-page)/,
+              test: /src\/(features\/(games|exam|quiz)\/|pages\/(quiz|exam|play|games)-page)/,
               includeDependenciesRecursively: false,
             },
             {
               name: 'pickers',
+              priority: 1,
               test: /@base-ui\/react\/(combobox|select|listbox)\//,
+              includeDependenciesRecursively: false,
+            },
+            // Keep pickers lazy, share the remaining primitive runtime across routes.
+            {
+              name: 'controls',
+              test: /@(base-ui|floating-ui)\//,
               includeDependenciesRecursively: false,
             },
           ],

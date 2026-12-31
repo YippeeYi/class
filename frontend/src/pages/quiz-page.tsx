@@ -18,7 +18,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useLocation } from 'react-router'
 
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
@@ -46,6 +45,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useArchiveSnapshot } from '@/features/archive/archive-context'
+import { useGameResource, useGameSeed } from '@/features/games/session'
+import { OriginalLink } from '@/features/games/shared'
 import { useContentPreferences, useFilteredText } from '@/features/preferences/content-preferences'
 import {
   buildQuestions,
@@ -53,6 +54,7 @@ import {
   normalizeSecretQuestion,
   type PlayQuestion,
   pickQuestion,
+  type RecentQuestion,
 } from '@/features/quiz/quiz-engine'
 import {
   ChangeQuestion,
@@ -64,11 +66,12 @@ import {
   useQuestionEnter,
   useQuestionPosition,
 } from '@/features/quiz/workspace'
-import { useAsyncData, useReadingSeed } from '@/hooks/use-async-data'
+import { useAsyncData } from '@/hooks/use-async-data'
 import { useDataVersion } from '@/hooks/use-data-version'
 import { useSignedAsset } from '@/hooks/use-signed-asset'
 import { normalizeText } from '@/lib/archive'
 import { filterProfanity } from '@/lib/profanity'
+import { gameSourceKey } from '@/lib/record-identity'
 import { cn } from '@/lib/utils'
 import { hasAdminAccess, loadGameData, loadQuizQuestions } from '@/services/data'
 import {
@@ -314,6 +317,10 @@ export function SecretImage({ path }: { path: string }) {
 }
 
 type Attempt = {
+  recent: RecentQuestion[]
+  secret: PlayQuestion[]
+  secretProgress: string[]
+  secretHint: string
   enabledTypes: Set<PlayQuestion['type']>
   enabledContent: Set<PlayQuestion['content']>
   current: PlayQuestion
@@ -328,14 +335,35 @@ export function QuizPage() {
 }
 
 function QuizRound({ full }: { full: boolean }) {
-  const resource = useAsyncData(() => loadGameData(full), [full])
-  const { hideProfanity } = useContentPreferences()
-  const adminResource = useAsyncData(() => hasAdminAccess(), [], { business: false })
-  const { key } = useLocation()
-  const { initial, remember } = useReadingSeed<Attempt | null>(
-    full ? 'attempt' : undefined,
-    `${key}:${useDataVersion()}`,
+  const admin = useAsyncData(() => hasAdminAccess(), [], { business: false })
+  const seed = useGameSeed<Attempt>('attempt')
+  const unlocked = !!seed.initial?.secret.length
+  if (unlocked && admin.loading) return <PageSkeleton rows={3} />
+  return (
+    <QuizAttempt
+      full={full}
+      admin={!!admin.data}
+      seed={unlocked && !admin.data ? { ...seed, initial: undefined } : seed}
+    />
   )
+}
+
+function QuizAttempt({
+  full,
+  admin,
+  seed,
+}: {
+  full: boolean
+  admin: boolean
+  seed: ReturnType<typeof useGameSeed<Attempt>>
+}) {
+  const resource = useGameResource('quizData', async () => {
+    const { records, people } = await loadGameData(full)
+    return { records, questions: buildQuestions(records, people, [], full) }
+  })
+  const { hideProfanity } = useContentPreferences()
+  const { initial, remember, scroll } = seed
+  const [recent, setRecent] = useState<RecentQuestion[]>(initial?.recent ?? [])
   const [enabledTypes, setEnabledTypes] = useState<Set<PlayQuestion['type']>>(
     initial?.enabledTypes ?? new Set(['choice', 'fill', 'judge']),
   )
@@ -343,7 +371,7 @@ function QuizRound({ full }: { full: boolean }) {
     initial?.enabledContent ?? new Set(['author', 'date', 'person', 'quote']),
   )
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [secret, setSecret] = useState<PlayQuestion[]>([])
+  const [secret, setSecret] = useState<PlayQuestion[]>(initial?.secret ?? [])
   const secretResource = useAsyncData(
     async () =>
       secret.length
@@ -354,8 +382,8 @@ function QuizRound({ full }: { full: boolean }) {
   const [current, setCurrent] = useState<PlayQuestion | null>(initial?.current ?? null)
   const [input, setInput] = useState(initial?.input ?? '')
   const [result, setResult] = useState<'correct' | 'wrong' | null>(initial?.result ?? null)
-  const [secretProgress, setSecretProgress] = useState<string[]>([])
-  const [secretHint, setSecretHint] = useState('')
+  const [secretProgress, setSecretProgress] = useState<string[]>(initial?.secretProgress ?? [])
+  const [secretHint, setSecretHint] = useState(initial?.secretHint ?? '')
   const [secretError, setSecretError] = useState('')
   const [secretPreparation, setSecretPreparation] = useState(false)
   const [score, setScore] = useState(initial?.score ?? { correct: 0, total: 0 })
@@ -364,26 +392,42 @@ function QuizRound({ full }: { full: boolean }) {
   const visibleAnswer = useFilteredText(current?.answer || '')
   const visibleExplanation = useFilteredText(current?.explanation || '')
   const visibleSecretHint = useFilteredText(secretHint)
-  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition()
+  const { questionAnchorRef, captureQuestionPosition } = useQuestionPosition(scroll)
   const secretUnlocking = useRef(false)
   const answerLocked = useRef(Boolean(initial?.result))
-  // Secret questions have their own unlock flow and must never resume from an archive check.
   useLayoutEffect(() => {
-    if (!full) return
     remember(
-      current && current.content !== 'secret' && !enabledContent.has('secret')
-        ? { enabledTypes, enabledContent, current, input, result, score }
+      current
+        ? {
+            enabledTypes,
+            enabledContent,
+            current,
+            input,
+            result,
+            score,
+            recent,
+            secret,
+            secretProgress,
+            secretHint,
+          }
         : null,
     )
-  }, [full, remember, enabledTypes, enabledContent, current, input, result, score])
+  }, [
+    remember,
+    enabledTypes,
+    enabledContent,
+    current,
+    input,
+    result,
+    score,
+    recent,
+    secret,
+    secretProgress,
+    secretHint,
+  ])
   const questions = useMemo(
-    () =>
-      resource.data
-        ? buildQuestions(resource.data.records, resource.data.people, [], full).concat(
-            secretResource.data || secret,
-          )
-        : [],
-    [resource.data, full, secret, secretResource.data],
+    () => (resource.data ? resource.data.questions.concat(secretResource.data || secret) : []),
+    [resource.data, secret, secretResource.data],
   )
   const questionPool = useMemo(
     () => filteredQuestions(questions, enabledTypes, enabledContent),
@@ -396,13 +440,15 @@ function QuizRound({ full }: { full: boolean }) {
       if (quizInteractionLocked || secretUnlocking.current) return
       captureQuestionPosition()
       answerLocked.current = false
-      setCurrent(pickQuestion(candidates))
+      const picked = pickQuestion(candidates, Math.random, recent)
+      setCurrent(picked)
+      if (picked) setRecent([...recent.slice(-11), { id: picked.id, sourceId: picked.sourceId }])
       setInput('')
       setResult(null)
       setSecretProgress([])
       setSecretHint('')
     },
-    [captureQuestionPosition, quizInteractionLocked],
+    [captureQuestionPosition, quizInteractionLocked, recent],
   )
   const next = useCallback(() => showQuestion(questionPool), [questionPool, showQuestion])
 
@@ -414,14 +460,7 @@ function QuizRound({ full }: { full: boolean }) {
     let buffer = ''
     let active = true
     const listener = async (event: KeyboardEvent) => {
-      if (
-        !adminResource.data ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.key.length !== 1
-      )
-        return
+      if (!admin || event.ctrlKey || event.altKey || event.metaKey || event.key.length !== 1) return
       buffer = (buffer + event.key.toLowerCase()).slice(-6)
       if (buffer !== 'lamian' || secret.length || secretUnlocking.current) return
       secretUnlocking.current = true
@@ -460,7 +499,7 @@ function QuizRound({ full }: { full: boolean }) {
       active = false
       window.removeEventListener('keydown', listener)
     }
-  }, [adminResource.data, secret.length])
+  }, [admin, secret.length])
   const answer = (value: string) => {
     if (
       !current ||
@@ -625,6 +664,10 @@ function QuizRound({ full }: { full: boolean }) {
   )
   const QuestionIcon =
     current?.type === 'fill' ? PenLine : current?.type === 'judge' ? CheckCheck : ListChecks
+  const original =
+    result && current && current.content !== 'secret'
+      ? resource.data?.records.find((row) => gameSourceKey(row) === current.sourceId)
+      : undefined
   const sourceLabel = !current
     ? ''
     : current.content === 'date' && !result
@@ -746,7 +789,9 @@ function QuizRound({ full }: { full: boolean }) {
                     />
                   }
                 >
+                  {original && <OriginalLink record={original} />}
                   <Button
+                    data-paper="primary"
                     className={cn('min-h-10', !result && 'invisible')}
                     onClick={next}
                     disabled={!result || quizInteractionLocked}
@@ -783,7 +828,11 @@ function QuizRound({ full }: { full: boolean }) {
                 {current.type === 'fill' ? (
                   <form onSubmit={submit} className="quiz-answers">
                     <Field>
-                      <FieldLabel htmlFor="quiz-answer">填入完整答案（需完全相同）</FieldLabel>
+                      <FieldLabel htmlFor="quiz-answer">
+                        {current.content === 'secret'
+                          ? '填入完整答案（逐字匹配）'
+                          : '填入完整答案（忽略大小写和首尾空白，连续空白合并，保留标点）'}
+                      </FieldLabel>
                       <div className="flex min-w-0 items-center gap-2">
                         <Textarea
                           rows={1}
@@ -810,11 +859,14 @@ function QuizRound({ full }: { full: boolean }) {
                           aria-describedby="quiz-answer-feedback"
                           autoComplete="off"
                           autoFocus={
-                            !filtersOpen && !window.matchMedia('(pointer: coarse)').matches
+                            initial?.current !== current &&
+                            !filtersOpen &&
+                            !window.matchMedia('(pointer: coarse)').matches
                           }
                           placeholder="请输入挖空内容"
                         />
                         <Button
+                          data-paper="primary"
                           type="submit"
                           className={cn(
                             'quiz-submit-button h-11 disabled:opacity-100',

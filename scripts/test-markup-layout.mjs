@@ -300,7 +300,7 @@ try {
     await page.setViewportSize({ width, height: width === 1280 ? 1000 : 800 })
     const before = await quizGeometry()
     assert.equal(await quizPage.locator('[data-slot="card-footer"] button').isVisible(), false)
-    await quizPage.getByRole('textbox', { name: '填入完整答案（需完全相同）' }).fill('错误答案')
+    await quizPage.getByRole('textbox', { name: '填入完整答案（忽略大小写和首尾空白，连续空白合并，保留标点）' }).fill('错误答案')
     await quizPage.getByRole('button', { name: '提交', exact: true }).click()
     await quizPage.getByText('回答错误', { exact: true }).waitFor()
     assert.match(
@@ -331,7 +331,7 @@ try {
     await quizPage.getByRole('button', { name: '下一题' }).click()
     await quizPage.locator('#quiz-answer').waitFor()
     assert.deepEqual(await quizGeometry(), before, `${width}px changing questions keeps the reserved feedback geometry`)
-    await quizPage.getByRole('textbox', { name: '填入完整答案（需完全相同）' }).fill('一句话')
+    await quizPage.getByRole('textbox', { name: '填入完整答案（忽略大小写和首尾空白，连续空白合并，保留标点）' }).fill('一句话')
     await quizPage.getByRole('button', { name: '提交', exact: true }).click()
     await quizPage.getByText('回答正确', { exact: true }).waitFor()
     assert.deepEqual(await quizGeometry(), before, `${width}px correct-answer feedback must not resize the card or footer`)

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { textLinkClassName } from '@/components/archive/interaction'
 import { QuizMarkupContent } from '@/components/archive/markup-content'
+import { SectionHeading } from '@/components/archive/page-heading'
 import { AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -32,6 +33,34 @@ export function PersonLink({ person }: { person: Person }) {
   )
 }
 
+export const comparisonLayout =
+  'grid min-w-0 gap-5 @min-[39rem]/question:grid-flow-col @min-[39rem]/question:auto-cols-fr'
+
+export function Trail({
+  title,
+  start,
+  steps,
+}: {
+  title: string
+  start: string
+  steps: { name: string; evidence: ReactNode }[]
+}) {
+  return (
+    <section className="min-w-0">
+      <SectionHeading className="mb-3">
+        {title} · {steps.length} 步
+      </SectionHeading>
+      <strong>{start}</strong>
+      {steps.map(({ name, evidence }, i) => (
+        <div key={JSON.stringify([i, name])}>
+          <div className="my-1 ml-2 border-l-2 border-primary/40 pl-4">{evidence}</div>
+          <strong>{name}</strong>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 export function Excerpt({ record }: { record: RecordItem }) {
   return (
     <div className="w-full min-w-0 max-w-full font-book text-data whitespace-normal">
@@ -40,11 +69,37 @@ export function Excerpt({ record }: { record: RecordItem }) {
   )
 }
 
-export function Evidence({ record, expanded = false }: { record: RecordItem; expanded?: boolean }) {
+export function OriginalLink({ record }: { record: RecordItem }) {
   const navigate = useNavigate()
   const href = recordReadingHref(record)
   return (
-    <Collapsible defaultOpen={expanded} className="min-w-0">
+    <Link
+      className={`${textLinkClassName} inline-flex min-h-10 items-center gap-1 text-sm`}
+      to={href}
+      onClick={(event) => {
+        if (isModifiedRecordClick(event)) return
+        prepareRecordJump(recordAnchorId(record))
+        event.preventDefault()
+        navigate(recordClientHref(href))
+      }}
+    >
+      读原文
+      <ArrowUpRight className="size-4" aria-hidden="true" />
+    </Link>
+  )
+}
+
+export function Evidence({
+  record,
+  expanded,
+  onExpand,
+}: {
+  record: RecordItem
+  expanded: boolean
+  onExpand: (open: boolean) => void
+}) {
+  return (
+    <Collapsible open={expanded} onOpenChange={onExpand} className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3">
         <CollapsibleTrigger
           render={
@@ -57,19 +112,7 @@ export function Evidence({ record, expanded = false }: { record: RecordItem; exp
           <ChevronDown className="group-aria-expanded:rotate-180" />
           {record.date || recordDisplayTitle(record)}
         </CollapsibleTrigger>
-        <Link
-          className={`${textLinkClassName} inline-flex min-h-10 items-center gap-1 text-sm`}
-          to={href}
-          onClick={(event) => {
-            if (isModifiedRecordClick(event)) return
-            prepareRecordJump(recordAnchorId(record))
-            event.preventDefault()
-            navigate(recordClientHref(href))
-          }}
-        >
-          读原文
-          <ArrowUpRight className="size-4" aria-hidden="true" />
-        </Link>
+        <OriginalLink record={record} />
       </div>
       <CollapsibleContent className="min-w-0 py-2">
         <QuizMarkupContent content={record.content} />
