@@ -120,7 +120,7 @@ function GameCard({ entry }: { entry: GameEntry }) {
   const cover = entry.variant === 'featured'
   return (
     <Link
-      data-paper="entry"
+      data-stable-press=""
       to={entry.path}
       className={interactiveSurfaceVariants({ kind: 'card' })}
     >

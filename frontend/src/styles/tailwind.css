@@ -126,7 +126,6 @@
   --paper: var(--card);
   --rule: color-mix(in oklab, var(--foreground) 61%, var(--border));
   --elevation-subtle: 0 1px 0 rgb(22 19 16 / 12%);
-  --elevation-option: 1px 1px 0 rgb(22 19 16 / 12%);
   --elevation-raised: 2px 2px 0 rgb(22 19 16 / 15%);
   --elevation-overlay: 4px 4px 0 rgb(22 19 16 / 19%);
   --interaction-duration-fast: 120ms;
@@ -368,7 +367,8 @@ body
     [data-disabled],
     [aria-busy="true"],
     [data-question-option],
-    [data-paper]
+    [data-stable-press],
+    [data-stable-press] *
   ):active {
   translate: 0 var(--app-press-shift);
   scale: var(--app-press-scale-x) var(--app-press-scale-y);
@@ -847,7 +847,7 @@ body
   background-color: var(--interaction-surface-pressed);
 }
 
-.app-interactive-surface:not(.is-disabled, [aria-disabled="true"], [data-paper]):active {
+.app-interactive-surface:not(.is-disabled, [aria-disabled="true"], [data-stable-press]):active {
   translate: 0 var(--app-surface-press-shift);
   scale: var(--app-surface-press-scale);
   transition-duration: var(--interaction-duration-press-in);
@@ -1615,6 +1615,12 @@ body .app-interactive-media:not(:disabled):active {
 
 .record-redacted:not(:hover, :active, :focus-within) :is(img, video) {
   visibility: hidden;
+}
+
+.numeric-value {
+  font-size: 1.125rem;
+  font-weight: 850;
+  font-style: italic;
 }
 
 /* Keep answer feedback distinct from the base Button variant. */

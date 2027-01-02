@@ -88,6 +88,7 @@ export function useQuestionEnter(enabled: boolean, next: () => void, step = 0) {
 export function ChangeQuestion({ next, disabled }: { next: () => void; disabled?: boolean }) {
   return (
     <Button
+      data-stable-press=""
       className="min-h-10 only:max-sm:ml-auto sm:min-h-9"
       variant="outline"
       onClick={next}
@@ -109,7 +110,10 @@ export function QuestionPage({
   children: ReactNode
 }) {
   return (
-    <div className="quiz-page flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto">
+    <div
+      data-stable-press=""
+      className="quiz-page flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto"
+    >
       <PageHeading title={title} className="quiz-actions shrink-0" compact actions={actions} />
       {children}
     </div>
@@ -205,7 +209,6 @@ export function QuestionOption({ className, ...props }: ComponentProps<typeof Bu
     <Button
       size="lg"
       data-question-option=""
-      data-paper="option"
       variant="outline"
       className={cn(
         'quiz-option h-auto min-h-13 min-w-0 justify-start px-3 py-2 text-left whitespace-normal disabled:opacity-100',

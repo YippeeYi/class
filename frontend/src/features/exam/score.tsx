@@ -36,6 +36,7 @@ export function Invitation({ id }: { id: string }) {
   return (
     <>
       <Button
+        data-stable-press=""
         variant="ghost"
         className="min-h-10"
         aria-label={copied ? '链接已复制' : '分享同卷'}
@@ -48,7 +49,7 @@ export function Invitation({ id }: { id: string }) {
       </Button>
       {manual && (
         <Dialog open onOpenChange={setManual}>
-          <DialogContent className="app-overlay">
+          <DialogContent data-stable-press="" className="app-overlay">
             <DialogTitle>分享同卷</DialogTitle>
             <DialogDescription>未能自动复制，请手动复制链接。</DialogDescription>
             <Input
@@ -219,7 +220,7 @@ export function ShareSlip({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
         生成成绩单
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="app-overlay max-h-[92dvh] overflow-auto">
+        <DialogContent data-stable-press="" className="app-overlay max-h-[92dvh] overflow-auto">
           <DialogHeader>
             <DialogTitle>考试成绩单</DialogTitle>
             <DialogDescription>

@@ -168,7 +168,6 @@ export function ConnectionGame({ graph }: { graph: Graph }) {
                 ) : null}
               </CompactFeedback>
               <Button
-                data-paper="primary"
                 className={steadyAction}
                 disabled={!over && (!person || !record)}
                 onClick={over ? next : confirm}

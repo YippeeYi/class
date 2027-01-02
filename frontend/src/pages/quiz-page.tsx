@@ -28,6 +28,7 @@ import {
   mediaAffordanceClassName,
 } from '@/components/archive/interaction'
 import { QuizMarkupContent } from '@/components/archive/markup-content'
+import { NumericCounter } from '@/components/archive/numeric-counter'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -682,14 +683,24 @@ function QuizAttempt({
             <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
               <SheetTrigger
                 render={
-                  <Button className="quiz-filter-trigger" variant="outline" aria-label="答题筛选" />
+                  <Button
+                    data-stable-press=""
+                    className="quiz-filter-trigger"
+                    variant="outline"
+                    aria-label="答题筛选"
+                  />
                 }
               >
                 <SlidersHorizontal data-icon="inline-start" />
                 答题筛选
                 {secret.length > 0 && <span aria-hidden="true">???</span>}
               </SheetTrigger>
-              <SheetContent side="bottom" showCloseButton={false} className="quiz-filter-sheet">
+              <SheetContent
+                data-stable-press=""
+                side="bottom"
+                showCloseButton={false}
+                className="quiz-filter-sheet"
+              >
                 <SheetHeader className="flex-row items-center justify-between p-0">
                   <SheetTitle>答题筛选</SheetTitle>
                   <SheetClose
@@ -757,9 +768,7 @@ function QuizAttempt({
             source={sourceLabel}
             score={
               <>
-                <span>
-                  正确 <strong>{score.correct}</strong> / {score.total}
-                </span>
+                <NumericCounter label="正确" value={score.correct} total={score.total} />
                 <Progress
                   value={score.total ? (score.correct / score.total) * 100 : 0}
                   aria-label="答题正确率"
@@ -791,7 +800,6 @@ function QuizAttempt({
                 >
                   {original && <OriginalLink record={original} />}
                   <Button
-                    data-paper="primary"
                     className={cn('min-h-10', !result && 'invisible')}
                     onClick={next}
                     disabled={!result || quizInteractionLocked}
@@ -866,7 +874,6 @@ function QuizAttempt({
                           placeholder="请输入挖空内容"
                         />
                         <Button
-                          data-paper="primary"
                           type="submit"
                           className={cn(
                             'quiz-submit-button h-11 disabled:opacity-100',

@@ -1,6 +1,7 @@
 import { RotateCcw, ScanFace, X } from 'lucide-react'
 import { useLayoutEffect, useState } from 'react'
 import { EmptyState } from '@/components/archive/async-state'
+import { NumericCounter } from '@/components/archive/numeric-counter'
 import { SectionHeading } from '@/components/archive/page-heading'
 import { Button } from '@/components/ui/button'
 import {
@@ -107,9 +108,9 @@ export function GuessGame({ pool }: { pool: Pool }) {
           source={scope}
           result={result}
           score={
-            <span>
-              提问 <strong>{asked.length}</strong>/{questionLimit}　猜测{' '}
-              <strong>{guesses.length}</strong>/{guessLimit}
+            <span className="flex flex-wrap items-baseline justify-end gap-x-3">
+              <NumericCounter label="提问" value={asked.length} total={questionLimit} />
+              <NumericCounter label="猜测" value={guesses.length} total={guessLimit} />
             </span>
           }
           prompt={over ? '本局回顾' : undefined}
@@ -128,7 +129,6 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 ) : null}
               </CompactFeedback>
               <Button
-                data-paper={over ? 'primary' : undefined}
                 className={`${steadyAction} w-20`}
                 variant={over ? 'default' : 'ghost'}
                 onClick={over ? next : () => end(true)}
@@ -179,7 +179,6 @@ export function GuessGame({ pool }: { pool: Pool }) {
                 </fieldset>
                 <div className="flex justify-end border-b pb-4">
                   <Button
-                    data-paper="primary"
                     className="min-h-11"
                     disabled={!choice}
                     onClick={() => {

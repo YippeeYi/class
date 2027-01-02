@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router'
 import { EmptyState, ErrorState, PageSkeleton } from '@/components/archive/async-state'
 import { ContentFrame } from '@/components/archive/content-frame'
 import { MarkupContent } from '@/components/archive/markup-content'
+import { NumericCounter } from '@/components/archive/numeric-counter'
 import { PageHeading } from '@/components/archive/page-heading'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -48,7 +49,7 @@ export function MaterialsPage() {
               资料目录
             </div>
             <ScrollArea className="material-index-list min-h-0 flex-1">
-              <nav className="grid gap-1 p-2 pr-4" aria-label="资料目录">
+              <nav data-stable-press="" className="grid gap-1 p-2 pr-4" aria-label="资料目录">
                 {items.map((item, position) => (
                   <Button
                     ref={position === index ? revealSelectedItem : undefined}
@@ -58,10 +59,12 @@ export function MaterialsPage() {
                     aria-current={position === index ? 'true' : undefined}
                     onClick={() => select(item.id)}
                   >
-                    <span aria-hidden="true" className="material-number shrink-0 tabular-nums">
-                      {String(position + 1).padStart(2, '0')}
-                    </span>
-                    <span className="min-w-0 wrap-anywhere">{item.title}</span>
+                    <NumericCounter
+                      aria-hidden
+                      value={String(position + 1).padStart(2, '0')}
+                      selected={position === index}
+                    />
+                    <span className="min-w-0 flex-1 wrap-anywhere">{item.title}</span>
                   </Button>
                 ))}
               </nav>
@@ -98,12 +101,8 @@ export function MaterialsPage() {
               >
                 <ChevronLeft />
               </Button>
-              <span
-                aria-live="polite"
-                aria-atomic="true"
-                className="text-meta tabular-nums text-muted-foreground"
-              >
-                <strong className="text-foreground">{index + 1}</strong> / {items.length}
+              <span aria-live="polite" aria-atomic="true">
+                <NumericCounter value={index + 1} total={items.length} />
                 <span className="sr-only">，{active.title}</span>
               </span>
               <Button

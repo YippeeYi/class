@@ -1,4 +1,4 @@
-import { compareSidebars } from './layout/game-views.mjs'
+import { checkFill, compareSidebars, flat, stablePress } from './layout/game-views.mjs'
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { findSystemChromium } from './layout/browser-runtime.mjs'
@@ -48,6 +48,7 @@ async function device(token,width,path=home,examHandler,touch=false){
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow')
     assert(await page.locator('.quiz-footer button').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().bottom<=innerHeight)),name+' clipped footer')
     assert.deepEqual(await page.locator('#page-content button, #page-content [data-slot="card"]').evaluateAll(rows=>rows.filter(n=>n.clientWidth && n.scrollWidth>n.clientWidth+2).map(n=>n.innerText.slice(0,30))),[],name+' control overflow')
+    await flat(page.locator('.quiz-page :is(button,[data-slot=card])'))
     if(process.env.EXAM_SHOTS)await page.screenshot({path:process.env.EXAM_SHOTS+'/'+name+(name.includes('-sidebar-')?'':width)+'.png',animations:'disabled',fullPage:true})
   }
   if(examHandler)await page.route('**/rpc/class_exam',examHandler)
@@ -78,9 +79,16 @@ try{
     await click(choices.first())
     await capture('choice')
     if(d===desktop)await compareSidebars(page,capture,'choice')
+    if(d===desktop){
+      for(const control of [d.button('下一题'),d.button('交卷'),d.button('第 1 题，已答')])
+        await stablePress(page,control)
+    }
     await jump(9)
     await click(choices.last())
     await jump(11)
+    await checkFill(page.getByLabel('填写答案'))
+    await capture('fill')
+    if(d===desktop)await compareSidebars(page,capture,'fill')
     await page.getByLabel('填写答案').fill(('填空  练习\n').repeat(32))
     await jump(13)
     await page.getByText('3 步',{exact:true}).waitFor()
@@ -98,11 +106,15 @@ try{
     const check=async(el,text)=>{await el.filter({hasText:text}).waitFor();assert.equal(await el.innerText(),text)}
     if(d===desktop){
       const before=await draft()
+      assert.equal(await record.evaluate(el=>getComputedStyle(el).borderStyle),'dashed')
       await records.first().dragTo(next)
       assert.equal(await draft(),before)
       await records.first().dragTo(record)
       await check(record,'第 1 则')
       await records.nth(1).click()
+      assert(await end.evaluate(el=>el.hasAttribute('data-ready')))
+      assert(!await next.evaluate(el=>el.hasAttribute('data-ready')))
+      await flat(end)
       await end.click()
       await record.dragTo(end)
       await check(record,'第 2 则')
@@ -319,6 +331,7 @@ try{
   await desktop.navigate(daily)
   await desktop.page.getByText('已恢复本机进度').waitFor()
   await desktop.press('交卷')
+  assert.match(await desktop.page.getByRole('alertdialog').evaluate(el=>getComputedStyle(el).boxShadow),/4px 4px 0px/)
   await desktop.page.getByRole('switch').click()
   await desktop.page.getByLabel('排行榜昵称').fill('<>')
   assert(await desktop.button('确认交卷').isDisabled())

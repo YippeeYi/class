@@ -271,7 +271,6 @@ function ExamSheet({
               </Button>
               {!readonly && (
                 <Button
-                  data-paper="primary"
                   className="ml-auto min-h-10 px-2"
                   onClick={() => {
                     setError('')
@@ -344,7 +343,7 @@ function ExamSheet({
           if (!lock.current) setConfirm(open)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent data-stable-press="">
           <AlertDialogHeader>
             <AlertDialogTitle>确认交卷？</AlertDialogTitle>
             <AlertDialogDescription>
@@ -395,12 +394,7 @@ function ExamSheet({
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={sending}>继续作答</AlertDialogCancel>
-            <AlertDialogAction
-              data-paper="primary"
-              disabled={sending || invalid}
-              aria-busy={sending}
-              onClick={submit}
-            >
+            <AlertDialogAction disabled={sending || invalid} aria-busy={sending} onClick={submit}>
               {sending && <Spinner />}
               {sending ? '正在交卷' : '确认交卷'}
             </AlertDialogAction>
@@ -449,7 +443,10 @@ function Ranking({ paper }: { paper: Pick<Paper, 'id' | 'date'> }) {
   return (
     <Dialog>
       <DialogTrigger render={<Button variant="ghost" className="min-h-10" />}>排行榜</DialogTrigger>
-      <DialogContent className="app-overlay max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-[29rem]">
+      <DialogContent
+        data-stable-press=""
+        className="app-overlay max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)] sm:max-w-[29rem]"
+      >
         <DialogTitle className="pr-6 font-bold tabular-nums">{paper.date} · 每日排行榜</DialogTitle>
         <div className="overflow-y-auto overscroll-contain">
           <div
@@ -694,6 +691,7 @@ function Exam({ id }: { id: string | null }) {
           <>
             {grading && (
               <Button
+                data-stable-press=""
                 variant="outline"
                 className="min-h-10"
                 onClick={() => navigate({ paper: id }, { replace: true })}
@@ -703,6 +701,7 @@ function Exam({ id }: { id: string | null }) {
             )}
             {paper && !paper.date && !paper.submitted && <Invitation id={id} />}
             <Button
+              data-stable-press=""
               variant="ghost"
               className="min-h-10"
               onClick={() => navigate(paper?.date ? {} : { tab: 'challenge' })}
@@ -752,7 +751,6 @@ function Exam({ id }: { id: string | null }) {
                     </div>
                     {(!today || (today.available && !today.submitted)) && (
                       <Button
-                        data-paper="primary"
                         className="min-h-11 px-5"
                         disabled={busy}
                         aria-busy={loading === 'today'}
@@ -766,7 +764,6 @@ function Exam({ id }: { id: string | null }) {
                 ) : (
                   <>
                     <Button
-                      data-paper="primary"
                       className="h-auto gap-4 px-5 py-3"
                       disabled={busy}
                       aria-busy={loading === 'challenge'}
@@ -925,7 +922,7 @@ function Exam({ id }: { id: string | null }) {
           }
         }}
       >
-        <AlertDialogContent className="app-overlay">
+        <AlertDialogContent data-stable-press="" className="app-overlay">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {confirm?.date
@@ -950,7 +947,6 @@ function Exam({ id }: { id: string | null }) {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
             <AlertDialogAction
-              data-paper={confirm?.date ? 'primary' : undefined}
               variant={confirm?.date ? 'default' : 'destructive'}
               disabled={busy}
               onClick={() => act(confirm?.date ? 'reveal' : 'forget', confirm)}

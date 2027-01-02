@@ -21,19 +21,10 @@
 .material-index-list {
   display: none;
 }
-.material-number {
-  color: var(--foreground);
-  font-size: var(--text-data);
-  font-weight: 750;
-  font-style: italic;
-}
 .material-index [aria-current] {
   scroll-margin-block: 0.25rem;
   text-decoration: underline var(--seal) 2px;
   text-underline-offset: 0.3em;
-}
-.material-index [aria-current] .material-number {
-  color: var(--seal);
 }
 .material-index nav {
   grid-template-columns: minmax(0, 1fr);
@@ -59,6 +50,11 @@
   border-bottom: 1px solid var(--rule);
   margin-bottom: clamp(1rem, 4cqi, 1.625rem);
 }
+.material-index-list [aria-current]::before,
+.material-reading h2::after {
+  background: var(--seal);
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+}
 .material-reading h2::after {
   content: "";
   position: absolute;
@@ -66,8 +62,6 @@
   left: 0;
   width: min(23%, 6rem);
   height: 0.4rem;
-  background: var(--seal);
-  clip-path: polygon(0 0, 100% 100%, 0 100%);
 }
 .material-reading .record-markup {
   font-family: var(--font-book);
@@ -107,6 +101,17 @@
   }
   .material-index-list {
     display: block;
+  }
+  .material-index-list [aria-current] {
+    position: relative;
+  }
+  .material-index-list [aria-current]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.875rem;
+    width: 0.4375rem;
+    height: 1rem;
   }
   .material-picker {
     display: none;

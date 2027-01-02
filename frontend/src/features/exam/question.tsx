@@ -221,7 +221,6 @@ function AssignmentQuestion({
       <div className="relative inline-flex" data-drop={i}>
         <QuestionOption
           {...drag}
-          data-paper="slot"
           aria-description={id ? (person ? name(id) : recordName(id)) : placeholder}
           onDragOver={(e) => {
             if (accepts) e.preventDefault()
@@ -541,7 +540,7 @@ export function ExamQuestion({
             rows={1}
             aria-label="填写答案"
             autoComplete="off"
-            className="min-h-11 max-h-40 resize-none"
+            className="quiz-answer-input min-h-11 max-h-40 resize-none"
             maxLength={q.extended ? 8192 : 64}
             value={String(value ?? '')}
             onChange={(e) => onChange(e.target.value)}

@@ -1,4 +1,4 @@
-import { compareSidebars } from './layout/game-views.mjs'
+import { checkFill, compareSidebars, flat } from './layout/game-views.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { classmates,events } from './sample/deduction.mjs'
@@ -21,6 +21,91 @@ const records=people.map((person,i)=>{
 // The hidden start also needs a second way out, independent of the first record.
 records.push({...records[8],archive_id:uuid(9),visible_order:10,
   content:'[[person:s8|小藏]]和[[person:s6|小庚]]的另一则记录。'})
+const numberStyle=el=>el.evaluate(node=>{
+  const {fontSize,fontWeight,fontStyle,fontVariantNumeric,color}=getComputedStyle(node)
+  return [fontSize,fontWeight,fontStyle,fontVariantNumeric,color]
+})
+
+async function checkMaterials(page,origin,width,current,secondary){
+  const rows=Array.from({length:14},(_,i)=>({
+    material_id:'book'+i,archive_id:uuid(800+i),content:'资料正文',
+    title:i===1?'同学们共同整理的春季运动会报名表与各班参赛须知':'资料'+(i+1),
+  }))
+  await page.route('**/rest/v1/class_materials*',r=>r.fulfill({json:rows,headers:{'access-control-allow-origin':'*'}}))
+  await page.goto(origin+'materials/?id='+rows[1].archive_id)
+  const index=page.locator('.material-index')
+  const title=page.locator('#material-title')
+  const counter=index.locator('[aria-live=polite][aria-atomic=true] .numeric-value')
+  const previous=page.getByRole('button',{name:'上一份资料'})
+  const next=page.getByRole('button',{name:'下一份资料'})
+  const check=async n=>{
+    await title.filter({hasText:rows[n-1].title}).waitFor()
+    assert.equal(await title.textContent(),rows[n-1].title)
+    assert.equal(await counter.locator('..').textContent(),n+' / 14')
+    assert.equal(await previous.isDisabled(),n===1)
+    assert.equal(await next.isDisabled(),n===14)
+    assert.equal(await index.locator('[role=progressbar]').count(),0)
+  }
+  await check(2)
+  assert.deepEqual(await numberStyle(counter),current)
+  assert.deepEqual(await numberStyle(counter.locator('..')),secondary)
+  const list=index.locator('nav')
+  const buttons=list.locator('button')
+  const picker=index.locator('.material-picker')
+  if(width===1280){
+    const verify=async name=>{
+      const state=await buttons.evaluateAll(items=>items.map(b=>{
+        const s=getComputedStyle(b,'::before'),num=b.querySelector('strong')
+        return [b.hasAttribute('aria-current'),s.content!=='none'&&s.clipPath.startsWith('polygon('),
+          getComputedStyle(num).color===s.backgroundColor,num.getAttribute('aria-hidden'),b.scrollWidth<=b.clientWidth+1]
+      }))
+      assert.equal(state.length,14)
+      assert.equal(state.filter(([selected])=>selected).length,1)
+      for(const [selected,wedge,seal,hidden,fits] of state){
+        assert.equal(wedge,selected)
+        if(selected)assert(seal)
+        assert.equal(hidden,'true')
+        assert(fits)
+      }
+      if(shots)await page.screenshot({path:path.join(shots,name+'.png'),animations:'disabled'})
+    }
+    const geometry=()=>list.evaluate(nav=>[
+      nav.closest('[data-slot=scroll-area-viewport]').scrollTop,
+      ...[...nav.querySelectorAll('button,strong,button>span')].map(el=>[el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight])
+    ])
+    await page.evaluate(()=>document.fonts.ready)
+    await compareSidebars(page,verify,'materials')
+    assert.deepEqual(await numberStyle(buttons.first().locator('strong')),current)
+    assert.deepEqual((await list.locator('strong').allTextContents()).slice(0,2),['01','02'])
+    assert(await buttons.nth(1).evaluate(el=>el.offsetHeight>el.previousElementSibling.offsetHeight))
+    const before=await geometry()
+    await previous.click()
+    await check(1)
+    assert.equal(new URL(page.url()).searchParams.get('id'),'book0')
+    await verify('materials-first')
+    assert.deepEqual(await geometry(),before)
+    await buttons.nth(1).focus()
+    await page.keyboard.press('Enter')
+    await check(2)
+    assert.deepEqual(await geometry(),before)
+    await buttons.last().click()
+  }else{
+    assert(await picker.isVisible()&&!await list.isVisible())
+    await previous.click()
+    await check(1)
+    await picker.click()
+    await page.getByRole('listbox').waitFor()
+    assert.match(await page.locator('[data-slot=select-content]').evaluate(el=>getComputedStyle(el).boxShadow),/4px 4px 0px/)
+    await page.getByRole('option',{name:'资料14',exact:true}).click()
+  }
+  await check(14)
+  await previous.click()
+  await check(13)
+  await next.click()
+  await check(14)
+  await page.close()
+}
+
 const root=path.resolve('frontend')
 const site=await preview({root,configFile:path.join(root,'vite.config.ts'),logLevel:'error',preview:{host:'127.0.0.1',port:0}})
 const origin=site.resolvedUrls.local[0]
@@ -75,18 +160,9 @@ try {
       if(page.url().includes('/games/guess'))assert.equal(await button('重新开始').count(),0)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' page overflow')
       assert.deepEqual(await main.locator('button,h1:not(.sr-only),h2,[data-slot="card"]').evaluateAll(els=>els.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>el.innerText.slice(0,22))),[],name+' control overflow')
+      await flat(main.locator('button,[data-slot=card]'))
       if(shots)await page.screenshot({path:path.join(shots,name+(name.includes('-sidebar-')?'':width)+'.png'),animations:'disabled'})
       if(!full)assert.doesNotMatch(await main.innerText(),/受限事件|小藏/)
-    }
-    const depth=async (element,px)=>{
-      if(width!==1280)return
-      const shadow=await element.evaluate(async el=>{
-        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-        await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))
-        return getComputedStyle(el).boxShadow
-      })
-      if(px)assert(shadow.includes(px+'px '+px+'px 0px'),shadow)
-      else assert(!/[1-4]px [1-4]px 0px/.test(shadow),shadow)
     }
     const desktopViews=name=>width===1280 && compareSidebars(page,capture,name)
     const card=main.locator('.quiz-question-card')
@@ -182,19 +258,19 @@ try {
         assert.equal(await grid.evaluate(g=>getComputedStyle(g).gridTemplateColumns.split(' ').length),3)
         await capture(state)
       }
-      await depth(cards.first(),2)
+      await flat(cards.first())
       await desktopViews('hub')
       const color=card=>card.evaluate(el=>getComputedStyle(el).backgroundColor)
       const paper=await color(cards.first())
       for(let i=0;i<4;i++){
         await cards.nth(i).hover()
         await page.waitForFunction(({i,paper})=>getComputedStyle(document.querySelectorAll('#page-content a > [data-slot="card"]')[i]).backgroundColor!==paper,{i,paper})
-        await depth(cards.nth(i),2)
+        await flat(cards.nth(i))
         await capture('hover'+i)
         if(i===3){
           const rect=await cards.nth(i).boundingBox()
           await page.mouse.down()
-          await depth(cards.nth(i),1)
+          await flat(cards.nth(i))
           assert.deepEqual(await cards.nth(i).boundingBox(),rect)
           await capture('entry-pressed')
           await page.mouse.move(0,0)
@@ -209,6 +285,7 @@ try {
       const tab=engine===webkit && process.platform==='darwin'?'Alt+Tab':'Tab'
       await page.keyboard.press(tab)
       assert.ok(await links.nth(1).evaluate(el=>el.matches(':focus-visible')))
+      assert.notEqual(await links.nth(1).evaluate(el=>getComputedStyle(el).boxShadow),'none')
       await capture('entry-focus')
       await page.keyboard.press('Enter')
     }else await game('quiz')
@@ -218,21 +295,32 @@ try {
     await main.locator('.quiz-option').first().waitFor()
     await resume('quiz')
     await desktopViews('choice')
+    const numbers=main.locator('.quiz-score .numeric-value')
+    const current=await numberStyle(numbers.first())
+    const secondary=await numberStyle(numbers.first().locator('..'))
+    assert.deepEqual(current.slice(0,4),['18px','850','italic','tabular-nums'])
+    assert.deepEqual(secondary.slice(0,4),['13px','400','normal','tabular-nums'])
+    assert.equal(await numbers.first().locator('..').textContent(),'正确 0 / 0')
+    assert.equal(await main.getByRole('progressbar',{name:'答题正确率'}).count(),1)
+    await checkMaterials(await ctx.newPage(),origin,width,current,secondary)
     await click(main.locator('.quiz-option').first())
     await capture('graded')
-    await depth(main.locator('.quiz-option').first(),0)
+    await flat(main.locator('.quiz-option').first())
     await visit(originalLink,'[id^=record-]')
     await resume('quiz',true)
     if(width===1280){
       await click(button('选择题'))
       await click(button('判断题'))
       const input=page.locator('#quiz-answer')
+      await checkFill(input)
+      await desktopViews('fill')
       await input.fill('合成输入 a　B '.repeat(60))
       await resume('quiz')
       assert.equal(await button('选择题').getAttribute('aria-pressed'),'false')
-      await depth(button('提交'),2)
+      await flat(button('提交'))
       await capture('long-fill')
-      await click(button('提交'))
+      await input.press('Enter')
+      assert(await input.isDisabled())
       await visit(originalLink,'[id^=record-]')
       await capture('submitted')
     }
@@ -267,9 +355,9 @@ try {
     const details=button('路径详情')
     assert.equal(await details.count(),0)
     await desktopViews('links')
-    await depth(card,0)
-    await depth(event(5),1)
-    await depth(confirm,0)
+    await flat(card)
+    await flat(event(5))
+    await flat(confirm)
     await capture('links')
     const measure=()=>event(5).locator('.quiz-safe-markup').evaluate(el=>{
       const option=el.closest('button')
@@ -294,13 +382,13 @@ try {
       assert.deepEqual(initial.slice(0,3),['1','none','none'])
       const stable=async()=>assert.deepEqual(await geometry(),initial)
       await option.hover()
-      await depth(option,1)
+      await flat(option)
       if(width===1280)await capture('option-hover')
       await stable()
       await page.mouse.down()
       await stable()
       await page.waitForTimeout(300)
-      await depth(option,0)
+      await flat(option)
       if(width===1280)await capture('option-pressed')
       await stable()
       await page.mouse.up()
@@ -313,6 +401,7 @@ try {
       for(const state of ['is-correct','is-wrong']){
         await option.evaluate((el,state)=>{el.disabled=true;el.classList.add(state)},state)
         await stable()
+        await flat(option)
         await option.evaluate((el,state)=>{el.disabled=false;el.classList.remove(state)},state)
       }
     }
@@ -339,11 +428,11 @@ try {
     if(mobile)await confirm.tap()
     else {
       await confirm.hover()
-      await depth(confirm,2)
+      await flat(confirm)
       await page.mouse.down()
       await confirm.evaluate(async el=>Promise.all(el.getAnimations().map(anim=>anim.finished)))
       await checkFooter()
-      await depth(confirm,1)
+      await flat(confirm)
       if(width===1280)await capture('primary-pressed')
       await page.mouse.up()
     }
@@ -460,6 +549,13 @@ try {
     const questions=main.getByRole('group',{name:'问题'}).locator('button')
     const history=main.getByRole('list',{name:'提问历史'}).locator('li')
     await candidates.first().waitFor()
+    assert.equal(await numbers.count(),2)
+    assert.deepEqual(await main.locator('.quiz-score span>span').allTextContents(),['提问 0 / 4','猜测 0 / 2'])
+    for(const number of await numbers.all()){
+      assert.deepEqual(await numberStyle(number),current)
+      assert.deepEqual(await numberStyle(number.locator('..')),secondary)
+    }
+    assert.equal(await main.getByRole('progressbar').count(),0)
     await capture('candidates')
     await desktopViews('guess')
     const total=await candidates.count()
@@ -560,7 +656,7 @@ try {
     await back()
     await page.evaluate(()=>window.dispatchEvent(new StorageEvent('storage',{key:'classRecord:businessVersion',newValue:'7'})))
     await game('guess')
-    await main.getByText(/提问 0\/4/).waitFor()
+    await main.getByText('提问 0 / 4').waitFor()
     deduction=false
     full=true
     await page.goto(origin+'games/links/?full')
@@ -591,7 +687,7 @@ try {
     await click(questions.first())
     full=false
     await page.evaluate(()=>window.dispatchEvent(new Event('online')))
-    await main.getByText(/提问 0\/4/).waitFor()
+    await main.getByText('提问 0 / 4').waitFor()
     assert.doesNotMatch(await main.innerText(),/小藏|受限事件/)
     await capture('cleared')
     await click(questions.first())
